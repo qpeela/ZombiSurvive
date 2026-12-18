@@ -1100,6 +1100,7 @@ const connection = createWorldConnection(
         inventoryItems = [];
         repairingClubId = undefined;
         cancelRepair.hidden = true;
+        cancelRepair.disabled = true;
         isBleeding = false;
         updateBandage();
         hands = null;
@@ -1150,6 +1151,7 @@ const connection = createWorldConnection(
         inventoryItems = snapshot.items;
         repairingClubId = snapshot.repairingClubId;
         cancelRepair.hidden = repairingClubId === undefined;
+        cancelRepair.disabled = repairingClubId === undefined || lifeState !== 'alive';
         const restock = snapshot.restocks?.[0];
         if (restock === undefined) {
             restockLabel.textContent = 'Пополнение рядом: —';
@@ -1214,6 +1216,7 @@ const connection = createWorldConnection(
             scene.setDestination(null);
             scene.setWeapon(null);
             unequip.disabled = true;
+            cancelRepair.disabled = true;
 
             for (const { button } of equipmentButtons) button.disabled = true;
         }
