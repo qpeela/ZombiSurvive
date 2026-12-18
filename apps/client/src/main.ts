@@ -1,6 +1,8 @@
 import './style.css';
 
 import {
+    clubDurability,
+    clubMaxDurability,
     groceryCrate,
     itemDefinitions,
     itemDisplayName,
@@ -1203,7 +1205,8 @@ const connection = createWorldConnection(
             button.disabled = !isAvailable || health.value <= 0;
             button.setAttribute('aria-pressed', String(isSelected));
         }
-        attack.disabled = !isEquipped || health.value <= 0;
+        const isBroken = hands?.kind === 'club' && hands.durability === 0;
+        attack.disabled = !isEquipped || health.value <= 0 || isBroken;
         const definition = snapshot.weapon === null ? null : weaponDefinitions[snapshot.weapon];
         weaponLabel.textContent =
             definition === null ? 'Оружие: в руках пусто' : `Оружие: ${definition.name}`;
@@ -1212,6 +1215,11 @@ const connection = createWorldConnection(
             definition === null
                 ? 'Экипируйте оружие из сетки.'
                 : `Урон: ${String(definition.damage)} · Дальность: ${formatNumber(definition.rangeMeters)} м · Пауза: ${formatNumber(definition.cooldownTicks / movementSettings.ticksPerSecond)} с`;
+        if (snapshot.weapon === 'club' && hands?.kind === 'club') {
+            weaponStats.textContent +=
+                ' · Прочность ' + String(clubDurability(hands)) + '/' + String(clubMaxDurability);
+            if (isBroken) weaponStats.textContent += ' · Сломана';
+        }
     }),
     snapshot => {
         profileUi.update(snapshot);

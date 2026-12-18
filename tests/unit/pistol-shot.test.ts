@@ -116,7 +116,7 @@ const setup = ({ rounds = 8, cooldown = 0 } = {}) => {
         { type: 'hands', playerId: 'solo', item: { ...pistol, rounds } },
     ];
     const pickup = new LocalWorldPickup(locations);
-    const melee = new LocalWorldMelee(() => 'pistol', {
+    const melee = new LocalWorldMelee(pickup, {
         playerId: 'solo',
         cooldownTicks: cooldown,
     });

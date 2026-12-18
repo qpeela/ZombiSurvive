@@ -152,7 +152,7 @@ test('wire state validates pistol instance magazine and equipment cannot perform
         expect(
             isPickupSnapshot({ ...pickup.snapshot(snapshot), hands: { ...pistol, ...fields } }),
         ).toBe(false);
-    const melee = new LocalWorldMelee(state => pickup.weapon(state));
+    const melee = new LocalWorldMelee(pickup);
     melee.receive('tab', { type: 'melee-attack', protocolVersion: 5, meleeVersion: 3 });
     melee.step({
         snapshots: new Map([['tab', snapshot]]),

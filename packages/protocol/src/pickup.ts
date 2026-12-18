@@ -107,6 +107,11 @@ const isItem = (value: unknown): value is Item => {
     }
 
     if (!isId(value['itemId'])) return false;
+    if ('durability' in value) {
+        const durability = value['durability'];
+        if (value['kind'] !== 'club' || !isNonNegativeInteger(durability)) return false;
+    }
+
     if (value['kind'] === 'apple') return isNonNegativeInteger(value['harvestedAtWorldMs']);
     if (value['kind'] === 'waterBottle') {
         const rain = value['isRainwater'];

@@ -156,7 +156,7 @@ const setup = ({ rounds = 3, quantity = 8 } = {}) => {
     const pickup = new LocalWorldPickup(locations(rounds, quantity));
     const reload = new LocalWorldReload();
     const health = vi.fn(() => 100);
-    const melee = new LocalWorldMelee(() => 'pistol');
+    const melee = new LocalWorldMelee(pickup);
     const firearm = new LocalWorldFirearm();
     const damage = vi.fn(() => ({ damage: 30, isKilled: false }));
     let sessions = ['first', 'tab'];
