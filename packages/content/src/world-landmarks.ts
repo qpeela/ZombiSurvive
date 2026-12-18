@@ -125,6 +125,8 @@ export const worldLandmarks = Object.freeze([
 export const workshopDoor = Object.freeze({
     maxHealth: 4,
     hitIntervalTicks: 20,
+    noiseRadiusMeters: 9,
+    noiseInterestTicks: 120,
     position: Object.freeze({ xMeters: -65, yMeters: -4 }),
     obstacle: Object.freeze({
         id: 'workshop-door',

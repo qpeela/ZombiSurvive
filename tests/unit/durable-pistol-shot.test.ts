@@ -19,6 +19,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 const setup = ({
+    atDoor = false,
     health = 100,
     bleedingTicks = 0,
     lifeRevision = 0,
@@ -30,6 +31,7 @@ const setup = ({
     const path = join(directory, 'world.sqlite');
     const seed = new SoloWorldStore(path);
     const playerId = seed.initialWorld.playerId;
+    if (atDoor) seed.savePosition({ xMeters: -65, yMeters: -3 });
     const gun = seed.initialItemLocations.find(
         location => location.item.itemId === 'pistol-v1:0:0' && location.item.kind === 'pistol',
     )?.item;
@@ -162,6 +164,16 @@ const setup = ({
         send,
         failure,
         shoot,
+        door: (action: 'open-door' | 'close-door', revision: number) => {
+            for (const client of clients)
+                handlers.get('workshop-action')?.(client, {
+                    type: 'workshop-action',
+                    action,
+                    revision,
+                    protocolVersion,
+                    lifeRevision,
+                });
+        },
         reloadWeapon,
         unequip,
         equipAxe,
@@ -475,5 +487,41 @@ test('empty shots never create hearing events', () => {
     state.shoot();
     state.tick();
     state.flush();
+    expect(hear).not.toHaveBeenCalled();
+});
+
+test('one committed closure makes one sound even with multiple tabs; opening and stale commands stay silent', () => {
+    const state = setup({ atDoor: true });
+    const hear = vi.spyOn(LocalWorldZombie.prototype, 'hearDoor');
+    state.door('close-door', 0);
+    state.tick();
+    expect(hear).not.toHaveBeenCalled();
+    state.flush();
+    expect(hear).toHaveBeenCalledExactlyOnceWith(1);
+    state.door('open-door', 1);
+    state.tick();
+    state.flush();
+    state.door('close-door', 0);
+    state.tick();
+    state.flush();
+    expect(hear).toHaveBeenCalledOnce();
+    state.door('close-door', 2);
+    state.tick();
+    state.flush();
+    expect(hear).toHaveBeenCalledTimes(2);
+    expect(hear).toHaveBeenLastCalledWith(3);
+});
+
+test('failed closure commit stops publication before any zombie can hear the door', () => {
+    const state = setup({ atDoor: true });
+    const hear = vi.spyOn(LocalWorldZombie.prototype, 'hearDoor');
+    vi.spyOn(state.store, 'saveCombat').mockImplementation(() => {
+        throw new Error('disk full');
+    });
+    state.door('close-door', 0);
+    state.tick();
+    state.flush();
+    expect(state.failure).toHaveBeenCalledOnce();
+    expect(state.send).not.toHaveBeenCalled();
     expect(hear).not.toHaveBeenCalled();
 });

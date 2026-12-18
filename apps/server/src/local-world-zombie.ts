@@ -9,10 +9,11 @@ import {
     zombieVersion,
 } from '@zombi-survive/protocol';
 import {
-    type HeardGunshot,
-    hearGunshot,
+    type HeardNoise,
+    hearNoise,
     movementStepSeconds,
-    stepGunshotInvestigation,
+    type NoiseSource,
+    stepNoiseInvestigation,
     stepZombie,
     worldObstacles,
 } from '@zombi-survive/simulation';
@@ -24,7 +25,8 @@ export class LocalWorldZombie {
     private isHealthDirty = false;
     private readonly positions: Map<string, WorldPosition>;
     private isPositionDirty = false;
-    private readonly heard = new Map<string, HeardGunshot>();
+    private readonly heard = new Map<string, HeardNoise>();
+    private latestDoorRevision = 0;
     private readonly latestShotRevision = new Map<string, number>();
     private tick = 0;
     private readonly populatedChunks = new Set<string>();
@@ -108,12 +110,25 @@ export class LocalWorldZombie {
         const previous = this.latestShotRevision.get(action.itemId) ?? 0;
         if (action.weaponRevision <= previous || action.tick > this.tick) return;
         this.latestShotRevision.set(action.itemId, action.weaponRevision);
+        this.investigateNoise({ kind: 'gunshot', origin: action.origin }, action.tick);
+    }
+
+    hearDoor(revision: number): void {
+        if (revision <= this.latestDoorRevision) return;
+
+        this.latestDoorRevision = revision;
+        this.investigateNoise({ kind: 'door' }, this.tick);
+    }
+
+    private investigateNoise(source: NoiseSource, noiseTick: number): void {
         for (const zombie of this.zombies.values()) {
             if (!this.isLoaded(zombie.position)) continue;
-            const heard = hearGunshot({
+            if (source.kind === 'door' && zombie.targetPlayerId !== null) continue;
+
+            const heard = hearNoise({
                 position: zombie.position,
-                origin: action.origin,
-                shotTick: action.tick,
+                source,
+                noiseTick,
                 tick: this.tick,
             });
             if (heard !== null) this.heard.set(zombie.zombieId, heard);
@@ -199,7 +214,7 @@ export class LocalWorldZombie {
                           stepSeconds: movementStepSeconds,
                       });
             if (next.targetPlayerId === null && heard !== undefined)
-                next = stepGunshotInvestigation({
+                next = stepNoiseInvestigation({
                     zombie: next,
                     heard,
                     tick: this.tick,

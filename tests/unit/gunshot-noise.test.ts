@@ -1,8 +1,19 @@
-import { initialZombie, pistolSettings, zombieSettings } from '@zombi-survive/content';
-import type { PlayerMovementState, WorldObstacle, ZombieState } from '@zombi-survive/domain';
+import {
+    initialZombie,
+    pistolSettings,
+    workshopDoor,
+    zombieSettings,
+} from '@zombi-survive/content';
+import type {
+    PlayerMovementState,
+    WorldObstacle,
+    WorldPosition,
+    ZombieState,
+} from '@zombi-survive/domain';
 import { firearmVersion, protocolVersion, type ShotAction } from '@zombi-survive/protocol';
 import {
     hearGunshot,
+    hearNoise,
     movementStepSeconds,
     resolveMovement,
     stepGunshotInvestigation,
@@ -102,15 +113,19 @@ test('investigation routes around a wall without clipping or impersonating a pla
         stepGunshotInvestigation({ zombie, heard, tick: 1, obstacles: [], stepSeconds: 0.1 }),
     ).toThrow(RangeError);
 });
-const setup = () => {
+const setup = (positions?: ReadonlyMap<string, WorldPosition>) => {
     const movement = new LocalWorldMovement('world', 'solo');
     movement.join('first');
-    const zombies = new LocalWorldZombie();
-    const step = (position = origin, isAlive = true) => {
+    const zombies = new LocalWorldZombie(new Map(), positions);
+    const step = (
+        position = origin,
+        isAlive = true,
+        workshop?: Parameters<LocalWorldZombie['step']>[2],
+    ) => {
         movement.step();
         const snapshot = movement.snapshot('first');
         const placed = { ...snapshot, player: { ...snapshot.player, position } };
-        zombies.step(new Map([['first', placed]]), () => isAlive);
+        zombies.step(new Map([['first', placed]]), () => isAlive, workshop);
         return placed;
     };
     const read = (id = initialZombie.zombieId) =>
@@ -184,4 +199,90 @@ test('dead/disconnected targets are released while rendered zombies still includ
     ).toBe(true);
     state.zombies.step(new Map());
     expect(state.read()?.targetPlayerId).toBeNull();
+});
+
+const workshop = {
+    doorOpen: false,
+    doorRevision: 1,
+    doorHealth: 4,
+    windowOpen: false,
+    windowRevision: 0,
+};
+const door = workshopDoor.position;
+const behindDoor = { ...door, yMeters: -3 };
+const near = { ...door, yMeters: -12 };
+const far = { ...door, yMeters: -15 };
+
+test('a closure has a shorter radius and deadline than a shot and cannot be heard in the past', () => {
+    const input = {
+        source: { kind: 'door' } as const,
+        noiseTick: 10,
+        tick: 15,
+        position: { ...door, yMeters: -13 },
+    };
+    expect(hearNoise(input)).toMatchObject({ position: door, expiresAtTick: 130 });
+    expect(hearNoise({ ...input, tick: 9 })).toBeNull();
+    expect(hearNoise({ ...input, tick: 130 })).toBeNull();
+    const distant = { ...input, position: { ...door, yMeters: -13.001 } };
+    expect(hearNoise(distant)).toBeNull();
+    expect(hearNoise({ ...distant, source: { kind: 'gunshot', origin: door } })).toEqual({
+        position: door,
+        expiresAtTick: 210,
+    });
+});
+
+test('investigators approach the solid door from their own side without a fake target or a path through it', () => {
+    const state = setup(
+        new Map([
+            ['north', near],
+            ['south', { ...door, yMeters: 3 }],
+        ]),
+    );
+    state.step(behindDoor, false, workshop);
+    state.zombies.hearDoor(1);
+    for (let i = 0; i < 115; i++) state.step(behindDoor, false, workshop);
+    expect(state.read('north')?.position.yMeters).toBeCloseTo(-4.55);
+    expect(state.read('south')?.position.yMeters).toBeCloseTo(-3.45);
+    expect(state.read('north')?.targetPlayerId).toBeNull();
+    expect(state.read('south')?.targetPlayerId).toBeNull();
+});
+
+test('a far listener retains the gunshot route and the near one switches from the door to a visible player', () => {
+    const state = setup(
+        new Map([
+            ['near', near],
+            ['far', far],
+        ]),
+    );
+    state.step(behindDoor, true, workshop);
+    state.zombies.hearShot({ ...event(), origin: { ...door, yMeters: -22 } });
+    state.zombies.hearDoor(1);
+    state.step(behindDoor, true, workshop);
+    expect(state.read('far')?.position.yMeters).toBeLessThan(far.yMeters);
+    expect(state.read('near')?.position.yMeters).toBeGreaterThan(near.yMeters);
+    expect(state.read('near')?.targetPlayerId).toBeNull();
+    state.step({ ...near, xMeters: -63 }, true, workshop);
+    expect(state.read('near')?.targetPlayerId).toBe('solo');
+    expect(state.read('near')?.position.xMeters).toBeGreaterThan(near.xMeters);
+});
+
+test('unloading drops door interest and a duplicate cannot reawaken it or override a simultaneous shot', () => {
+    const state = setup(new Map([['near', near]]));
+    state.step(behindDoor, true, workshop);
+    state.zombies.hearDoor(1);
+    state.step(behindDoor, true, workshop);
+    const before = state.read('near')?.position;
+    state.step(origin, false, workshop);
+    state.step({ xMeters: 1000, yMeters: 1000 });
+    const away = state.read('near')?.position;
+    expect(away).not.toEqual(before);
+    state.step(behindDoor, true, workshop);
+    state.zombies.hearDoor(1);
+    state.step(behindDoor, true, workshop);
+    expect(state.read('near')?.position).toEqual(away);
+    state.zombies.hearDoor(3);
+    state.zombies.hearShot({ ...event(6), origin: { ...door, yMeters: -20 } });
+    state.zombies.hearDoor(3);
+    state.step(behindDoor, true, workshop);
+    expect(state.read('near')?.position).toEqual(before);
 });
