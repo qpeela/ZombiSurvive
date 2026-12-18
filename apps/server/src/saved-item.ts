@@ -142,7 +142,7 @@ const readKnownItem = (
         return { itemId, kind, harvestedAtWorldMs };
     }
 
-    if (kind === 'ration' || kind === 'waterTablet') {
+    if (kind === 'ration' || kind === 'repairKit' || kind === 'waterTablet') {
         if (worldLoot.get(itemId)?.kind !== kind) return invalidItem();
         return { itemId, kind };
     }
@@ -283,6 +283,7 @@ export const readSavedItems = (
                     ((item.kind === 'bandage' ||
                         item.kind === 'apple' ||
                         item.kind === 'ration' ||
+                        item.kind === 'repairKit' ||
                         item.kind === 'waterTablet') &&
                         worldItems.has(item.itemId))
                 ) ||

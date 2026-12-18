@@ -17,6 +17,12 @@ export type UseBandageCommand = {
     readonly inventoryVersion: typeof inventoryVersion;
     readonly itemId: string;
 };
+export type RepairClubCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'repair-club';
+    readonly kitId: string;
+    readonly durability: number;
+    readonly sequence: number;
+};
 export type TreatWoundCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'treat-wound';
     readonly woundId: number;
@@ -84,6 +90,7 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly repairingClubId?: string;
     readonly isTapRunning?: boolean;
     readonly rainServings?: number;
     readonly storage?: StorageLoot;
@@ -152,6 +159,7 @@ const isItem = (value: unknown): value is Item => {
         return isRevision && isCapacity && isRounds && rounds <= capacity;
     }
     return (
+        value['kind'] === 'repairKit' ||
         value['kind'] === 'waterTablet' ||
         value['kind'] === 'bandage' ||
         value['kind'] === 'ration' ||
@@ -169,6 +177,17 @@ export const isUseBandageCommand = (value: unknown): value is UseBandageCommand 
 
     return isType && isVersion && isId(value['itemId']);
 };
+export const isRepairClubCommand = (value: unknown): value is RepairClubCommand =>
+    isRecord(value) &&
+    value['type'] === 'repair-club' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isId(value['kitId']) &&
+    isNonNegativeInteger(value['durability']) &&
+    isNonNegativeInteger(value['sequence']) &&
+    value['sequence'] > 0;
+
 export const isTreatWoundCommand = (value: unknown): value is TreatWoundCommand =>
     isRecord(value) &&
     value['type'] === 'treat-wound' &&
@@ -352,6 +371,7 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
         }
     }
 
+    if ('repairingClubId' in value && !isId(value['repairingClubId'])) return false;
     const rainServings = value['rainServings'];
     if (rainServings !== undefined && !isNonNegativeInteger(rainServings)) return false;
     const isTapRunning = value['isTapRunning'];

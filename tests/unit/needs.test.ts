@@ -10,6 +10,7 @@ import {
     rationLoot,
     thirstSettings,
     wetnessSettings,
+    workbench,
     workshopBench,
     workshopCanopy,
     workshopCrate,
@@ -74,6 +75,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
         const oldLoot = chunkLootForKey(key).filter(
             item =>
                 item.kind !== 'waterBottle' &&
+                item.kind !== 'repairKit' &&
                 item.kind !== 'waterTablet' &&
                 item.itemId !== workshopCrate.stock.itemId,
         );
@@ -101,6 +103,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
             { type: 'ground', item: workshopWater.item },
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.stock) },
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.tablet) },
+            { type: 'ground', item: workbench.kit },
         ]);
         const playerId = migrated.initialWorld.playerId;
         const locations = migrated.initialItemLocations.map((location): ItemLocation =>

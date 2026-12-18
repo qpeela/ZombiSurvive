@@ -4,6 +4,7 @@ import {
     medicalOutpost,
     rainBarrel,
     sleepingBag,
+    workbench,
     workshopBench,
     workshopCanopy,
     workshopCrate,
@@ -283,6 +284,23 @@ export class WorldTerrain {
                     .lineStyle(2, 0x759b94)
                     .strokeRect(canopyX, canopyY, canopyWidth, canopyHeight)
                     .lineBetween(canopyX, canopyY + 7, canopyX + canopyWidth, canopyY + 7);
+                const workX = 480 + workbench.position.xMeters * pixelsPerMeter;
+                const workY = 270 + workbench.position.yMeters * pixelsPerMeter;
+                graphics
+                    .fillStyle(0x272b2c)
+                    .fillRect(workX - 20, workY - 12, 40, 26)
+                    .fillStyle(0x905e3e)
+                    .fillRect(workX - 18, workY - 10, 36, 20)
+                    .fillStyle(0xd19a5e)
+                    .fillRect(workX - 18, workY - 10, 36, 3)
+                    .fillStyle(0x542f1d)
+                    .fillRect(workX - 10, workY - 4, 3, 12)
+                    .fillStyle(0xb4c7cd)
+                    .fillRect(workX - 14, workY - 6, 11, 5)
+                    .fillStyle(0x37536b)
+                    .fillRect(workX + 8, workY + 1, 8, 11)
+                    .fillStyle(0x93a4aa)
+                    .fillRect(workX + 6, workY + 3, 12, 3);
                 const bedX = 480 + sleepingBag.position.xMeters * pixelsPerMeter;
                 const bedY = 270 + sleepingBag.position.yMeters * pixelsPerMeter;
                 graphics

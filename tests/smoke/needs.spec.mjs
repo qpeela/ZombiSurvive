@@ -17,6 +17,7 @@ import {
     thirstSettings,
     weatherSettings,
     wetnessSettings,
+    workbench,
     workshopBench,
     workshopCanopy,
     workshopCrate,
@@ -32,7 +33,7 @@ import {
 } from '../../apps/server/dist/saved-chunk-loot.js';
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
 import { aimWorld, clickWorld, movePlayerTo } from '../fixtures/game-controls.mjs';
-import { openInventory } from '../fixtures/game-panels.mjs';
+import { clickGameAction, openInventory } from '../fixtures/game-panels.mjs';
 
 const origin = 'http://127.0.0.1:3159';
 const startHost = path => {
@@ -943,6 +944,72 @@ test('sleep in the workshop restarts from confirmed fatigue and commits only aft
             restSettings.sleepDurationWorldMs,
         );
         restored.close();
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('workbench repair can be cancelled, then restores one broken club across a hard restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-repair-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    store.savePosition(workbench.position);
+    store.saveItemLocations(
+        store.initialItemLocations.map(location =>
+            location.type === 'container' && location.item.kind === 'club'
+                ? { ...location, item: { ...location.item, durability: 0 } }
+                : location,
+        ),
+    );
+    store.close();
+    let host = startHost(path);
+    try {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        const take = page.getByRole('button', { name: 'Взять: Ремкомплект', exact: true });
+        await take.click();
+        await openInventory(page);
+        const kit = page.getByRole('button', { name: /^Переместить: Ремкомплект/ });
+        const club = page.locator('#inventory-items button[data-item-id$=":club"]').first();
+        const details = page.locator('#item-details');
+        const cancel = page.locator('#cancel-repair');
+        const start = async () => {
+            await club.press('Shift+F10');
+            await page.getByRole('menuitem', { name: 'Починить у верстака' }).click();
+            await page.getByRole('menuitem', { name: 'Потратить ремкомплект и починить' }).click();
+        };
+        await expect(kit).toBeVisible();
+        await club.focus();
+        await expect(details).toContainText('Сломана');
+        await start();
+        await cancel.click();
+        await expect(cancel).toBeHidden();
+        await expect(kit).toBeVisible();
+        await club.focus();
+        await expect(details).toContainText('Прочность 0/12');
+        await start();
+        await expect(kit).toHaveCount(0);
+
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await openInventory(page);
+        await club.focus();
+        await expect(details).toContainText('Прочность 12/12');
+        await expect(kit).toHaveCount(0);
+        await expect(take).toHaveCount(0);
+        await club.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Взять в руки' }).click();
+        const canvas = page.locator('canvas');
+        await expect(canvas).toHaveAttribute('data-weapon', 'club');
+        await clickGameAction(page, page.locator('#melee-attack'));
+        await expect
+            .poll(async () => Number(await canvas.getAttribute('data-weapon-attack-tick')))
+            .toBeGreaterThan(0);
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

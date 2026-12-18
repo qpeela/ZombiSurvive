@@ -60,7 +60,7 @@ import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 import { copyItemLocation } from './saved-item.ts';
 
-const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): boolean => {
+export const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): boolean => {
     const from = snapshot.player.position;
     const chunks = loadWorldChunks({ positions: [from, to], previousChunks: [] });
 

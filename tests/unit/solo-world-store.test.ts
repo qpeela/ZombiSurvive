@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { initialGroundItem } from '@zombi-survive/content';
+import { initialGroundItem, workbench } from '@zombi-survive/content';
 import type { ItemLocation } from '@zombi-survive/domain';
 import { copyItem } from '@zombi-survive/domain';
 import { addStarterWeapons } from '@zombi-survive/simulation';
@@ -15,6 +15,10 @@ import {
 } from '@zombi-survive/worldgen';
 import { afterEach, expect, test } from 'vitest';
 
+import {
+    chunkLootForKey,
+    initialChunkLootLocation,
+} from '../../apps/server/src/saved-chunk-loot.ts';
 import { SoloWorldStore } from '../../apps/server/src/solo-world-store.ts';
 import { removePistolForLegacySave } from './legacy-save-fixture.ts';
 
@@ -154,7 +158,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(32);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(33);
     restored.close();
 });
 
@@ -465,7 +469,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(32);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(33);
     saved.close();
 });
 
@@ -878,4 +882,36 @@ test('v31 preserves closed and open settings, then retains partial and final dam
         store = open(path);
         expect(store.initialWorkshop).toEqual(workshop);
     }
+});
+
+test('v32 adds just one kit to a visited workshop and never reissues a spent one', () => {
+    const path = createPath();
+    const store = open(path);
+    const old = [
+        ...store.initialItemLocations,
+        ...chunkLootForKey('-1,0')
+            .filter(item => item.kind !== 'repairKit')
+            .map(initialChunkLootLocation),
+    ];
+    store.close();
+    const db = new DatabaseSync(path);
+    db.prepare('UPDATE solo_world SET loot_chunks=?, item_location=?').run(
+        JSON.stringify(['-1,0']),
+        JSON.stringify(old),
+    );
+    db.exec('PRAGMA user_version=32');
+    db.close();
+
+    const migrated = open(path);
+    expect(migrated.initialItemLocations).toEqual([
+        ...old,
+        { type: 'ground', item: workbench.kit },
+    ]);
+    const spent: ItemLocation = {
+        type: 'consumed',
+        item: { kind: 'repairKit', itemId: workbench.kit.itemId },
+    };
+    migrated.saveItemLocations([...old, spent]);
+    migrated.close();
+    expect(open(path).initialItemLocations).toEqual([...old, spent]);
 });

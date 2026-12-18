@@ -79,7 +79,8 @@ const appleSaveVersion = 29;
 const workshopSaveVersion = 30;
 const windowSaveVersion = 31;
 const durabilitySaveVersion = 32;
-const currentSaveVersion = durabilitySaveVersion;
+const repairSaveVersion = 33;
+const currentSaveVersion = repairSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -213,6 +214,7 @@ export class SoloWorldStore {
                 version !== appleSaveVersion &&
                 version !== workshopSaveVersion &&
                 version !== windowSaveVersion &&
+                version !== durabilitySaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -299,6 +301,7 @@ export class SoloWorldStore {
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            (version < repairSaveVersion && item.kind === 'repairKit') ||
                             isNewApple ||
                             isNewGrocery ||
                             isNewTablet ||

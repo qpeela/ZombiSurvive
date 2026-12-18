@@ -15,6 +15,7 @@ import type { Corpse, WorkshopAction, WorkshopState, WorldPosition } from '@zomb
 import {
     initialStateRequest,
     isCurrentLifeCommand,
+    isRepairClubCommand,
     isRespawnCommand,
     isRestCommand,
     isTreatWoundCommand,
@@ -55,6 +56,7 @@ import { LocalWorldMovement } from './local-world-movement.ts';
 import { LocalWorldPickup } from './local-world-pickup.ts';
 import { createLocalWorldProfile } from './local-world-profile.ts';
 import { LocalWorldReload } from './local-world-reload.ts';
+import { LocalWorldRepair } from './local-world-repair.ts';
 import { LocalWorldRest } from './local-world-rest.ts';
 import { LocalWorldTreatment } from './local-world-treatment.ts';
 import { LocalWorldZombie } from './local-world-zombie.ts';
@@ -65,6 +67,7 @@ import type { WorldAccess } from './world-access.ts';
 
 export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
+    private readonly repair = new LocalWorldRepair();
     private readonly treatment = new LocalWorldTreatment();
     private readonly rest = new LocalWorldRest();
     private readonly visitedLootChunks = new Set<string>();
@@ -251,6 +254,7 @@ export class LocalWorldRoom extends Room {
         });
         const pickupSnapshot = (snapshot: MovementSnapshot): PickupSnapshot => ({
             ...this.pickup.snapshot(snapshot),
+            ...this.repair.snapshot(),
             ...(connectedAtMs === undefined
                 ? {}
                 : {
@@ -293,6 +297,11 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveMove(client.sessionId, value);
         });
+        this.onMessage<unknown>('repair-club', (client, value) => {
+            if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
+            if (isCurrentLifeCommand(value, lifeRevision) && isRepairClubCommand(value))
+                this.repair.request(client.sessionId, value);
+        });
         this.onMessage<unknown>('treat-wound', (client, value) => {
             if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
             if (isCurrentLifeCommand(value, lifeRevision) && isTreatWoundCommand(value))
@@ -323,7 +332,13 @@ export class LocalWorldRoom extends Room {
                     this.pickup.receiveSupplyUse(client.sessionId, value);
             });
         }
-        for (const type of ['rest-at-bench', 'cancel-rest', 'sleep', 'cancel-treatment']) {
+        for (const type of [
+            'rest-at-bench',
+            'cancel-rest',
+            'sleep',
+            'cancel-treatment',
+            'cancel-repair',
+        ]) {
             this.onMessage<unknown>(type, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (
@@ -336,10 +351,12 @@ export class LocalWorldRoom extends Room {
                 if (value.type === 'rest-at-bench') this.rest.request(client.sessionId);
                 else if (value.type === 'sleep')
                     this.rest.request(client.sessionId, value.sequence);
+                else if (value.type === 'cancel-repair') this.repair.cancel(client.sessionId);
+                else if (value.type === 'cancel-treatment') this.treatment.cancel(client.sessionId);
                 else {
-                    if (value.type === 'cancel-rest')
-                        this.rest.loseControl(client.sessionId, this.worldTimeMs);
+                    this.rest.loseControl(client.sessionId, this.worldTimeMs);
                     this.treatment.cancel(client.sessionId);
+                    this.repair.cancel(client.sessionId);
                 }
             });
         }
@@ -398,8 +415,10 @@ export class LocalWorldRoom extends Room {
                             );
                             this.needs = initialPlayerNeeds;
                             this.rest.reset();
-                            for (const client of this.clients)
+                            for (const client of this.clients) {
                                 this.treatment.cancel(client.sessionId);
+                                this.repair.cancel(client.sessionId);
+                            }
                             lifeRevision = savedCombat.lifeRevision ?? 0;
                             movement.respawnPlayer(soloPlayerId, position);
                             this.combat.respawnPlayer(soloPlayerId);
@@ -655,6 +674,7 @@ export class LocalWorldRoom extends Room {
                     ? { logoutVulnerabilityTicks: nextLogoutVulnerabilityTicks }
                     : {}),
             };
+            this.repair.step(snapshots, this.pickup, nextCombat.health);
             const isCombatChanged =
                 nextCombat.health !== savedCombat.health ||
                 nextCombat.cooldownTicks !== savedCombat.cooldownTicks ||
@@ -871,6 +891,7 @@ export class LocalWorldRoom extends Room {
     override onLeave(client: Client): void {
         if (this.workshopInput?.sessionId === client.sessionId) this.workshopInput = null;
         this.treatment.leave(client.sessionId);
+        this.repair.leave(client.sessionId);
         this.rest.leave(client.sessionId, this.worldTimeMs);
         this.movement?.leave(client.sessionId);
         this.pickup.leave(client.sessionId);

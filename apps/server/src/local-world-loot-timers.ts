@@ -22,6 +22,7 @@ export class LocalWorldLootTimers {
                 point.kind === 'waterBottle' ||
                 point.kind === 'apple' ||
                 point.kind === 'ration' ||
+                point.kind === 'repairKit' ||
                 point.kind === 'waterTablet' ||
                 point.itemId === workshopCrate.stock.itemId;
             if (isFiniteSupply) continue;
