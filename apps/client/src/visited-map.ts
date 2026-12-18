@@ -1,6 +1,7 @@
 import {
     groceryStore,
     medicalOutpost,
+    residentialStreet,
     worldGenerationSettings,
     worldLandmarks,
 } from '@zombi-survive/content';
@@ -16,8 +17,12 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const isInsideGrocery = ({ xMeters, yMeters }: WorldPosition): boolean => {
-    const { minXMeters, minYMeters, widthMeters, heightMeters } = groceryStore.floor;
+const entrySites = [groceryStore, ...residentialStreet];
+const isInside = (
+    { xMeters, yMeters }: WorldPosition,
+    site: (typeof entrySites)[number],
+): boolean => {
+    const { minXMeters, minYMeters, widthMeters, heightMeters } = site.floor;
     const insideX = xMeters >= minXMeters && xMeters < minXMeters + widthMeters;
     const insideY = yMeters >= minYMeters && yMeters < minYMeters + heightMeters;
 
@@ -63,7 +68,7 @@ export const createVisitedMap = ({
     let discovered = new Set<string>();
     const isKnownLandmark = (site: (typeof worldLandmarks)[number]): boolean => {
         const isVisited = visited.has(chunkId(site.chunkX, site.chunkY));
-        const requiresEntry = site.id === groceryStore.id;
+        const requiresEntry = entrySites.some(entry => entry.id === site.id);
 
         return isVisited && (!requiresEntry || discovered.has(site.id));
     };
@@ -131,10 +136,12 @@ export const createVisitedMap = ({
                         (obstacle.maxYMeters - obstacle.minYMeters) * pixelsPerMeter,
                     );
                 }
-                const landmark = worldLandmarks.find(
-                    site => chunkId(site.chunkX, site.chunkY) === id,
-                );
-                if (landmark !== undefined && isKnownLandmark(landmark)) {
+                for (const landmark of worldLandmarks) {
+                    if (
+                        chunkId(landmark.chunkX, landmark.chunkY) !== id ||
+                        !isKnownLandmark(landmark)
+                    )
+                        continue;
                     const { floor } = landmark;
                     const x = (floor.minXMeters - left) * pixelsPerMeter;
                     const y = (floor.minYMeters - top) * pixelsPerMeter;
@@ -150,8 +157,12 @@ export const createVisitedMap = ({
                     context.font = '11px monospace';
                     context.strokeStyle = '#0b100e';
                     context.fillStyle = '#f5ecd8';
-                    context.strokeText(landmark.name, x, y - 4);
-                    context.fillText(landmark.name, x, y - 4);
+                    const labelY =
+                        landmark.id === 'east-home'
+                            ? y + floor.heightMeters * pixelsPerMeter + 13
+                            : y - 4;
+                    context.strokeText(landmark.name, x, labelY);
+                    context.fillText(landmark.name, x, labelY);
                 }
 
                 if (chunkX === medicalOutpost.chunkX && chunkY === medicalOutpost.chunkY) {
@@ -369,10 +380,13 @@ export const createVisitedMap = ({
                 visited.add(id);
                 storage.visit(id);
             }
-            const isFirstEntry = !discovered.has(groceryStore.id) && isInsideGrocery(nextPosition);
+            const entered = entrySites.find(
+                site => !discovered.has(site.id) && isInside(nextPosition, site),
+            );
+            const isFirstEntry = entered !== undefined;
             if (isFirstEntry) {
-                discovered.add(groceryStore.id);
-                storage.discover(groceryStore.id);
+                discovered.add(entered.id);
+                storage.discover(entered.id);
             }
 
             const hasPositionChanged =

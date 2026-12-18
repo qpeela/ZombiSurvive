@@ -132,7 +132,28 @@ export const groceryStore = Object.freeze({
     floor: Object.freeze({ minXMeters: 60, minYMeters: 60, widthMeters: 9.5, heightMeters: 9.5 }),
 });
 
+// Two open homes share the existing v1 ruins. The lane runs south from the workshop.
+export const residentialStreet = Object.freeze([
+    Object.freeze({
+        id: 'west-home',
+        name: 'Дом с кухней',
+        chunkX: -1,
+        chunkY: 1,
+        entrance: Object.freeze({ xMeters: -71, yMeters: 57 }),
+        floor: Object.freeze({ minXMeters: -73, minYMeters: 60, widthMeters: 7, heightMeters: 8 }),
+    }),
+    Object.freeze({
+        id: 'east-home',
+        name: 'Дом с садом',
+        chunkX: -1,
+        chunkY: 1,
+        entrance: Object.freeze({ xMeters: -60.5, yMeters: 57 }),
+        floor: Object.freeze({ minXMeters: -62, minYMeters: 60, widthMeters: 7, heightMeters: 8 }),
+    }),
+] as const);
+
 export const worldLandmarks = Object.freeze([
+    ...residentialStreet,
     groceryStore,
     militaryWarehouse,
     Object.freeze({

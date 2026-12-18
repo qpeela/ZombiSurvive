@@ -5,7 +5,12 @@ import { join } from 'node:path';
 
 import { Client } from '@colyseus/sdk';
 import { expect, test } from '@playwright/test';
-import { groceryCrate, groceryStore, workshopCrate } from '@zombi-survive/content';
+import {
+    groceryCrate,
+    groceryStore,
+    residentialStreet,
+    workshopCrate,
+} from '@zombi-survive/content';
 import { localWorldRoomId, protocolVersion } from '@zombi-survive/protocol';
 
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
@@ -570,6 +575,51 @@ test('the grocery is discovered on entry and its two supplies do not respawn', a
         await expect(page.getByRole('button', { name: /^Переместить: Бутылка воды/ })).toHaveCount(
             1,
         );
+    } finally {
+        if (running.host.exitCode === null && running.host.signalCode === null)
+            running.host.kill('SIGKILL');
+        await running.exited;
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('residential street reveals each home separately and keeps both visits across restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-street-'));
+    const path = join(directory, 'world.sqlite');
+    const now = Date.now();
+    const [west, east] = residentialStreet;
+    const store = new SoloWorldStore(path);
+    store.savePosition(west.entrance);
+    store.close();
+    let running = start({ path, now });
+    const map = page.getByRole('region', { name: 'Карта посещений' });
+    const checkMap = async names => {
+        await page.getByRole('button', { name: 'Карта (M)', exact: true }).click();
+        await expect(map.locator('canvas')).toHaveAttribute('data-visible-chunks', '-1,1');
+        await expect(map.locator('li')).toHaveText(names);
+        await page.keyboard.press('Escape');
+    };
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+        await checkMap([]);
+        await movePlayerTo({ page, position: { xMeters: -71, yMeters: 64 } });
+        await checkMap([west.name]);
+        await movePlayerTo({ page, position: { xMeters: -64, yMeters: 64 } });
+        await page.locator('canvas').screenshot({ path: '.cache/t119-street.png' });
+        await movePlayerTo({ page, position: { xMeters: -60, yMeters: 66 } });
+        await checkMap([west.name, east.name]);
+        await movePlayerTo({ page, position: east.entrance });
+        running.host.kill('SIGKILL');
+        await running.exited;
+        running = start({ path, now });
+        await expect.poll(running.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+        await checkMap([west.name, east.name]);
     } finally {
         if (running.host.exitCode === null && running.host.signalCode === null)
             running.host.kill('SIGKILL');
