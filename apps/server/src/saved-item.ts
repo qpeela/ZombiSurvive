@@ -1,5 +1,6 @@
 import {
     ammoSettings,
+    clubMaxDurability,
     groceryCrate,
     initialGroundItem,
     isGroceryStock,
@@ -128,6 +129,7 @@ const readKnownItem = (
     const kind = item['kind'];
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
+    if ('durability' in item && kind !== 'club') return invalidItem();
     if (kind === 'apple') {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
         const isKnown = worldLoot.get(itemId)?.kind === kind;
@@ -187,6 +189,19 @@ const readKnownItem = (
     const isStarter = isMeleeWeaponId(kind) && itemId === `${playerId}:${kind}`;
     const isWorld = spawn !== undefined && spawn.kind === kind;
     if (!isStarter && !isWorld) return invalidItem();
+    if (kind === 'club' && 'durability' in item) {
+        const durability = item['durability'];
+        if (
+            typeof durability !== 'number' ||
+            !Number.isSafeInteger(durability) ||
+            durability < 0 ||
+            durability > clubMaxDurability
+        )
+            return invalidItem();
+
+        return { itemId, kind, durability };
+    }
+
     if (kind === 'pistol') {
         const rounds = item['rounds'];
         const magazineCapacity = item['magazineCapacity'];

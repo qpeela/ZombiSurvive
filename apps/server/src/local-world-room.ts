@@ -73,7 +73,7 @@ export class LocalWorldRoom extends Room {
     private lootTimers = new LocalWorldLootTimers();
     private zombie = new LocalWorldZombie();
     private combat = new LocalWorldCombat();
-    private melee = new LocalWorldMelee(snapshot => this.pickup.weapon(snapshot));
+    private melee = new LocalWorldMelee(this.pickup);
     private movement: LocalWorldMovement | null = null;
     private access: WorldAccess | null = null;
     private saveTimer: ReturnType<typeof setInterval> | undefined;
@@ -135,12 +135,12 @@ export class LocalWorldRoom extends Room {
                 : { infectionMs: savedCombat.infectionMs }),
             ...(savedCombat.wounds === undefined ? {} : { wounds: savedCombat.wounds }),
         });
-        this.melee = new LocalWorldMelee(snapshot => this.pickup.weapon(snapshot), {
+        let corpses: readonly Corpse[] = options.soloStore?.initialCorpses ?? [];
+        this.pickup = new LocalWorldPickup(options.soloStore?.initialItemLocations, corpses, now);
+        this.melee = new LocalWorldMelee(this.pickup, {
             playerId: soloPlayerId,
             cooldownTicks: savedCombat.cooldownTicks,
         });
-        let corpses: readonly Corpse[] = options.soloStore?.initialCorpses ?? [];
-        this.pickup = new LocalWorldPickup(options.soloStore?.initialItemLocations, corpses, now);
         const movement = new LocalWorldMovement(
             saved?.worldId ?? randomUUID(),
             options.access.soloPlayerId,

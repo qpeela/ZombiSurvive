@@ -1,10 +1,5 @@
-import { meleeWeapons } from '@zombi-survive/content';
-import {
-    isMeleeWeaponId,
-    type WeaponId,
-    type WorldObstacle,
-    type ZombieState,
-} from '@zombi-survive/domain';
+import { clubDurability, meleeWeapons } from '@zombi-survive/content';
+import { isMeleeWeaponId, type WorldObstacle, type ZombieState } from '@zombi-survive/domain';
 import {
     isMeleeCommand,
     type MeleeAction,
@@ -17,19 +12,23 @@ import {
 } from '@zombi-survive/protocol';
 import { findMeleeTarget } from '@zombi-survive/simulation';
 
+import type { LocalWorldPickup } from './local-world-pickup.ts';
+
+type Equipment = Pick<LocalWorldPickup, 'hands' | 'weapon' | 'stageItem'>;
+
 export class LocalWorldMelee {
     private readonly actions = new Map<string, MeleeAction>();
     private readonly nextAttackTick = new Map<string, number>();
     private readonly pending = new Map<string, MeleeCommand>();
     private tick = 0;
 
-    private readonly equippedWeapon: (snapshot: MovementSnapshot) => WeaponId | null;
+    private readonly equipment: Equipment;
 
     constructor(
-        equippedWeapon: (snapshot: MovementSnapshot) => WeaponId | null,
+        equipment: Equipment,
         initialCooldown?: { readonly playerId: string; readonly cooldownTicks: number },
     ) {
-        this.equippedWeapon = equippedWeapon;
+        this.equipment = equipment;
         if (initialCooldown !== undefined)
             this.nextAttackTick.set(initialCooldown.playerId, initialCooldown.cooldownTicks);
     }
@@ -77,9 +76,11 @@ export class LocalWorldMelee {
             if (snapshot === undefined || health(snapshot) <= 0) continue;
 
             const { player, tick } = snapshot;
-            const weapon = this.equippedWeapon(snapshot);
+            const equipped = this.equipment.hands(player.playerId);
+            const weapon = equipped?.kind;
+            if (equipped?.kind === 'club' && clubDurability(equipped) === 0) continue;
             const isReady = tick >= (this.nextAttackTick.get(player.playerId) ?? 0);
-            if (weapon === null || !isMeleeWeaponId(weapon) || !isReady) continue;
+            if (!isMeleeWeaponId(weapon) || !isReady) continue;
 
             // A miss also consumes a swing; tabs share this cooldown.
             const definition = meleeWeapons[weapon];
@@ -99,6 +100,13 @@ export class LocalWorldMelee {
             let impact: MeleeImpact = { outcome: 'miss', position: { ...player.position } };
 
             if (target !== undefined && applied !== null) {
+                if (equipped?.kind === 'club' && applied.damage > 0) {
+                    this.equipment.stageItem({
+                        ...equipped,
+                        durability: clubDurability(equipped) - 1,
+                    });
+                }
+
                 impact = {
                     outcome: applied.isKilled ? 'kill' : 'hit',
                     zombieId: target.zombieId,
@@ -131,7 +139,7 @@ export class LocalWorldMelee {
             worldId: movement.worldId,
             playerId: movement.player.playerId,
             tick: movement.tick,
-            weapon: this.equippedWeapon(movement),
+            weapon: this.equipment.weapon(movement),
         };
     }
 }

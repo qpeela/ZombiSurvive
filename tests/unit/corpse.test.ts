@@ -241,3 +241,14 @@ test('repeated lives keep nearby corpse snapshots within the validated wire boun
     expect(snapshot.corpses).toHaveLength(128);
     expect(isPickupSnapshot(snapshot)).toBe(true);
 });
+
+test('a worn club keeps its own durability when recovered from ground or a body', () => {
+    const item = { itemId: 'scatter-v1:club', kind: 'club', durability: 2 } as const;
+    for (const location of [
+        { type: 'corpse', corpseId: corpse.corpseId, item },
+        { type: 'ground', item: { ...item, position: corpse.position } },
+    ] as const) {
+        const result = pickUpItem({ location, corpse, player, itemId: item.itemId, obstacles: [] });
+        expect(result).toMatchObject({ type: 'container', item });
+    }
+});

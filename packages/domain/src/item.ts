@@ -31,13 +31,19 @@ export type AppleItem = {
     readonly kind: 'apple';
     readonly harvestedAtWorldMs: number;
 };
+export type ClubItem = {
+    readonly itemId: string;
+    readonly kind: 'club';
+    readonly durability?: number;
+};
 export type Item =
+    | ClubItem
     | AppleItem
     | BandageItem
     | RationItem
     | WaterTablet
     | WaterBottle
-    | { readonly itemId: string; readonly kind: MeleeWeaponId }
+    | { readonly itemId: string; readonly kind: Exclude<MeleeWeaponId, 'club'> }
     | PistolItem
     | AmmoStack;
 export type GroundItem = Item & { readonly position: WorldPosition };
@@ -46,6 +52,8 @@ export type GroundItem = Item & { readonly position: WorldPosition };
 export const copyItem = (item: Item): Item => {
     const base = { itemId: item.itemId, kind: item.kind };
 
+    if (item.kind === 'club' && item.durability !== undefined)
+        return { itemId: item.itemId, kind: item.kind, durability: item.durability };
     if (item.kind === 'apple')
         return { ...base, kind: item.kind, harvestedAtWorldMs: item.harvestedAtWorldMs };
 

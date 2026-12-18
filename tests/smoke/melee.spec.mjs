@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { expect, test } from '@playwright/test';
 
 import { activateStartingZombie, distanceToStartingZombie } from '../fixtures/game-controls.mjs';
-import { clickEquipmentAction, clickGameAction } from '../fixtures/game-panels.mjs';
+import { clickEquipmentAction, clickGameAction, openInventory } from '../fixtures/game-panels.mjs';
 
 const origin = 'http://127.0.0.1:3114';
 const zombies = page =>
@@ -68,6 +68,14 @@ test('equip club, kill with three swings, reconnect and meet zombies in a new ma
         await page.reload();
         await expect(page.locator('#weapon-label')).toHaveText('Оружие: дубинка');
         expect(await hasStarter(page)).toBe(false);
+        await expect(page.locator('#weapon-stats')).toContainText('Прочность 9/12');
+        await clickEquipmentAction(page, 'Убрать оружие в сетку');
+        await openInventory(page);
+        await page.locator('#inventory-items button[data-item-id$=":club"]').first().focus();
+        await expect(page.locator('#item-details')).toContainText('Прочность 9/12');
+        await page.locator('#toggle-inventory').click();
+        await expect(page.locator('#inventory-panel')).toBeHidden();
+        await page.locator('#game').focus();
         // North corridor crosses into the next 64 m chunk without intersecting authored ruins.
         await page.locator('canvas').scrollIntoViewIfNeeded();
         await page.keyboard.down('Shift');

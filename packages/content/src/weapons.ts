@@ -1,4 +1,7 @@
-import type { MeleeWeaponId } from '@zombi-survive/domain';
+import type { ClubItem, MeleeWeaponId } from '@zombi-survive/domain';
+
+export const clubMaxDurability = 12;
+export const clubDurability = (item: ClubItem): number => item.durability ?? clubMaxDurability;
 
 type MeleeWeapon = {
     readonly id: MeleeWeaponId;

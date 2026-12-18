@@ -1,4 +1,6 @@
 import {
+    clubDurability,
+    clubMaxDurability,
     inventorySettings,
     itemDefinitions,
     itemDisplayName,
@@ -18,6 +20,10 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
     const { columns, rows } = itemDefinitions[item.kind];
     const details = [`${String(itemWeightGrams(item))} г`, `${String(columns)} × ${String(rows)}`];
 
+    if (item.kind === 'club') {
+        details.push('Прочность ' + String(clubDurability(item)) + '/' + String(clubMaxDurability));
+        if (item.durability === 0) details.push('Сломана');
+    }
     if (item.kind === 'apple')
         details.push(isAppleSpoiled(item, worldTimeMs) ? 'Испорчено' : 'Свежее');
     if (item.kind === 'ammo9mm') details.push(`Количество: ${String(item.quantity)}`);

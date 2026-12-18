@@ -378,3 +378,41 @@ test('one harvest ages across ground, backpack, crate and an unloaded workshop',
     expect(discarded.locations[1]?.type).toBe('consumed');
     expect(useApple({ ...discard, ...discarded }).locations).toBe(discarded.locations);
 });
+
+test('a broken starter club survives crate storage and restart independently of untouched world clubs', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-club-'));
+    const path = join(directory, 'world.sqlite');
+    let store = new SoloWorldStore(path);
+    try {
+        const id = store.initialWorld.playerId + ':club';
+        const locations = (durability: number): ItemLocation[] => [
+            ...store.initialItemLocations.map(location =>
+                location.item.itemId === id
+                    ? {
+                          type: 'storage' as const,
+                          storageId: workshopCrate.id,
+                          item: { itemId: id, kind: 'club' as const, durability },
+                      }
+                    : location,
+            ),
+            ...chunkLootForKey('-1,0').map(initialChunkLootLocation),
+        ];
+        for (const value of [-1, 0.5, 13])
+            expect(() => {
+                store.saveItemLocations(locations(value));
+            }).toThrow();
+        store.saveItemLocations(locations(0));
+        store.close();
+        store = new SoloWorldStore(path);
+        expect(store.initialItemLocations.find(entry => entry.item.itemId === id)).toMatchObject({
+            type: 'storage',
+            item: { kind: 'club', durability: 0 },
+        });
+        expect(
+            store.initialItemLocations.find(entry => entry.item.itemId === 'scatter-v1:club')?.item,
+        ).not.toHaveProperty('durability');
+    } finally {
+        store.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

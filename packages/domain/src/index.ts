@@ -9,7 +9,14 @@ export {
     type ZombieAttackState,
 } from './health.ts';
 export type { InventoryCell, InventoryItem, InventorySettings, ItemLocation } from './inventory.ts';
-export { type AmmoStack, copyItem, type GroundItem, type Item, type PistolItem } from './item.ts';
+export {
+    type AmmoStack,
+    type ClubItem,
+    copyItem,
+    type GroundItem,
+    type Item,
+    type PistolItem,
+} from './item.ts';
 export { restockPointId } from './loot-point.ts';
 export type {
     MovementAxis,

@@ -11,7 +11,7 @@ const setup = () => {
     const pickup = new LocalWorldPickup();
     pickup.initializePlayer('solo');
     pickup.initializePlayer('friend');
-    const melee = new LocalWorldMelee(snapshot => pickup.weapon(snapshot));
+    const melee = new LocalWorldMelee(pickup);
     const movement = new LocalWorldMovement('world', 'solo');
     movement.join('first');
     movement.join('tab');
@@ -57,7 +57,7 @@ const setup = () => {
             health,
         });
     };
-    return { melee, movement, damage, health, zombies, obstacles, command, step };
+    return { pickup, melee, movement, damage, health, zombies, obstacles, command, step };
 };
 test('equipment is server-owned, shared across tabs, and required to hit', () => {
     const { melee, movement, command, step, damage } = setup();
@@ -261,7 +261,14 @@ test('restored cooldown uses remaining steps, survives switching and elapses wit
     const movement = new LocalWorldMovement('world', 'solo');
     movement.join('tab');
     let weapon: MeleeWeaponId = 'axe';
-    const melee = new LocalWorldMelee(() => weapon, { playerId: 'solo', cooldownTicks: 9 });
+    const melee = new LocalWorldMelee(
+        {
+            weapon: () => weapon,
+            hands: () => ({ itemId: weapon, kind: weapon }),
+            stageItem: vi.fn(),
+        },
+        { playerId: 'solo', cooldownTicks: 9 },
+    );
     const damage = vi.fn(() => ({ damage: 20, isKilled: false }));
     const command = { type: 'melee-attack', protocolVersion, meleeVersion };
     const step = (isConnected = true) => {
@@ -291,4 +298,35 @@ test('restored cooldown uses remaining steps, survives switching and elapses wit
     step();
     expect(damage).toHaveBeenCalledOnce();
     expect(melee.remainingCooldown('solo')).toBe(meleeWeapons.knife.cooldownTicks);
+});
+
+test('club wears once on a confirmed hit across tabs, not on a miss, and breaks before the next swing', () => {
+    const { pickup, damage, melee, movement, command, step } = setup();
+    command('first', 'equip-weapon');
+    step();
+    const swing = () => {
+        command('first', 'melee-attack');
+        command('tab', 'melee-attack');
+        step();
+    };
+    const wait = () => {
+        for (let i = 1; i < meleeWeapons.club.cooldownTicks; i++) step();
+    };
+    const original = pickup.hands('solo');
+    damage.mockReturnValueOnce(null);
+    swing();
+    expect(pickup.hands('solo')).toEqual(original);
+    wait();
+    swing();
+    expect(pickup.hands('solo')).toEqual({ ...original, durability: 11 });
+    pickup.stageItem({ kind: 'club', itemId: 'solo:club', durability: 1 });
+    wait();
+    damage.mockReturnValueOnce({ damage: 1, isKilled: true });
+    swing();
+    expect(pickup.hands('solo')).toEqual({ ...original, durability: 0 });
+    wait();
+    swing();
+    expect(damage).toHaveBeenCalledTimes(3);
+    expect(melee.action(movement.snapshot('first'))).toBeNull();
+    expect(melee.remainingCooldown('solo')).toBe(0);
 });

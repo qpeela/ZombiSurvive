@@ -17,7 +17,7 @@ export {
 } from './needs.ts';
 export { collisionSettings, startingRuins } from './obstacles.ts';
 export { pistolSettings } from './pistol.ts';
-export { meleeWeapons } from './weapons.ts';
+export { clubDurability, clubMaxDurability, meleeWeapons } from './weapons.ts';
 export { fogSettings, weatherPhases, weatherSettings, type WorldWeather } from './weather.ts';
 export { worldClockSettings } from './world-clock.ts';
 export { worldGenerationSettings } from './world-generation.ts';
