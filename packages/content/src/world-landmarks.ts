@@ -32,6 +32,17 @@ export const workshopTap = Object.freeze({
     position: Object.freeze({ xMeters: -64, yMeters: -2 }),
 });
 
+const workbenchPosition = Object.freeze({ xMeters: -61.5, yMeters: -2 });
+export const workbench = Object.freeze({
+    position: workbenchPosition,
+    repairTicks: 40,
+    kit: Object.freeze({
+        itemId: 'chunk-loot-v1:-1:0:repair-kit',
+        kind: 'repairKit',
+        position: workbenchPosition,
+    } satisfies GroundItem),
+});
+
 export const sleepingBag = Object.freeze({
     id: 'workshop-bed',
     position: Object.freeze({ xMeters: -63, yMeters: 2.5 }),

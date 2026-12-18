@@ -10,6 +10,7 @@ import {
     pistolSettings,
     rationLoot,
     weaponLootSites,
+    workbench,
     workshopCrate,
     workshopWater,
 } from '@zombi-survive/content';
@@ -116,7 +117,7 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
         loot.push(workshopWater.item);
 
     if (key.chunkX === workshopCrate.chunkX && key.chunkY === workshopCrate.chunkY)
-        loot.push(workshopCrate.stock, workshopCrate.tablet);
+        loot.push(workshopCrate.stock, workshopCrate.tablet, workbench.kit);
 
     if (key.chunkX === groceryStore.chunkX && key.chunkY === groceryStore.chunkY)
         loot.push(...groceryCrate.stock, groceryApple);

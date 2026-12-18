@@ -24,6 +24,7 @@ export type WaterBottle = {
     /** Content revision for refills and treatment. Original bottles predate this field. */
     readonly revision?: number;
 };
+export type RepairKit = { readonly itemId: string; readonly kind: 'repairKit' };
 export type WaterTablet = { readonly itemId: string; readonly kind: 'waterTablet' };
 export type RationItem = { readonly itemId: string; readonly kind: 'ration' };
 export type AppleItem = {
@@ -41,6 +42,7 @@ export type Item =
     | AppleItem
     | BandageItem
     | RationItem
+    | RepairKit
     | WaterTablet
     | WaterBottle
     | { readonly itemId: string; readonly kind: Exclude<MeleeWeaponId, 'club'> }

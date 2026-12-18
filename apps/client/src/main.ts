@@ -12,6 +12,7 @@ import {
     rainBarrel,
     restSettings,
     sleepingBag,
+    workbench,
     workshopBench,
     workshopCrate,
     workshopDoor,
@@ -169,6 +170,7 @@ const lootDropZone = document.querySelector<HTMLElement>('#loot-drop-zone');
 const lootDropStatus = document.querySelector<HTMLElement>('#loot-drop-status');
 const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
+const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
 const inventoryMessage = document.querySelector<HTMLElement>('#inventory-message');
 const itemDetails = document.querySelector<HTMLElement>('#item-details');
 const inventoryContext = document.querySelector<HTMLElement>('#inventory-context');
@@ -278,6 +280,7 @@ if (
     !lootDropStatus ||
     !inventoryGrid ||
     !inventorySelector ||
+    !cancelRepair ||
     !inventoryMessage ||
     !itemDetails ||
     !inventoryContext ||
@@ -339,6 +342,7 @@ const updateRestHud = createRestHud({ chip: restChip, label: restLabel, progress
 let lastHealth: HealthSnapshot | null = null;
 let confirmedWorldTimeMs = 0;
 let inventoryItems: readonly InventoryItem[] = [];
+let repairingClubId: string | undefined;
 let hands: Item | null = null;
 let isBleeding = false;
 let lifeState: PlayerLifeState | null = null;
@@ -368,6 +372,38 @@ const fillReason = (item: InventoryItem, source: 'tap' | 'rain'): string | null 
     return null;
 };
 
+const repairActions = (item: InventoryItem): readonly InventoryContextAction[] => {
+    if (item.kind !== 'club') return [];
+    const durability = clubDurability(item);
+    if (durability === clubMaxDurability) return [];
+
+    const kit = inventoryItems.find(candidate => candidate.kind === 'repairKit');
+    const reason = (): string | null => {
+        if (repairingClubId !== undefined) return 'Ремонт уже идёт.';
+        if (
+            confirmedPosition === null ||
+            !isWithinPickupRange(confirmedPosition, workbench.position) ||
+            !canReachLoot(confirmedPosition, workbench.position)
+        )
+            return 'Подойдите к верстаку справа от крана в мастерской.';
+        if (kit === undefined) return 'Нужен ремкомплект в инвентаре.';
+        return null;
+    };
+
+    return [
+        {
+            id: 'repair',
+            label: 'Починить у верстака',
+            confirmation: 'Потратить ремкомплект и починить',
+            unavailable: reason(),
+            run: () => {
+                if (lifeState === 'alive' && kit !== undefined)
+                    connection.repairClub({ itemId: item.itemId, kitId: kit.itemId, durability });
+            },
+        },
+    ];
+};
+
 const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] => {
     const { itemId, kind } = item;
     if (isWeaponId(kind)) {
@@ -384,6 +420,7 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                     equipInventoryItem(itemId);
                 },
             },
+            ...repairActions(item),
         ];
     }
 
@@ -1061,6 +1098,9 @@ const connection = createWorldConnection(
         delete restockLabel.dataset['readyAtWorldMs'];
         updateNearby(null);
         inventoryItems = [];
+        repairingClubId = undefined;
+        cancelRepair.hidden = true;
+        cancelRepair.disabled = true;
         isBleeding = false;
         updateBandage();
         hands = null;
@@ -1109,6 +1149,9 @@ const connection = createWorldConnection(
         scene.setGroundItem(receivedGroundItem);
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
+        repairingClubId = snapshot.repairingClubId;
+        cancelRepair.hidden = repairingClubId === undefined;
+        cancelRepair.disabled = repairingClubId === undefined || lifeState !== 'alive';
         const restock = snapshot.restocks?.[0];
         if (restock === undefined) {
             restockLabel.textContent = 'Пополнение рядом: —';
@@ -1173,6 +1216,7 @@ const connection = createWorldConnection(
             scene.setDestination(null);
             scene.setWeapon(null);
             unequip.disabled = true;
+            cancelRepair.disabled = true;
 
             for (const { button } of equipmentButtons) button.disabled = true;
         }
@@ -1282,6 +1326,10 @@ const onUseBandage = (): void => {
     if (!bandageButton.disabled && bandage !== undefined) useInventoryBandage(bandage.itemId);
 };
 bandageButton.addEventListener('click', onUseBandage);
+const onCancelRepair = (): void => {
+    connection.sendRest('cancel-repair');
+};
+cancelRepair.addEventListener('click', onCancelRepair);
 const onTreatWound = (): void => {
     if (lastHealth?.treatingId !== undefined) {
         connection.sendRest('cancel-treatment');
@@ -1420,6 +1468,7 @@ if (import.meta.hot) {
         unequip.removeEventListener('click', onUnequip);
         bandageButton.removeEventListener('click', onUseBandage);
         panelWounds.removeEventListener('change', updateBandage);
+        cancelRepair.removeEventListener('click', onCancelRepair);
         panelBandage.removeEventListener('click', onTreatWound);
         attack.removeEventListener('click', onAttack);
         shotButton.removeEventListener('click', onShot);

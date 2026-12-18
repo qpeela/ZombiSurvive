@@ -29,6 +29,7 @@ export {
     militaryWarehouse,
     rainBarrel,
     sleepingBag,
+    workbench,
     workshopBench,
     workshopCanopy,
     workshopCrate,

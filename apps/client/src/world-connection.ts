@@ -37,6 +37,7 @@ import {
     type ProfileSnapshot,
     profileVersion,
     protocolVersion,
+    type RepairClubCommand,
     type RestCommand,
     type ShotAction,
     type ShotAim,
@@ -108,6 +109,7 @@ export const createWorldConnection = (
     collectRain: (itemId: string, revision: number) => void;
     useApple: (itemId: string, type: 'eat-apple' | 'discard-apple') => void;
     eatRation: (itemId: string) => void;
+    repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
     useBandage: (itemId: string) => void;
     sendWorkshop: (command: WorkshopAction) => void;
@@ -123,6 +125,7 @@ export const createWorldConnection = (
     let sequence = 0;
     let sleepSequence = 0;
     let treatmentSequence = 0;
+    let repairSequence = 0;
     let lifeRevision = 0;
     let heldPistol: PistolItem | null = null;
     let isReloading = false;
@@ -623,6 +626,7 @@ export const createWorldConnection = (
                   readonly type: 'eat-apple' | 'discard-apple' | 'eat-ration' | 'use-bandage';
                   readonly itemId: string;
               }
+            | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TreatWoundCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<PrepareWaterCommand, 'protocolVersion' | 'inventoryVersion'>,
     ): void => {
@@ -774,6 +778,9 @@ export const createWorldConnection = (
         },
         eatRation: itemId => {
             useInventoryItem({ type: 'eat-ration', itemId });
+        },
+        repairClub: target => {
+            useInventoryItem({ type: 'repair-club', ...target, sequence: ++repairSequence });
         },
         treatWound: (itemId, woundId) => {
             useInventoryItem({

@@ -7,6 +7,7 @@ import {
     corpseSettings,
     groceryApple,
     hungerSettings,
+    workbench,
     workshopCrate,
 } from '@zombi-survive/content';
 import { copyItem, type ItemLocation, type WorldPosition } from '@zombi-survive/domain';
@@ -99,7 +100,12 @@ test('an already visited workshop gains one crate supply on migration and retain
         const oldLocations = [
             ...store.initialItemLocations,
             ...chunkLootForKey('-1,0')
-                .filter(item => item.kind !== 'waterTablet' && item.itemId !== stock.item.itemId)
+                .filter(
+                    item =>
+                        item.kind !== 'repairKit' &&
+                        item.kind !== 'waterTablet' &&
+                        item.itemId !== stock.item.itemId,
+                )
                 .map(initialChunkLootLocation),
         ];
         store.close();
@@ -283,7 +289,7 @@ test.each([false, true])(
         let store = new SoloWorldStore(path);
         try {
             const oldWorkshop = chunkLootForKey('-1,0')
-                .filter(item => item.kind !== 'waterTablet')
+                .filter(item => item.kind !== 'repairKit' && item.kind !== 'waterTablet')
                 .map(initialChunkLootLocation);
             const oldBackpack = store.initialItemLocations.map((location): ItemLocation => {
                 if (!isFull || location.type !== 'container' || location.item.kind === 'axe')
@@ -309,7 +315,11 @@ test.each([false, true])(
                 : initialChunkLootLocation(workshopCrate.tablet);
             for (let index = 0; index < 2; index++) {
                 store = new SoloWorldStore(path);
-                expect(store.initialItemLocations).toEqual([...before, added]);
+                expect(store.initialItemLocations).toEqual([
+                    ...before,
+                    added,
+                    { type: 'ground', item: workbench.kit },
+                ]);
                 store.close();
             }
         } finally {

@@ -3,6 +3,7 @@ import {
     groceryCrate,
     isGroceryStock,
     rationLoot,
+    workbench,
     workshopCrate,
     workshopWater,
     worldGenerationSettings,
@@ -60,6 +61,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     if (match === null) return invalid();
     const isLegacyKind = legacyLootKinds.has(match[3] ?? '');
     const isSurvivalSupply =
+        itemId === workbench.kit.itemId ||
         itemId === groceryApple.itemId ||
         isGroceryStock(itemId) ||
         itemId === workshopWater.item.itemId ||
