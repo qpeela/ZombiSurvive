@@ -3,6 +3,7 @@ import {
     workshopBench,
     workshopCanopy,
     workshopCrate,
+    workshopTap,
     worldLandmarks,
 } from '@zombi-survive/content';
 import type { WorldChunk, WorldObstacle, WorldPosition } from '@zombi-survive/domain';
@@ -271,6 +272,19 @@ export class WorldTerrain {
                     .fillRect(benchX - 14, benchY - 6, 28, 12)
                     .lineStyle(2, 0x624d3b)
                     .lineBetween(benchX - 14, benchY, benchX + 14, benchY);
+                const tapX = 480 + workshopTap.position.xMeters * pixelsPerMeter;
+                const tapY = 270 + workshopTap.position.yMeters * pixelsPerMeter;
+                graphics
+                    .fillStyle(0x26373c)
+                    .fillRect(tapX - 10, tapY - 8, 20, 18)
+                    .fillStyle(0x97b1b8)
+                    .fillRect(tapX - 6, tapY - 4, 5, 12)
+                    .fillRect(tapX - 6, tapY - 5, 13, 4)
+                    .fillRect(tapX + 4, tapY - 2, 3, 4)
+                    .fillStyle(0x3e95c0)
+                    .fillRect(tapX - 9, tapY - 9, 11, 3)
+                    .fillStyle(0x88e0fb)
+                    .fillRect(tapX + 4, tapY + 5, 3, 4);
                 const crateX = 480 + workshopCrate.position.xMeters * pixelsPerMeter;
                 const crateY = 270 + workshopCrate.position.yMeters * pixelsPerMeter;
                 graphics

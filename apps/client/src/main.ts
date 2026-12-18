@@ -9,6 +9,7 @@ import {
     restSettings,
     workshopBench,
     workshopCrate,
+    workshopTap,
 } from '@zombi-survive/content';
 import {
     type GroundItem,
@@ -31,6 +32,7 @@ import {
     findInventorySpace,
     getDaylightPhase,
     getWorldWeather,
+    placeInventoryItem,
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
 
@@ -329,6 +331,21 @@ const equipInventoryItem = (itemId: string): void => {
 const useInventoryBandage = (itemId: string): void => {
     if (lifeState === 'alive' && isBleeding) connection.useBandage(itemId);
 };
+const tapReason = (item: InventoryItem): string | null => {
+    if (item.kind !== 'waterBottle' || item.servings !== 0) return 'Бутылка полна.';
+
+    const position = confirmedPosition;
+    const target = workshopTap.position;
+    if (position === null || !isWithinPickupRange(position, target))
+        return 'Подойдите к крану в мастерской.';
+    if (!canReachLoot(position, target)) return 'Путь к крану перекрыт.';
+    const filled = { ...item, servings: 1 as const };
+    if (placeInventoryItem({ items: inventoryItems, item: filled, cell: item.cell }) === null)
+        return 'Слишком большой вес.';
+
+    return null;
+};
+
 const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] => {
     const { itemId, kind } = item;
     if (isWeaponId(kind)) {
@@ -368,7 +385,15 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 label: 'Пить',
                 unavailable: item.servings > 0 ? null : 'Бутылка пуста.',
                 run: () => {
-                    if (lifeState === 'alive') connection.drinkWater(itemId);
+                    if (lifeState === 'alive') connection.drinkWater(itemId, item.revision ?? 0);
+                },
+            },
+            {
+                id: 'fill',
+                label: 'Наполнить из крана',
+                unavailable: tapReason(item),
+                run: () => {
+                    if (lifeState === 'alive') connection.fillBottle(itemId, item.revision ?? 0);
                 },
             },
         ];

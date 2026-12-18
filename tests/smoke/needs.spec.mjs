@@ -88,6 +88,20 @@ test('drinking workshop water from inventory clears the thirst warning and survi
         await expect(thirst).toBeHidden();
         await empty.press('Shift+F10');
         await expect(page.getByRole('menuitem', { name: 'Пить', exact: true })).toBeDisabled();
+        const refill = page.getByRole('menuitem', { name: 'Наполнить из крана', exact: true });
+        await refill.click();
+        await expect(water).toBeVisible();
+
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await openInventory(page);
+        await expect(water).toBeVisible();
+        await water.press('Shift+F10');
+        await expect(refill).toBeDisabled();
+        await page.getByRole('menuitem', { name: 'Пить', exact: true }).click();
+        await expect(empty).toBeVisible();
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

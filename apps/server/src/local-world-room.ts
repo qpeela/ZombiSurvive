@@ -213,9 +213,16 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveUseBandage(client.sessionId, value);
         });
-        for (const command of ['drink-water', 'eat-ration']) {
+        for (const command of ['drink-water', 'eat-ration', 'fill-bottle']) {
             this.onMessage<unknown>(command, (client, value) => {
-                if (options.soloStore !== undefined && isCurrentLifeCommand(value, lifeRevision))
+                if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
+                if (!isCurrentLifeCommand(value, lifeRevision)) return;
+                if (
+                    typeof value === 'object' &&
+                    value !== null &&
+                    'type' in value &&
+                    value.type === command
+                )
                     this.pickup.receiveSupplyUse(client.sessionId, value);
             });
         }
@@ -352,11 +359,12 @@ export class LocalWorldRoom extends Room {
                 snapshots,
                 snapshot => this.combat.snapshot(snapshot).health,
                 input => this.combat.useBandage(input),
-                ({ snapshot, locations, itemId, kind }) => {
+                ({ snapshot, locations, itemId, kind, revision = 0 }) => {
                     if (snapshot.player.playerId !== soloPlayerId) return locations;
                     const consume = kind === 'drink-water' ? drinkWater : eatRation;
                     const result = consume({
                         needs: this.needs,
+                        revision,
                         locations,
                         itemId,
                         playerId: soloPlayerId,

@@ -134,7 +134,12 @@ const readKnownItem = (
         const servings = item['servings'];
         if (worldLoot.get(itemId)?.kind !== kind || (servings !== 0 && servings !== 1))
             return invalidItem();
-        return { itemId, kind, servings };
+        const revision = item['revision'];
+        if (revision === undefined) return { itemId, kind, servings };
+        if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
+            return invalidItem();
+
+        return { itemId, kind, servings, revision };
     }
     if (kind === 'bandage') {
         const isStarter = itemId === initialGroundItem.itemId;

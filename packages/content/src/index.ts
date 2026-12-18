@@ -26,6 +26,7 @@ export {
     workshopBench,
     workshopCanopy,
     workshopCrate,
+    workshopTap,
     worldLandmarks,
 } from './world-landmarks.ts';
 export {

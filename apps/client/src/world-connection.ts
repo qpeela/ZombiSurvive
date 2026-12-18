@@ -99,7 +99,8 @@ export const createWorldConnection = (
     pickUp: (itemId: string) => void;
     moveItem: (itemId: string, cell: InventoryCell) => void;
     storeItem: (target: Pick<StoreItemCommand, 'itemId' | 'storageId'>) => void;
-    drinkWater: (itemId: string) => void;
+    drinkWater: (itemId: string, revision: number) => void;
+    fillBottle: (itemId: string, revision: number) => void;
     eatRation: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendRest: (type: RestCommand['type']) => void;
@@ -602,8 +603,9 @@ export const createWorldConnection = (
     };
 
     const useInventoryItem = (
-        type: 'drink-water' | 'eat-ration' | 'use-bandage',
+        type: 'drink-water' | 'eat-ration' | 'use-bandage' | 'fill-bottle',
         itemId: string,
+        revision?: number,
     ): void => {
         if (!isReady || activeRoom === null) return;
 
@@ -614,6 +616,7 @@ export const createWorldConnection = (
                 inventoryVersion,
                 ...lifeFields(),
                 itemId,
+                ...(revision === undefined ? {} : { revision }),
             });
         } catch {
             closeRoom();
@@ -732,8 +735,11 @@ export const createWorldConnection = (
         pickUp,
         moveItem,
         storeItem,
-        drinkWater: itemId => {
-            useInventoryItem('drink-water', itemId);
+        fillBottle: (itemId, revision) => {
+            useInventoryItem('fill-bottle', itemId, revision);
+        },
+        drinkWater: (itemId, revision) => {
+            useInventoryItem('drink-water', itemId, revision);
         },
         eatRation: itemId => {
             useInventoryItem('eat-ration', itemId);

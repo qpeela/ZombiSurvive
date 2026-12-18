@@ -19,6 +19,11 @@ export type UseBandageCommand = {
 };
 export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'drink-water';
+    readonly revision?: number;
+};
+export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'fill-bottle';
+    readonly revision: number;
 };
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
@@ -78,6 +83,9 @@ const isId = (value: unknown): value is string => {
 
     return value.length > 0 && value.length <= 128 && value.trim() === value;
 };
+const isRevision = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
 const isItem = (value: unknown): value is Item => {
     if (!isRecord(value)) {
         return false;
@@ -85,7 +93,8 @@ const isItem = (value: unknown): value is Item => {
 
     if (!isId(value['itemId'])) return false;
     if (value['kind'] === 'waterBottle') {
-        return value['servings'] === 0 || value['servings'] === 1;
+        const validServings = value['servings'] === 0 || value['servings'] === 1;
+        return validServings && (value['revision'] === undefined || isRevision(value['revision']));
     }
     if (value['kind'] === 'ammo9mm') {
         const quantity = value['quantity'];
@@ -128,6 +137,15 @@ export const isUseBandageCommand = (value: unknown): value is UseBandageCommand 
 export const isDrinkWaterCommand = (value: unknown): value is DrinkWaterCommand =>
     isRecord(value) &&
     value['type'] === 'drink-water' &&
+    (value['revision'] === undefined || isRevision(value['revision'])) &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']);
+
+export const isFillBottleCommand = (value: unknown): value is FillBottleCommand =>
+    isRecord(value) &&
+    value['type'] === 'fill-bottle' &&
+    isRevision(value['revision']) &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);

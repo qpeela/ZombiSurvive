@@ -41,8 +41,10 @@ export {
 export {
     type DrinkWaterCommand,
     type EatRationCommand,
+    type FillBottleCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
+    isFillBottleCommand,
     isPickupCommand,
     isPickupSnapshot,
     isStoreItemCommand,
