@@ -4,7 +4,6 @@ import { dirname, isAbsolute } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import {
-    collisionSettings,
     combatSettings,
     corpseSettings,
     initialGroundItem,
@@ -17,15 +16,18 @@ import {
     type Corpse,
     type GroundItem,
     isDisplayName,
+    isWorkshopState,
     type ItemLocation,
     type PlayerNeeds,
     restockPointId,
+    type WorkshopState,
     type WorldPosition,
 } from '@zombi-survive/domain';
 import {
     addStarterWeapons,
     expireCorpses,
     initialPlayerNeeds,
+    overlapsObstacle,
     type RainCollector,
 } from '@zombi-survive/simulation';
 import {
@@ -71,7 +73,9 @@ const waterSupplySaveVersion = 25;
 const rainCollectorSaveVersion = 26;
 const tabletSaveVersion = 27;
 const grocerySaveVersion = 28;
-const currentSaveVersion = 29;
+const appleSaveVersion = 29;
+const workshopSaveVersion = 30;
+const currentSaveVersion = workshopSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -97,18 +101,9 @@ const validatePosition = (position: WorldPosition): void => {
     }
 
     const chunks = loadWorldChunks({ positions: [position], previousChunks: [] });
-    const half = collisionSettings.playerHalfSizeMeters;
     const isBlocked = chunks.some(chunk =>
-        chunk.obstacles.some(obstacle => {
-            const isOverlappingX =
-                xMeters > obstacle.minXMeters - half && xMeters < obstacle.maxXMeters + half;
-            const isOverlappingY =
-                yMeters > obstacle.minYMeters - half && yMeters < obstacle.maxYMeters + half;
-
-            return isOverlappingX && isOverlappingY;
-        }),
+        chunk.obstacles.some(obstacle => overlapsObstacle(position, obstacle)),
     );
-
     if (isBlocked) {
         throw new Error('Solo save position overlaps an obstacle.');
     }
@@ -116,6 +111,7 @@ const validatePosition = (position: WorldPosition): void => {
 
 /** One host owns this connection. Transactions run outside the simulation step. */
 export class SoloWorldStore {
+    readonly initialWorkshop: WorkshopState;
     readonly initialWorld: SavedSoloWorld;
     readonly initialWorldTimeMs: number;
     readonly waterConnectedAtMs: number;
@@ -210,6 +206,7 @@ export class SoloWorldStore {
                 version !== rainCollectorSaveVersion &&
                 version !== tabletSaveVersion &&
                 version !== grocerySaveVersion &&
+                version !== appleSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -292,7 +289,7 @@ export class SoloWorldStore {
                         const isNewTablet =
                             version < tabletSaveVersion &&
                             item.itemId === workshopCrate.tablet.itemId;
-                        const isNewApple = version < 29 && item.kind === 'apple';
+                        const isNewApple = version < appleSaveVersion && item.kind === 'apple';
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
@@ -597,6 +594,25 @@ export class SoloWorldStore {
                         ),
                     );
             }
+            if (typeof version === 'number' && version < workshopSaveVersion) {
+                const hasWorkshop = this.database
+                    .prepare('PRAGMA table_info(solo_world)')
+                    .all()
+                    .some(column => column['name'] === 'workshop');
+                if (!hasWorkshop)
+                    this.database.exec(
+                        `ALTER TABLE solo_world ADD COLUMN workshop TEXT NOT NULL DEFAULT '{"doorOpen":true,"doorRevision":0}'`,
+                    );
+            }
+
+            const savedWorkshop = this.database
+                .prepare('SELECT workshop FROM solo_world WHERE id=1')
+                .get()?.['workshop'];
+            const workshop: unknown =
+                typeof savedWorkshop === 'string' ? JSON.parse(savedWorkshop) : null;
+            if (!isWorkshopState(workshop)) throw new Error('Invalid saved workshop.');
+            this.initialWorkshop = workshop;
+
             if (version !== currentSaveVersion) {
                 this.database.exec(`PRAGMA user_version = ${String(currentSaveVersion)}`);
             }
@@ -686,7 +702,10 @@ export class SoloWorldStore {
         corpses?: readonly Corpse[],
         zombieHealth?: ReadonlyMap<string, number>,
         zombiePositions?: ReadonlyMap<string, WorldPosition>,
-        progress?: SavedWorldProgress & { readonly rainStockMs?: number },
+        progress?: SavedWorldProgress & {
+            readonly workshop?: WorkshopState;
+            readonly rainStockMs?: number;
+        },
     ): void {
         const saved = JSON.stringify(readSavedCombat(JSON.stringify(state)));
         const items = locations === undefined ? undefined : this.prepareItems(locations);
@@ -726,6 +745,12 @@ export class SoloWorldStore {
         if (progress !== undefined) {
             assignments.push('world_time_ms = ?');
             values.push(readSavedWorldTime(progress.worldTimeMs));
+            if (progress.workshop !== undefined) {
+                if (!isWorkshopState(progress.workshop)) throw new Error('Invalid workshop state.');
+                assignments.push('workshop = ?');
+                values.push(JSON.stringify(progress.workshop));
+            }
+
             if (progress.rainStockMs !== undefined) {
                 assignments.push('rain_checked_ms = ?', 'rain_stock_ms = ?');
                 values.push(progress.worldTimeMs, readRainStock(progress.rainStockMs));

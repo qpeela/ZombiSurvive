@@ -154,7 +154,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(29);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(30);
     restored.close();
 });
 
@@ -465,7 +465,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(29);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(30);
     saved.close();
 });
 
@@ -785,4 +785,31 @@ test('failed SQLite consumption update rolls back both the bandage and wound', (
     const restored = open(path);
     expect(restored.initialItemLocations).toEqual(items);
     expect(restored.initialCombat).toEqual({ health: 63, cooldownTicks: 7, bleedingTicks: 21 });
+});
+
+test('v29 leaves the old threshold passable and persists a later closure with a safe position', () => {
+    const path = createPath();
+    const store = open(path);
+    store.savePosition({ xMeters: -65, yMeters: -4 });
+    store.close();
+    const db = new DatabaseSync(path);
+    db.exec('ALTER TABLE solo_world DROP COLUMN workshop; PRAGMA user_version=29');
+    db.close();
+    const migrated = open(path);
+    expect(migrated.initialWorkshop).toEqual({ doorOpen: true, doorRevision: 0 });
+    const position = { xMeters: -65, yMeters: -5 };
+    const workshop = { doorOpen: false, doorRevision: 1 };
+    migrated.saveCombat(
+        migrated.initialCombat,
+        undefined,
+        position,
+        undefined,
+        undefined,
+        undefined,
+        { workshop, worldTimeMs: 3000 },
+    );
+    migrated.close();
+    const restored = open(path);
+    expect(restored.initialWorkshop).toEqual(workshop);
+    expect(restored.initialWorld.position).toEqual(position);
 });

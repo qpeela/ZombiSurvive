@@ -62,6 +62,8 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
         protocolVersion: value.protocolVersion,
         worldId: value.worldId,
         tick: value.tick,
+        ...(value.workshop === undefined ? {} : { workshop: { ...value.workshop } }),
+        ...(value.doorOccupied === undefined ? {} : { doorOccupied: value.doorOccupied }),
         ...(value.worldTimeMs === undefined ? {} : { worldTimeMs: value.worldTimeMs }),
         player: copyMovementPlayer(value.player),
         otherPlayers: value.otherPlayers.map(copyMovementPlayer),

@@ -6,10 +6,17 @@ import {
     workshopBench,
     workshopCanopy,
     workshopCrate,
+    workshopDoor,
     workshopTap,
     worldLandmarks,
 } from '@zombi-survive/content';
-import type { WorldChunk, WorldObstacle, WorldPosition } from '@zombi-survive/domain';
+import type {
+    WorkshopState,
+    WorldChunk,
+    WorldObstacle,
+    WorldPosition,
+} from '@zombi-survive/domain';
+import { worldObstacles } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 import type { GameObjects, Scene } from 'phaser';
 
@@ -28,6 +35,7 @@ const chunkMetadata = (chunk: WorldChunk) => ({
 /** Owns only the local visible neighbourhood and its Phaser resources. */
 export class WorldTerrain {
     obstacles: readonly WorldObstacle[] = [];
+    private workshop: WorkshopState | undefined;
     private chunks: readonly WorldChunk[] = [];
     private readonly labels = new Map<string, GameObjects.Text>();
     private readonly graphics = new Map<string, GameObjects.Graphics>();
@@ -37,13 +45,15 @@ export class WorldTerrain {
         this.scene = scene;
     }
 
-    update(position: WorldPosition | null): void {
+    update(position: WorldPosition | null, workshop?: WorkshopState): void {
         const chunks = loadWorldChunks({
             positions: position === null ? [] : [position],
             previousChunks: this.chunks,
         });
 
-        if (chunks === this.chunks) {
+        const workshopChanged = workshop?.doorRevision !== this.workshop?.doorRevision;
+        this.workshop = workshop;
+        if (chunks === this.chunks && !workshopChanged) {
             this.updateVisibility(position);
             return;
         }
@@ -51,7 +61,7 @@ export class WorldTerrain {
         const retained = new Set(chunks.map(chunkId));
 
         for (const [id, graphics] of this.graphics) {
-            if (!retained.has(id)) {
+            if (!retained.has(id) || (workshopChanged && id === '-1,0')) {
                 graphics.destroy();
                 this.graphics.delete(id);
                 this.labels.get(id)?.destroy();
@@ -68,7 +78,7 @@ export class WorldTerrain {
         }
 
         this.chunks = chunks;
-        this.obstacles = chunks.flatMap(chunk => chunk.obstacles);
+        this.obstacles = worldObstacles(chunks, workshop);
         const canvas = this.scene.game.canvas;
         canvas.dataset['worldChunks'] = JSON.stringify(chunks.map(chunkMetadata));
         canvas.dataset['obstacles'] = JSON.stringify(this.obstacles);
@@ -326,6 +336,24 @@ export class WorldTerrain {
                 y: y - 22,
                 name: landmark.name,
             });
+        }
+
+        if (chunkId(chunk) === '-1,0' && this.workshop !== undefined) {
+            const { obstacle, position } = workshopDoor;
+            const left = 480 + obstacle.minXMeters * pixelsPerMeter;
+            const top = 270 + position.yMeters * pixelsPerMeter - 5;
+            const width = (obstacle.maxXMeters - obstacle.minXMeters) * pixelsPerMeter;
+            const panelWidth = this.workshop.doorOpen ? 8 : width;
+            graphics
+                .fillStyle(0x302a22)
+                .fillRect(left - 3, top - 2, 6, 14)
+                .fillRect(left + width - 3, top - 2, 6, 14)
+                .fillStyle(0x985938)
+                .fillRect(left, top, panelWidth, 10)
+                .lineStyle(2, 0xdfa76d)
+                .lineBetween(left, top, left + panelWidth, top)
+                .fillStyle(0xffda83)
+                .fillCircle(left + panelWidth - 5, top + 5, 2);
         }
 
         for (const obstacle of chunk.obstacles) {

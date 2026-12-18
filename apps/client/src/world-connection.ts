@@ -4,6 +4,7 @@ import type {
     MovementDirection,
     MovementModifiers,
     PistolItem,
+    WorkshopAction,
     WorldPosition,
 } from '@zombi-survive/domain';
 import {
@@ -107,6 +108,7 @@ export const createWorldConnection = (
     useApple: (itemId: string, type: 'eat-apple' | 'discard-apple') => void;
     eatRation: (itemId: string) => void;
     useBandage: (itemId: string) => void;
+    sendWorkshop: (command: WorkshopAction) => void;
     sendRest: (type: RestCommand['type']) => void;
     respawn: () => void;
     disconnect: () => void;
@@ -765,6 +767,20 @@ export const createWorldConnection = (
         },
         useBandage: itemId => {
             useInventoryItem({ type: 'use-bandage', itemId });
+        },
+        sendWorkshop: command => {
+            if (!isReady || activeRoom === null) return;
+            try {
+                activeRoom.send('workshop-action', {
+                    type: 'workshop-action',
+                    protocolVersion,
+                    ...command,
+                    ...lifeFields(),
+                });
+            } catch {
+                closeRoom();
+                onStateChange({ status: 'error' });
+            }
         },
         sendRest,
         respawn,

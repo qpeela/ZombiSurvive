@@ -22,6 +22,7 @@ export type {
 export type { PlayerNeeds } from './needs.ts';
 export { defaultDisplayName, displayNameMaxLength, isDisplayName } from './player-profile.ts';
 export { isMeleeWeaponId, isWeaponId, type MeleeWeaponId, type WeaponId } from './weapon.ts';
+export { isWorkshopState, type WorkshopAction, type WorkshopState } from './workshop.ts';
 export type { TerrainKind, TerrainTile, WorldChunk, WorldChunkKey } from './world-chunk.ts';
 export type { WorldObstacle } from './world-obstacle.ts';
 export type { ZombieState } from './zombie.ts';

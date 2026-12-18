@@ -14,6 +14,7 @@ import {
     resolveMovement,
     stepPlayerMovement,
     stepPlayerToward,
+    worldObstacles,
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
@@ -218,7 +219,7 @@ export class MovementPrediction {
             positions: [snapshot.player.position],
             previousChunks: this.chunks,
         });
-        const obstacles = this.chunks.flatMap(chunk => chunk.obstacles);
+        const obstacles = worldObstacles(this.chunks, snapshot.workshop);
         let player = snapshot.player;
         let intent = this.acknowledged?.intent ?? stopped;
         let refreshedAtMs = this.acknowledged?.sentAtMs ?? -Infinity;

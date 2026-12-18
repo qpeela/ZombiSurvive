@@ -11,6 +11,7 @@ import {
     restSettings,
     workshopBench,
     workshopCrate,
+    workshopDoor,
     workshopTap,
 } from '@zombi-survive/content';
 import {
@@ -727,6 +728,17 @@ const worldContext = createWorldContext({
             });
         }
 
+        const workshop = lastMovement?.workshop;
+        if (workshop !== undefined) {
+            targets.push({
+                kind: workshop.doorOpen ? 'close-door' : 'open-door',
+                id: String(workshop.doorRevision),
+                position: workshopDoor.position,
+                label: workshop.doorOpen ? 'Дверь мастерской открыта' : 'Дверь мастерской закрыта',
+                item: null,
+            });
+        }
+
         if (lastHealth?.rest !== undefined) {
             targets.push({
                 kind: 'bench',
@@ -738,7 +750,11 @@ const worldContext = createWorldContext({
         }
 
         return targets.flatMap(({ position: target, item, ...source }) => {
-            if (!isWithinPickupRange(position, target) || !canReachLoot(position, target))
+            const isDoor = source.kind === 'open-door' || source.kind === 'close-door';
+            if (
+                !isWithinPickupRange(position, target) ||
+                (!isDoor && !canReachLoot(position, target))
+            )
                 return [];
 
             const point = scene.getContextScreenPoint(target, source.kind);
@@ -752,6 +768,8 @@ const worldContext = createWorldContext({
                     item,
                     canReachLoot,
                 );
+            } else if (source.kind === 'close-door' && lastMovement?.doorOccupied === true) {
+                reason = 'Проём занят. Освободите проход.';
             } else if (source.kind === 'bench') {
                 const fatigueMs = lastHealth?.needs?.fatigueMs ?? 0;
                 if (lastHealth?.rest?.state === 'resting') reason = 'Передышка уже идёт.';
@@ -775,7 +793,8 @@ const worldContext = createWorldContext({
     onAction: ({ kind, id }) => {
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
-        else connection.sendRest('rest-at-bench');
+        else if (kind === 'bench') connection.sendRest('rest-at-bench');
+        else connection.sendWorkshop({ action: kind, revision: Number(id) });
     },
 });
 const messages = {
@@ -920,6 +939,7 @@ const connection = createWorldConnection(
         if (state.status === 'connected') {
             const { snapshot } = state;
             lastMovement = snapshot;
+            scene.workshop = snapshot.workshop;
             characterHud.setMovement(snapshot.player);
             updateWorldTime(snapshot.worldTimeMs);
             prediction.accept(snapshot, performance.now());
@@ -960,6 +980,7 @@ const connection = createWorldConnection(
         scene.setAlive(false);
         lifeRevision = null;
         lastMovement = null;
+        scene.workshop = undefined;
         respawnButton.disabled = true;
         deathScreen.hidden = true;
         prediction.reset();
