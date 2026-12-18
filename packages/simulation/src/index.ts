@@ -18,7 +18,7 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
-export { gardenStatus, plantSeeds, waterGarden } from './garden.ts';
+export { gardenStatus, harvestTomato, plantSeeds, waterGarden } from './garden.ts';
 export { findInventorySpace, inventoryWeightGrams, placeInventoryItem } from './inventory.ts';
 export { replenishLoot, updateLootRestockTimers } from './loot-restock.ts';
 export { findMeleeTarget } from './melee.ts';

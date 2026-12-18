@@ -5,6 +5,7 @@ import {
     clubDurability,
     clubMaxDurability,
     fridge,
+    garden,
     itemDefinitions,
     itemDisplayName,
     meleeWeapons,
@@ -175,6 +176,7 @@ const lootDropZone = document.querySelector<HTMLElement>('#loot-drop-zone');
 const lootDropStatus = document.querySelector<HTMLElement>('#loot-drop-status');
 const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
+const harvestButton = document.querySelector<HTMLButtonElement>('#harvest');
 const plotLabel = document.querySelector<HTMLElement>('#garden-status');
 const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
 const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
@@ -288,6 +290,7 @@ if (
     !lootDropStatus ||
     !inventoryGrid ||
     !inventorySelector ||
+    !harvestButton ||
     !plotLabel ||
     !cancelCooking ||
     !cancelRepair ||
@@ -357,6 +360,8 @@ const plotLabels = {
     empty: 'Грядка · посадите семена',
     dry: 'Грядка · нужна дождевая вода',
     wet: 'Грядка · почва влажная',
+    ready: 'Грядка · томат созрел',
+    harvested: 'Грядка · урожай собран',
 };
 let plot: keyof typeof plotLabels | undefined;
 let cookingId: string | undefined;
@@ -583,15 +588,14 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         ];
     }
 
-    if (kind === 'apple' || kind === 'stew') {
+    if (kind === 'apple' || kind === 'stew' || kind === 'tomato') {
         const isSpoiled = isAppleSpoiled(item, confirmedWorldTimeMs);
         const eat: InventoryContextAction = {
             id: 'eat',
             label: 'Съесть',
             unavailable: isSpoiled ? 'Еда испорчена.' : null,
             run: () => {
-                if (lifeState === 'alive')
-                    connection.useApple(itemId, kind === 'apple' ? 'eat-apple' : 'eat-stew');
+                if (lifeState === 'alive') connection.useApple(itemId, `eat-${kind}`);
             },
         };
         if (!isSpoiled) return kind === 'apple' ? [eat, cookingAction(itemId)] : [eat];
@@ -603,11 +607,7 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 label: 'Выбросить',
                 unavailable: null,
                 run: () => {
-                    if (lifeState === 'alive')
-                        connection.useApple(
-                            itemId,
-                            kind === 'apple' ? 'discard-apple' : 'discard-stew',
-                        );
+                    if (lifeState === 'alive') connection.useApple(itemId, `discard-${kind}`);
                 },
             },
         ];
@@ -645,8 +645,7 @@ const getContextActions = (item: InventoryItem): readonly InventoryContextAction
     if (crate === null || !scene.canSee(crate.position)) return actions;
     const isFridge = crate.storageId === fridge.id;
     if (!isFridge && crate.storageId !== workshopCrate.id) return actions;
-    if (isFridge && item.kind !== 'stew' && item.kind !== 'apple' && item.kind !== 'ration')
-        return actions;
+    if (isFridge && !('harvestedAtWorldMs' in item) && item.kind !== 'ration') return actions;
 
     return [
         ...actions,
@@ -1023,7 +1022,7 @@ const updateWorldTime = (worldTimeMs?: number): void => {
     confirmedWorldTimeMs = worldTimeMs ?? 0;
     const expired = inventoryItems.some(
         item =>
-            (item.kind === 'apple' || item.kind === 'stew') &&
+            'harvestedAtWorldMs' in item &&
             isAppleSpoiled(item, previous) !== isAppleSpoiled(item, confirmedWorldTimeMs),
     );
     if (expired) inventoryUi.update(inventoryItems, lifeState === 'alive');
@@ -1201,6 +1200,7 @@ const connection = createWorldConnection(
         inventoryItems = [];
         plot = undefined;
         plotLabel.hidden = true;
+        harvestButton.hidden = true;
         cookingId = undefined;
         cancelCooking.hidden = true;
         cancelCooking.disabled = true;
@@ -1257,8 +1257,22 @@ const connection = createWorldConnection(
         inventoryItems = snapshot.items;
         plot = snapshot.gardenStatus;
         plotLabel.hidden = plot === undefined;
-        if (plot !== undefined && plotLabel.textContent !== plotLabels[plot])
-            plotLabel.textContent = plotLabels[plot];
+        harvestButton.hidden = plot !== 'ready';
+        if (plot !== undefined) {
+            const isFull =
+                plot === 'ready' &&
+                findInventorySpace({
+                    items: inventoryItems,
+                    item: {
+                        kind: 'tomato',
+                        itemId: garden.seeds.itemId,
+                        harvestedAtWorldMs: confirmedWorldTimeMs,
+                    },
+                }) === null;
+            harvestButton.disabled = isFull;
+            const label = isFull ? 'Грядка · освободите место для томата' : plotLabels[plot];
+            if (plotLabel.textContent !== label) plotLabel.textContent = label;
+        }
         cookingId = snapshot.cookingId;
         cancelCooking.hidden = cookingId === undefined;
         cancelCooking.disabled = cookingId === undefined || lifeState !== 'alive';
@@ -1541,6 +1555,10 @@ const onGameActionKey = (event: KeyboardEvent): void => {
 attack.addEventListener('click', onAttack);
 container.addEventListener('pointerdown', onPlayfieldPointerDown);
 window.addEventListener('keydown', onGameActionKey);
+const onHarvest = (): void => {
+    if (lifeState === 'alive' && plot === 'ready') connection.harvest(garden.seeds.itemId);
+};
+harvestButton.addEventListener('click', onHarvest);
 flashlightButton.addEventListener('click', onFlashlight);
 const onRespawn = (): void => {
     if (lifeState === 'dead') connection.respawn();
@@ -1593,6 +1611,7 @@ if (import.meta.hot) {
         reloadButton.removeEventListener('click', onReload);
         container.removeEventListener('pointerdown', onPlayfieldPointerDown);
         window.removeEventListener('keydown', onGameActionKey);
+        harvestButton.removeEventListener('click', onHarvest);
         flashlightButton.removeEventListener('click', onFlashlight);
         respawnButton.removeEventListener('click', onRespawn);
         reconnect.removeEventListener('click', onConnect);

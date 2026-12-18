@@ -1,7 +1,14 @@
-import { garden } from '@zombi-survive/content';
+import { garden, hungerSettings } from '@zombi-survive/content';
 import { copyItem, type ItemLocation } from '@zombi-survive/domain';
 import { inventoryVersion, isGardenCommand, protocolVersion } from '@zombi-survive/protocol';
-import { gardenStatus, plantSeeds, waterGarden } from '@zombi-survive/simulation';
+import {
+    gardenStatus,
+    harvestTomato,
+    initialPlayerNeeds,
+    plantSeeds,
+    useApple,
+    waterGarden,
+} from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
@@ -42,12 +49,12 @@ test('one seed packet and one rain serving stay spent across retries', () => {
     expect(isGardenCommand(plant)).toBe(true);
     expect(isGardenCommand(water)).toBe(true);
     expect(isGardenCommand({ ...water, revision: -1 })).toBe(false);
-    expect(gardenStatus(locations)).toBe('empty');
+    expect(gardenStatus(locations, 1000)).toBe('empty');
     expect(irrigate(locations)).toBe(locations);
-    expect(gardenStatus(planted)).toBe('dry');
+    expect(gardenStatus(planted, 1000)).toBe('dry');
     expect(plantSeeds({ ...plant, playerId, worldTimeMs: 2000, locations: planted })).toBe(planted);
     const wet = irrigate(planted);
-    expect(gardenStatus(wet)).toBe('wet');
+    expect(gardenStatus(wet, 2000)).toBe('wet');
     expect(wet[1]?.item).toEqual({
         kind: 'waterBottle',
         itemId: 'water',
@@ -106,4 +113,66 @@ test('the host checks approach and commits only one planting from two tabs', () 
     pickup.confirmSave();
     step(0);
     expect(pickup.takePendingSave()).toBeNull();
+});
+
+const hour = 3_600_000;
+const dry = irrigate(planted).map(item => (item.type === 'planted' ? item : bottle));
+const secondWater = 2000 + 40 * hour;
+const watered = waterGarden({ ...water, playerId, locations: dry, worldTimeMs: secondWater });
+const readyAt = secondWater + 18 * hour;
+const harvest = {
+    ...plant,
+    type: 'harvest-tomato',
+    playerId,
+    worldTimeMs: readyAt,
+    locations: watered,
+} as const;
+
+test('a late second watering resumes the first 30 hours without credit for dry time', () => {
+    expect(gardenStatus(planted, readyAt)).toBe('dry');
+    expect(gardenStatus(dry, 2000 + 30 * hour - 1)).toBe('wet');
+    expect(gardenStatus(dry, 2000 + 30 * hour)).toBe('dry');
+    expect(gardenStatus(dry, readyAt)).toBe('dry');
+    expect(gardenStatus(watered, readyAt - 1)).toBe('wet');
+    expect(harvestTomato({ ...harvest, worldTimeMs: readyAt - 1 })).toBe(watered);
+    expect(gardenStatus(watered, readyAt)).toBe('ready');
+    expect(gardenStatus(watered, readyAt + 72 * hour)).toBe('ready');
+    expect(waterGarden({ ...water, playerId, locations: watered, worldTimeMs: readyAt })).toBe(
+        watered,
+    );
+});
+
+test('wrong plot and overweight leave the crop intact, the same packet yields only one fresh tomato', () => {
+    expect(isGardenCommand(harvest)).toBe(true);
+    expect(harvestTomato({ ...harvest, itemId: 'stale' })).toBe(watered);
+    const full = [
+        ...watered,
+        ...(['axe', 'axe', 'club'] as const).map((kind, column): ItemLocation => ({
+            type: 'container',
+            item: { kind, itemId: String(column) },
+            playerId,
+            cell: { row: 1, column },
+        })),
+    ];
+    expect(harvestTomato({ ...harvest, locations: full })).toBe(full);
+    const picked = harvestTomato(harvest);
+    expect(picked[0]).toMatchObject({
+        type: 'container',
+        playerId,
+        item: { kind: 'tomato', itemId: harvest.itemId, harvestedAtWorldMs: readyAt },
+    });
+    expect(harvestTomato({ ...harvest, locations: picked })).toBe(picked);
+    const meal = {
+        ...harvest,
+        locations: picked,
+        needs: { ...initialPlayerNeeds, hungerMs: 3 * hour },
+        kind: 'eat-tomato',
+    } as const;
+    expect(useApple({ ...meal, kind: 'eat-apple' }).locations).toBe(picked);
+    const eaten = useApple(meal);
+    expect(eaten.needs.hungerMs).toBe(hour);
+    expect(gardenStatus(eaten.locations, readyAt)).toBe('harvested');
+    const spoiled = { ...meal, worldTimeMs: readyAt + hungerSettings.appleShelfLifeMs };
+    expect(useApple(spoiled).locations).toBe(picked);
+    expect(useApple({ ...spoiled, kind: 'discard-tomato' }).locations[0]?.type).toBe('consumed');
 });

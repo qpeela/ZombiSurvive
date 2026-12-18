@@ -339,6 +339,8 @@ export class LocalWorldRoom extends Room {
         for (const command of [
             'drink-water',
             'eat-ration',
+            'eat-tomato',
+            'discard-tomato',
             'eat-stew',
             'discard-stew',
             'eat-apple',
@@ -347,6 +349,7 @@ export class LocalWorldRoom extends Room {
             'collect-rain',
             'prepare-water',
             'plant-seeds',
+            'harvest-tomato',
             'water-garden',
             'craft-bandage',
         ]) {
@@ -570,6 +573,8 @@ export class LocalWorldRoom extends Room {
                         playerId: soloPlayerId,
                     };
                     const result =
+                        kind === 'eat-tomato' ||
+                        kind === 'discard-tomato' ||
                         kind === 'eat-apple' ||
                         kind === 'discard-apple' ||
                         kind === 'eat-stew' ||

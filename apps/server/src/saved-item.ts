@@ -2,6 +2,7 @@ import {
     ammoSettings,
     clubMaxDurability,
     fridge,
+    garden,
     groceryCrate,
     initialGroundItem,
     isGroceryStock,
@@ -132,9 +133,9 @@ const readKnownItem = (
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
     if ('durability' in item && kind !== 'club') return invalidItem();
-    if (kind === 'apple' || kind === 'stew') {
+    if (kind === 'apple' || kind === 'stew' || kind === 'tomato') {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
-        const isKnown = worldLoot.get(itemId)?.kind === 'apple';
+        const isKnown = worldLoot.get(itemId)?.kind === (kind === 'tomato' ? 'seeds' : 'apple');
         const isTime =
             typeof harvestedAtWorldMs === 'number' &&
             Number.isSafeInteger(harvestedAtWorldMs) &&
@@ -290,8 +291,7 @@ export const readSavedItems = (
         const item = readKnownItem(rawItem, playerId, worldItems);
         const inFridge = entry['type'] === 'storage' && entry['storageId'] === fridge.id;
         const isChilled = rawItem['chilledAtWorldMs'] !== undefined;
-        if (isChilled !== (inFridge && (item.kind === 'apple' || item.kind === 'stew')))
-            return invalidItem();
+        if (isChilled !== (inFridge && 'harvestedAtWorldMs' in item)) return invalidItem();
         if (item.kind === 'ammo9mm') {
             const isConsumed = entry['type'] === 'consumed';
             if (isConsumed !== (item.quantity === 0)) return invalidItem();
@@ -325,8 +325,21 @@ export const readSavedItems = (
             )
                 return invalidItem();
 
+            const grownMs = entry['grownMs'];
+            if (
+                grownMs !== undefined &&
+                (typeof grownMs !== 'number' ||
+                    !Number.isSafeInteger(grownMs) ||
+                    grownMs < 0 ||
+                    grownMs >= garden.maturityMs ||
+                    wateredAtWorldMs === undefined ||
+                    grownMs > wateredAtWorldMs - plantedAtWorldMs)
+            )
+                return invalidItem();
+
             location = {
                 type: 'planted',
+                ...(grownMs === undefined ? {} : { grownMs }),
                 item,
                 plantedAtWorldMs,
                 ...(wateredAtWorldMs === undefined ? {} : { wateredAtWorldMs }),
@@ -336,6 +349,7 @@ export const readSavedItems = (
                 !(
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
+                        item.kind === 'tomato' ||
                         item.kind === 'stew' ||
                         item.kind === 'apple' ||
                         item.kind === 'ration' ||
@@ -371,8 +385,7 @@ export const readSavedItems = (
                 storageId === workshopCrate.id && worldItems.has(workshopCrate.stock.itemId);
             const isFridge = storageId === fridge.id && worldItems.has(fridge.stock.itemId);
             if (isFridge) {
-                if (item.kind !== 'stew' && item.kind !== 'apple' && item.kind !== 'ration')
-                    return invalidItem();
+                if (!('harvestedAtWorldMs' in item) && item.kind !== 'ration') return invalidItem();
                 itemsInFridge++;
                 if (itemsInFridge > fridge.capacity) return invalidItem();
             }

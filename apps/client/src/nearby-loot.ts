@@ -362,7 +362,7 @@ export const createNearbyLoot = ({
 
                     const reason = getPickupReason(state, source.position, item, canReach);
                     let freshness = '';
-                    if (item.kind === 'apple' || item.kind === 'stew')
+                    if ('harvestedAtWorldMs' in item)
                         freshness = isAppleSpoiled(item, state.worldTimeMs, source.powerCutoffMs)
                             ? ' · испорчено'
                             : ' · свежее';

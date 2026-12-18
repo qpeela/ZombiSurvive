@@ -1272,3 +1272,98 @@ test('garden planting and rain watering each survive hard restarts without repla
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('a dry garden resumes after watering, grows away from the player and gives one tomato across restarts', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-harvest-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    const playerId = store.initialWorld.playerId;
+    const items = store.initialItemLocations.map(location =>
+        location.item.kind === 'axe' && location.type === 'container'
+            ? { type: 'hands', item: location.item, playerId }
+            : location,
+    );
+    const supplies = [...chunkLootForKey('-1,0'), ...chunkLootForKey('-1,1')].map(item => {
+        if (item.kind === 'seeds')
+            return {
+                type: 'planted',
+                item: { kind: 'seeds', itemId: item.itemId },
+                plantedAtWorldMs: 0,
+                wateredAtWorldMs: 0,
+            };
+        if (item.itemId === workshopWater.item.itemId)
+            return {
+                type: 'container',
+                playerId,
+                cell: { column: 1, row: 0 },
+                item: {
+                    kind: 'waterBottle',
+                    itemId: item.itemId,
+                    servings: 1,
+                    isRainwater: true,
+                    revision: 2,
+                },
+            };
+        return initialChunkLootLocation(item);
+    });
+    store.savePosition(garden.position, 40 * 3_600_000);
+    store.saveItemLocations([...items, ...supplies]);
+    store.close();
+    let host = startHost(path);
+    const open = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
+        await openInventory(page);
+    };
+    try {
+        await open();
+        const status = page.locator('#garden-status');
+        const take = page.getByRole('button', { name: 'Собрать томат' });
+        const tomato = page.getByRole('button', { name: /^Переместить: Томат/ });
+        await expect(status).toContainText('нужна дождевая вода');
+        await page.getByRole('button', { name: /^Переместить: Дождевая вода/ }).press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Полить грядку' }).click();
+        await expect(status).toContainText('почва влажная');
+        await host.stop('SIGKILL');
+        const away = new SoloWorldStore(path);
+        const plot = away.initialItemLocations.find(location => location.type === 'planted');
+        expect(plot.grownMs).toBe(30 * 3_600_000);
+        const readyAt = plot.wateredAtWorldMs + 18 * 3_600_000;
+        away.savePosition({ xMeters: 128, yMeters: 0 }, readyAt - 3_600_000);
+        away.close();
+        host = startHost(path);
+        await open();
+        await expect(status).toBeHidden();
+        await host.stop('SIGTERM');
+        const back = new SoloWorldStore(path);
+        back.savePosition(garden.position, readyAt);
+        back.close();
+        host = startHost(path);
+        await open();
+        await take.click();
+        await expect(status).toContainText('урожай собран');
+        await expect(tomato).toHaveCount(1);
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await open();
+        await expect(take).toBeHidden();
+        await expect(status).toContainText('урожай собран');
+        await tomato.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Съесть', exact: true }).click();
+        await expect(tomato).toHaveCount(0);
+        await host.stop('SIGKILL');
+        const after = new SoloWorldStore(path);
+        expect(
+            after.initialItemLocations.filter(
+                location => location.item.itemId === garden.seeds.itemId,
+            ),
+        ).toMatchObject([{ type: 'consumed', item: { kind: 'tomato' } }]);
+        after.close();
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
