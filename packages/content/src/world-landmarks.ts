@@ -32,6 +32,11 @@ export const workshopTap = Object.freeze({
     position: Object.freeze({ xMeters: -64, yMeters: -2 }),
 });
 
+export const sleepingBag = Object.freeze({
+    id: 'workshop-bed',
+    position: Object.freeze({ xMeters: -63, yMeters: 2.5 }),
+});
+
 export const workshopBench = Object.freeze({
     id: 'workshop-bench',
     position: Object.freeze({ xMeters: -63, yMeters: -8 }),

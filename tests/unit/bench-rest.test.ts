@@ -1,4 +1,4 @@
-import { restSettings, workshopBench } from '@zombi-survive/content';
+import { restSettings, sleepingBag, workshopBench } from '@zombi-survive/content';
 import type { WorldPosition } from '@zombi-survive/domain';
 import {
     isRestCommand,
@@ -125,4 +125,53 @@ test('rest protocol rejects inappropriate commands, cancellation reasons and ela
     expect(isRestState({ state: 'resting', elapsedWorldMs: 6000, durationWorldMs: 6000 })).toBe(
         false,
     );
+});
+
+const sleepInput = {
+    playerFor: () => ({ ...atBench, position: sleepingBag.position }),
+    worldTimeMs: 0,
+    fatigueMs: restSettings.restedFatigueMs,
+};
+test('sleep refuses combat and stale requests, restarts on a new session and uses ordinary world time', () => {
+    const rest = new LocalWorldRest();
+    expect(isRestCommand({ type: 'sleep', protocolVersion, sequence: 1 })).toBe(true);
+    expect(isRestCommand({ type: 'sleep', protocolVersion, sequence: 0 })).toBe(false);
+    rest.request(sessionId, 1);
+    rest.step({ ...sleepInput, isInCombat: true });
+    rest.request(sessionId, 1);
+    rest.step(sleepInput);
+    expect(rest.snapshot(0).state).toBe('idle');
+    rest.request(sessionId, 2);
+    rest.step({ ...sleepInput, playerFor: () => atBench });
+    expect(rest.snapshot(0).state).toBe('idle');
+    rest.request(sessionId, 3);
+    rest.step(sleepInput);
+    expect(rest.snapshot(0)).toMatchObject({ state: 'resting', sleep: true });
+    rest.leave(sessionId, 1);
+    expect(rest.snapshot(1)).toMatchObject({ state: 'cancelled', reason: 'control' });
+    rest.request('new', 1);
+    rest.step(sleepInput);
+    rest.request('new', 2);
+    const worldTimeMs = restSettings.sleepDurationWorldMs;
+    expect(rest.step({ ...sleepInput, worldTimeMs: worldTimeMs - 1 })).toBe(false);
+    expect(rest.step({ ...sleepInput, worldTimeMs })).toBe(true);
+    expect(rest.restedFatigueMs).toBeLessThan(restSettings.restedFatigueMs);
+    expect(rest.step({ ...sleepInput, worldTimeMs })).toBe(false);
+});
+test.each(['damage', 'combat', 'breach'])('sleep loses to %s on the final tick', reason => {
+    const rest = new LocalWorldRest();
+    rest.request(sessionId, 1);
+    rest.step(sleepInput);
+    const worldTimeMs = restSettings.sleepDurationWorldMs;
+    const player = sleepInput.playerFor();
+    expect(
+        rest.step({
+            ...sleepInput,
+            worldTimeMs,
+            didBreakDoor: reason === 'breach',
+            isInCombat: reason === 'combat',
+            playerFor: () => ({ ...player, health: reason === 'damage' ? 99 : 100 }),
+        }),
+    ).toBe(false);
+    expect(rest.snapshot(worldTimeMs)).toEqual({ state: 'cancelled', reason, sleep: true });
 });

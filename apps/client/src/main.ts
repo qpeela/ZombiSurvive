@@ -9,6 +9,7 @@ import {
     pistolSettings,
     rainBarrel,
     restSettings,
+    sleepingBag,
     workshopBench,
     workshopCrate,
     workshopDoor,
@@ -756,6 +757,13 @@ const worldContext = createWorldContext({
 
         if (lastHealth?.rest !== undefined) {
             targets.push({
+                kind: 'bed',
+                id: sleepingBag.id,
+                position: sleepingBag.position,
+                label: 'Спальник · 16 игровых минут',
+                item: null,
+            });
+            targets.push({
                 kind: 'bench',
                 id: workshopBench.id,
                 position: workshopBench.position,
@@ -797,6 +805,11 @@ const worldContext = createWorldContext({
                 reason = `Баррикада ${String(workshop?.barricadeHealth)}/${String(workshopDoor.barricadeHealth)}. Снимается изнутри.`;
             } else if (source.kind === 'close-door' && lastMovement?.doorOccupied === true) {
                 reason = 'Проём занят. Освободите проход.';
+            } else if (source.kind === 'bed') {
+                if (lastHealth?.rest?.state === 'resting') reason = 'Отдых уже идёт.';
+                else if ((lastHealth?.combatTicks ?? 0) > 0) reason = 'В бою уснуть нельзя.';
+                else if ((lastHealth?.needs?.fatigueMs ?? 0) < restSettings.sleepThresholdMs)
+                    reason = 'Для сна нужно 12 игровых часов усталости.';
             } else if (source.kind === 'bench') {
                 const fatigueMs = lastHealth?.needs?.fatigueMs ?? 0;
                 if (lastHealth?.rest?.state === 'resting') reason = 'Передышка уже идёт.';
@@ -822,6 +835,7 @@ const worldContext = createWorldContext({
     onAction: ({ kind, id }) => {
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
+        else if (kind === 'bed') connection.sendRest('sleep');
         else if (kind === 'bench') connection.sendRest('rest-at-bench');
         else {
             if (kind === 'climb-in' || kind === 'climb-out') input.reset();

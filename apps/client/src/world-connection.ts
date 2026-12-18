@@ -119,6 +119,7 @@ export const createWorldConnection = (
     let isDisposed = false;
     let abortController: AbortController | null = null;
     let sequence = 0;
+    let sleepSequence = 0;
     let lifeRevision = 0;
     let heldPistol: PistolItem | null = null;
     let isReloading = false;
@@ -640,7 +641,12 @@ export const createWorldConnection = (
         if (!isReady || activeRoom === null) return;
 
         try {
-            activeRoom.send(type, { type, protocolVersion, ...lifeFields() });
+            activeRoom.send(type, {
+                type,
+                protocolVersion,
+                ...lifeFields(),
+                ...(type === 'sleep' ? { sequence: ++sleepSequence } : {}),
+            });
         } catch {
             closeRoom();
             onStateChange({ status: 'error' });

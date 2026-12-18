@@ -7,7 +7,6 @@ import {
     movementSettings,
     pickupSettings,
     rainBarrel,
-    restSettings,
     workshopDoor,
     workshopWindow,
     worldGenerationSettings,
@@ -306,7 +305,7 @@ export class LocalWorldRoom extends Room {
                     this.pickup.receiveSupplyUse(client.sessionId, value);
             });
         }
-        for (const type of ['rest-at-bench', 'cancel-rest']) {
+        for (const type of ['rest-at-bench', 'cancel-rest', 'sleep']) {
             this.onMessage<unknown>(type, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (
@@ -317,6 +316,8 @@ export class LocalWorldRoom extends Room {
                     return;
 
                 if (value.type === 'rest-at-bench') this.rest.request(client.sessionId);
+                else if (value.type === 'sleep')
+                    this.rest.request(client.sessionId, value.sequence);
                 else this.rest.loseControl(client.sessionId, this.worldTimeMs);
             });
         }
@@ -566,9 +567,16 @@ export class LocalWorldRoom extends Room {
                 doorWindups = attacks.windups;
             }
             const didChangeWorkshop = nextWorkshop !== workshop;
+            for (const snapshot of snapshots.values()) {
+                const acceptedAttack =
+                    this.melee.action(snapshot) !== null || this.firearm.action(snapshot) !== null;
+                if (acceptedAttack) this.combat.markAttack(snapshot.player.playerId);
+            }
             const didRest =
                 options.soloStore !== undefined &&
                 this.rest.step({
+                    isInCombat: this.combat.remainingCombatTicks(soloPlayerId) > 0,
+                    didBreakDoor: workshop?.doorHealth !== 0 && nextWorkshop?.doorHealth === 0,
                     worldTimeMs: this.worldTimeMs,
                     fatigueMs: this.needs.fatigueMs,
                     playerFor: sessionId => {
@@ -581,12 +589,7 @@ export class LocalWorldRoom extends Room {
                               };
                     },
                 });
-            if (didRest) this.needs = { ...this.needs, fatigueMs: restSettings.restedFatigueMs };
-            for (const snapshot of snapshots.values()) {
-                const acceptedAttack =
-                    this.melee.action(snapshot) !== null || this.firearm.action(snapshot) !== null;
-                if (acceptedAttack) this.combat.markAttack(snapshot.player.playerId);
-            }
+            if (didRest) this.needs = { ...this.needs, fatigueMs: this.rest.restedFatigueMs };
             this.reload.finish({
                 ...reloadInput,
                 stage: locations => {
@@ -829,7 +832,7 @@ export class LocalWorldRoom extends Room {
 
     override onLeave(client: Client): void {
         if (this.workshopInput?.sessionId === client.sessionId) this.workshopInput = null;
-        this.rest.loseControl(client.sessionId, this.worldTimeMs);
+        this.rest.leave(client.sessionId, this.worldTimeMs);
         this.movement?.leave(client.sessionId);
         this.pickup.leave(client.sessionId);
         this.melee.leave(client.sessionId);
