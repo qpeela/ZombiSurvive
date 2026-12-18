@@ -154,7 +154,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(31);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(32);
     restored.close();
 });
 
@@ -465,7 +465,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(31);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(32);
     saved.close();
 });
 
@@ -797,13 +797,20 @@ test('v29 leaves the old threshold passable and persists a later closure with a 
     db.close();
     const migrated = open(path);
     expect(migrated.initialWorkshop).toEqual({
+        doorHealth: 4,
         doorOpen: true,
         doorRevision: 0,
         windowOpen: false,
         windowRevision: 0,
     });
     const position = { xMeters: -65, yMeters: -5 };
-    const workshop = { doorOpen: false, doorRevision: 1, windowOpen: false, windowRevision: 0 };
+    const workshop = {
+        doorOpen: false,
+        doorHealth: 4,
+        doorRevision: 1,
+        windowOpen: false,
+        windowRevision: 0,
+    };
     migrated.saveCombat(
         migrated.initialCombat,
         undefined,
@@ -835,11 +842,40 @@ test('v30 relocates only old sill overlaps on their own side and preserves the d
         expect(store.initialWorkshop).toEqual({
             doorOpen: false,
             doorRevision: 3,
+            doorHealth: 4,
             windowOpen: false,
             windowRevision: 0,
         });
         expect(store.initialWorld.position).toEqual({ xMeters: -60, yMeters: 4.25 });
         expect(store.initialZombiePositions.get(zombie)).toEqual({ xMeters: -60, yMeters: 6.25 });
         store.close();
+    }
+});
+
+test('v31 preserves closed and open settings, then retains partial and final damage while away', () => {
+    const path = createPath();
+    open(path).close();
+    const db = new DatabaseSync(path);
+    const previous = { doorOpen: false, doorRevision: 3, windowOpen: true, windowRevision: 1 };
+    db.prepare('UPDATE solo_world SET workshop=?').run(JSON.stringify(previous));
+    db.exec('PRAGMA user_version=31');
+    db.close();
+    let store = open(path);
+    expect(store.initialWorkshop).toEqual({ ...previous, doorHealth: 4 });
+    for (const doorHealth of [3, 0]) {
+        const workshop = { ...previous, doorHealth, doorOpen: doorHealth === 0 };
+        store.saveCombat(
+            store.initialCombat,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            { workshop, worldTimeMs: 6000 },
+        );
+        store.savePosition({ xMeters: 256, yMeters: 256 });
+        store.close();
+        store = open(path);
+        expect(store.initialWorkshop).toEqual(workshop);
     }
 });

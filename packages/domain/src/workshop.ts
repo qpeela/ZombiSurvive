@@ -1,4 +1,5 @@
 export type WorkshopState = {
+    readonly doorHealth: number;
     readonly doorOpen: boolean;
     readonly doorRevision: number;
     readonly windowOpen: boolean;
@@ -15,6 +16,7 @@ export const isWorkshopState = (value: unknown): value is WorkshopState => {
     if (
         typeof value !== 'object' ||
         value === null ||
+        !('doorHealth' in value) ||
         !('doorOpen' in value) ||
         !('doorRevision' in value) ||
         !('windowOpen' in value) ||
@@ -22,7 +24,11 @@ export const isWorkshopState = (value: unknown): value is WorkshopState => {
     )
         return false;
 
-    const { doorRevision, doorOpen } = value;
+    const { doorRevision, doorOpen, doorHealth } = value;
+    const validHealth =
+        typeof doorHealth === 'number' &&
+        Number.isSafeInteger(doorHealth) &&
+        (doorHealth > 0 || (doorHealth === 0 && doorOpen === true));
     const validRevision =
         typeof doorRevision === 'number' && Number.isSafeInteger(doorRevision) && doorRevision >= 0;
 
@@ -33,5 +39,5 @@ export const isWorkshopState = (value: unknown): value is WorkshopState => {
         windowRevision >= 0 &&
         typeof windowOpen === 'boolean';
 
-    return validRevision && typeof doorOpen === 'boolean' && validWindow;
+    return validHealth && validRevision && typeof doorOpen === 'boolean' && validWindow;
 };

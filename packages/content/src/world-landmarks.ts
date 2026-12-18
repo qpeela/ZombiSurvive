@@ -123,6 +123,8 @@ export const worldLandmarks = Object.freeze([
 ] as const);
 
 export const workshopDoor = Object.freeze({
+    maxHealth: 4,
+    hitIntervalTicks: 20,
     position: Object.freeze({ xMeters: -65, yMeters: -4 }),
     obstacle: Object.freeze({
         id: 'workshop-door',

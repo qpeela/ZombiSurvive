@@ -786,3 +786,67 @@ test('workshop glass shows the crate, walking stops at the sill and an explicit 
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('a pursuing zombie breaks a closed workshop door and the passage stays open after a crash', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-breach-'));
+    const path = join(directory, 'world.sqlite');
+    const door = workshopDoor.position;
+    const store = new SoloWorldStore(path);
+    const zombieId = 'slow:-1,0:0,0';
+    store.saveCombat(
+        store.initialCombat,
+        undefined,
+        { ...door, yMeters: -2.75 },
+        undefined,
+        undefined,
+        new Map([[zombieId, { ...door, yMeters: -8.65 }]]),
+    );
+    store.close();
+    let host = startHost(path);
+    const canvas = page.locator('canvas');
+    const load = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(canvas).toHaveAttribute('data-player-visible', 'true');
+    };
+    const menu = async () => {
+        await aimWorld({ page, position: door });
+        await page.locator('#game').press('e');
+    };
+    const wall = /workshop-door/;
+    const label = page.locator('#world-context-target');
+    try {
+        await load();
+        await menu();
+        await page.getByRole('button', { name: 'Закрыть дверь', exact: true }).click();
+        await expect(canvas).toHaveAttribute('data-obstacles', wall);
+        await menu();
+        await expect(label).toHaveText(/Прочность [1-3]\/4/, { timeout: 10000 });
+        await expect(canvas).not.toHaveAttribute('data-obstacles', wall, { timeout: 10000 });
+        await expect
+            .poll(() =>
+                canvas.evaluate(
+                    (element, id) =>
+                        JSON.parse(element.dataset.zombies).find(zombie => zombie.zombieId === id)
+                            ?.position.yMeters,
+                    zombieId,
+                ),
+            )
+            .toBeGreaterThan(door.yMeters);
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await load();
+        await menu();
+        await expect(label).toHaveText('Дверь разрушена');
+        await expect(
+            page.getByRole('button', { name: 'Закрыть дверь', exact: true }),
+        ).toBeDisabled();
+        await page.keyboard.press('Escape');
+        await movePlayerTo({ page, position: { ...door, yMeters: -5 } });
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

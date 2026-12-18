@@ -55,6 +55,7 @@ export const changeDoor = ({
     readonly player: WorldPosition;
     readonly zombies: readonly WorldPosition[];
 }): WorkshopState => {
+    if (workshop.doorHealth === 0) return workshop;
     if (command.action !== 'open-door' && command.action !== 'close-door') return workshop;
     const doorOpen = command.action === 'open-door';
     const isStale = command.revision !== workshop.doorRevision || doorOpen === workshop.doorOpen;

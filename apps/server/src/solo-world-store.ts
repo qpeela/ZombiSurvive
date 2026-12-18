@@ -10,6 +10,7 @@ import {
     isGroceryStock,
     rainBarrel,
     workshopCrate,
+    workshopDoor,
     worldGenerationSettings,
 } from '@zombi-survive/content';
 import {
@@ -77,7 +78,8 @@ const grocerySaveVersion = 28;
 const appleSaveVersion = 29;
 const workshopSaveVersion = 30;
 const windowSaveVersion = 31;
-const currentSaveVersion = windowSaveVersion;
+const durabilitySaveVersion = 32;
+const currentSaveVersion = durabilitySaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -210,6 +212,7 @@ export class SoloWorldStore {
                 version !== grocerySaveVersion &&
                 version !== appleSaveVersion &&
                 version !== workshopSaveVersion &&
+                version !== windowSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -636,7 +639,16 @@ export class SoloWorldStore {
                         writeSavedZombiePositions(this.initialZombiePositions),
                     );
             }
-            if (!isWorkshopState(workshop)) throw new Error('Invalid saved workshop.');
+            if (typeof version === 'number' && version < durabilitySaveVersion) {
+                if (typeof workshop !== 'object' || workshop === null)
+                    throw new Error('Invalid saved workshop.');
+                workshop = { ...workshop, doorHealth: workshopDoor.maxHealth };
+                this.database
+                    .prepare('UPDATE solo_world SET workshop=? WHERE id=1')
+                    .run(JSON.stringify(workshop));
+            }
+            if (!isWorkshopState(workshop) || workshop.doorHealth > workshopDoor.maxHealth)
+                throw new Error('Invalid saved workshop.');
             this.initialWorkshop = workshop;
 
             if (version !== currentSaveVersion) {
@@ -772,7 +784,11 @@ export class SoloWorldStore {
             assignments.push('world_time_ms = ?');
             values.push(readSavedWorldTime(progress.worldTimeMs));
             if (progress.workshop !== undefined) {
-                if (!isWorkshopState(progress.workshop)) throw new Error('Invalid workshop state.');
+                if (
+                    !isWorkshopState(progress.workshop) ||
+                    progress.workshop.doorHealth > workshopDoor.maxHealth
+                )
+                    throw new Error('Invalid workshop state.');
                 assignments.push('workshop = ?');
                 values.push(JSON.stringify(progress.workshop));
             }

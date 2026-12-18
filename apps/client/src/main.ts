@@ -738,11 +738,16 @@ const worldContext = createWorldContext({
                 label: workshop.windowOpen ? 'Окно мастерской открыто' : 'Окно мастерской закрыто',
                 item: null,
             });
+            const doorStatus = workshop.doorOpen ? 'открыта' : 'закрыта';
+            const doorLabel =
+                workshop.doorHealth === 0
+                    ? 'Дверь разрушена'
+                    : `Дверь мастерской ${doorStatus} · Прочность ${String(workshop.doorHealth)}/${String(workshopDoor.maxHealth)}`;
             targets.push({
                 kind: workshop.doorOpen ? 'close-door' : 'open-door',
                 id: String(workshop.doorRevision),
                 position: workshopDoor.position,
-                label: workshop.doorOpen ? 'Дверь мастерской открыта' : 'Дверь мастерской закрыта',
+                label: doorLabel,
                 item: null,
             });
         }
@@ -777,6 +782,8 @@ const worldContext = createWorldContext({
                     item,
                     canReachLoot,
                 );
+            } else if (isDoor && workshop?.doorHealth === 0) {
+                reason = 'Проход свободен. Закрыть дверь нельзя.';
             } else if (source.kind === 'close-door' && lastMovement?.doorOccupied === true) {
                 reason = 'Проём занят. Освободите проход.';
             } else if (source.kind === 'bench') {

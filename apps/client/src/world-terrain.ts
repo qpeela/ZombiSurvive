@@ -54,6 +54,7 @@ export class WorldTerrain {
 
         const workshopChanged =
             workshop?.doorRevision !== this.workshop?.doorRevision ||
+            workshop?.doorHealth !== this.workshop?.doorHealth ||
             workshop?.windowOpen !== this.workshop?.windowOpen;
         this.workshop = workshop;
         if (chunks === this.chunks && !workshopChanged) {
@@ -365,13 +366,34 @@ export class WorldTerrain {
             graphics
                 .fillStyle(0x302a22)
                 .fillRect(left - 3, top - 2, 6, 14)
-                .fillRect(left + width - 3, top - 2, 6, 14)
-                .fillStyle(0x985938)
-                .fillRect(left, top, panelWidth, 10)
-                .lineStyle(2, 0xdfa76d)
-                .lineBetween(left, top, left + panelWidth, top)
-                .fillStyle(0xffda83)
-                .fillCircle(left + panelWidth - 5, top + 5, 2);
+                .fillRect(left + width - 3, top - 2, 6, 14);
+            if (this.workshop.doorHealth === 0) {
+                graphics
+                    .fillStyle(0x794729)
+                    .fillRect(left + 3, top + 7, 11, 4)
+                    .fillRect(left + width - 14, top, 10, 5);
+            } else {
+                graphics
+                    .fillStyle(0x985938)
+                    .fillRect(left, top, panelWidth, 10)
+                    .lineStyle(2, 0xdfa76d)
+                    .lineBetween(left, top, left + panelWidth, top)
+                    .fillStyle(0xffda83)
+                    .fillCircle(left + panelWidth - 5, top + 5, 2);
+                if (!this.workshop.doorOpen) {
+                    for (
+                        let strike = 1;
+                        strike <= workshopDoor.maxHealth - this.workshop.doorHealth;
+                        strike++
+                    ) {
+                        const crack = left + (width * strike) / workshopDoor.maxHealth;
+                        graphics
+                            .lineStyle(2, 0x391f19)
+                            .lineBetween(crack, top, crack - 4, top + 6)
+                            .lineBetween(crack - 4, top + 6, crack + 1, top + 9);
+                    }
+                }
+            }
         }
 
         for (const obstacle of chunk.obstacles) {

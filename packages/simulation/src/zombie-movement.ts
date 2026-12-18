@@ -9,14 +9,16 @@ export const moveZombieToward = ({
     target,
     obstacles,
     stepSeconds,
+    stopRangeMeters = zombieSettings.stopRangeMeters,
 }: {
     position: WorldPosition;
     target: WorldPosition;
     obstacles: readonly WorldObstacle[];
     stepSeconds: number;
+    stopRangeMeters?: number;
 }): WorldPosition => {
     const distance = distanceBetween(position, target);
-    if (distance <= zombieSettings.stopRangeMeters) return position;
+    if (distance <= stopRangeMeters) return position;
     const waypoint = findZombieWaypoint({ start: position, target, obstacles });
     if (waypoint === null) return position;
     const waypointDistance = distanceBetween(position, waypoint);
@@ -24,7 +26,7 @@ export const moveZombieToward = ({
     const travel = Math.min(
         zombieSettings.speedMetersPerSecond * stepSeconds,
         waypointDistance,
-        distance - zombieSettings.stopRangeMeters,
+        distance - stopRangeMeters,
     );
     const ratio = travel / waypointDistance;
     return resolveMovement(
