@@ -1,4 +1,9 @@
-import { medicalOutpost, worldGenerationSettings, worldLandmarks } from '@zombi-survive/content';
+import {
+    groceryStore,
+    medicalOutpost,
+    worldGenerationSettings,
+    worldLandmarks,
+} from '@zombi-survive/content';
 import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import { generateWorldChunk } from '@zombi-survive/worldgen';
 
@@ -11,6 +16,13 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
+const isInsideGrocery = ({ xMeters, yMeters }: WorldPosition): boolean => {
+    const { minXMeters, minYMeters, widthMeters, heightMeters } = groceryStore.floor;
+    const insideX = xMeters >= minXMeters && xMeters < minXMeters + widthMeters;
+    const insideY = yMeters >= minYMeters && yMeters < minYMeters + heightMeters;
+
+    return insideX && insideY;
+};
 const terrainColors = { grass: '#34523e', dirt: '#5f5439', gravel: '#758373' };
 const panDirections = new Map<string, readonly [number, number]>([
     ['ArrowUp', [0, -1]],
@@ -48,6 +60,13 @@ export const createVisitedMap = ({
     const context = canvas.getContext('2d');
     let worldId: string | null = null;
     let visited = new Set<string>();
+    let discovered = new Set<string>();
+    const isKnownLandmark = (site: (typeof worldLandmarks)[number]): boolean => {
+        const isVisited = visited.has(chunkId(site.chunkX, site.chunkY));
+        const requiresEntry = site.id === groceryStore.id;
+
+        return isVisited && (!requiresEntry || discovered.has(site.id));
+    };
     let markers = new Map<string, MapMarker>();
     const storage = createMapStorage(host);
     let chunks = new Map<string, WorldChunk>();
@@ -115,7 +134,7 @@ export const createVisitedMap = ({
                 const landmark = worldLandmarks.find(
                     site => chunkId(site.chunkX, site.chunkY) === id,
                 );
-                if (landmark !== undefined) {
+                if (landmark !== undefined && isKnownLandmark(landmark)) {
                     const { floor } = landmark;
                     const x = (floor.minXMeters - left) * pixelsPerMeter;
                     const y = (floor.minYMeters - top) * pixelsPerMeter;
@@ -286,14 +305,12 @@ export const createVisitedMap = ({
     viewport.addEventListener('pointermove', onPointerMove, { signal });
     viewport.addEventListener('lostpointercapture', onLostCapture, { signal });
     const updateLandmarks = (): void => {
-        const names = worldLandmarks
-            .filter(site => visited.has(chunkId(site.chunkX, site.chunkY)))
-            .map(site => {
-                const entry = document.createElement('li');
-                entry.textContent = site.name;
+        const names = worldLandmarks.filter(isKnownLandmark).map(site => {
+            const entry = document.createElement('li');
+            entry.textContent = site.name;
 
-                return entry;
-            });
+            return entry;
+        });
         landmarks.replaceChildren(...names);
         landmarks.hidden = names.length === 0;
     };
@@ -334,6 +351,7 @@ export const createVisitedMap = ({
                 worldId = nextWorldId;
                 const records = storage.load(nextWorldId);
                 visited = records.visited;
+                discovered = records.landmarks;
                 markers = new Map(
                     [...records.markers].filter(([, marker]) => visited.has(mapChunkId(marker))),
                 );
@@ -351,13 +369,19 @@ export const createVisitedMap = ({
                 visited.add(id);
                 storage.visit(id);
             }
+            const isFirstEntry = !discovered.has(groceryStore.id) && isInsideGrocery(nextPosition);
+            if (isFirstEntry) {
+                discovered.add(groceryStore.id);
+                storage.discover(groceryStore.id);
+            }
+
             const hasPositionChanged =
                 nextPosition.xMeters !== position?.xMeters ||
                 nextPosition.yMeters !== position.yMeters;
             position = nextPosition;
             center ??= position;
             centerPlayer.disabled = false;
-            if (isNewWorld || isNewVisit) updateLandmarks();
+            if (isNewWorld || isNewVisit || isFirstEntry) updateLandmarks();
             if (canvas.isConnected && (isNewWorld || hasPositionChanged)) {
                 markerControls.updateTarget();
                 updatePositionLabel();

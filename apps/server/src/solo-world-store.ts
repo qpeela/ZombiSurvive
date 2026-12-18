@@ -8,6 +8,7 @@ import {
     combatSettings,
     corpseSettings,
     initialGroundItem,
+    isGroceryStock,
     rainBarrel,
     workshopCrate,
     worldGenerationSettings,
@@ -69,7 +70,8 @@ const workshopCrateSaveVersion = 23;
 const waterSupplySaveVersion = 25;
 const rainCollectorSaveVersion = 26;
 const tabletSaveVersion = 27;
-const currentSaveVersion = tabletSaveVersion;
+const grocerySaveVersion = 28;
+const currentSaveVersion = grocerySaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -206,6 +208,7 @@ export class SoloWorldStore {
                 version !== 24 &&
                 version !== waterSupplySaveVersion &&
                 version !== rainCollectorSaveVersion &&
+                version !== tabletSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -288,7 +291,10 @@ export class SoloWorldStore {
                         const isNewTablet =
                             version < tabletSaveVersion &&
                             item.itemId === workshopCrate.tablet.itemId;
+                        const isNewGrocery =
+                            version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            isNewGrocery ||
                             isNewTablet ||
                             isNewBandage ||
                             isNewWarehouseLoot ||

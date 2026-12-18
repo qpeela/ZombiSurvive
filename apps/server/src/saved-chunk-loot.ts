@@ -1,4 +1,6 @@
 import {
+    groceryCrate,
+    isGroceryStock,
     rationLoot,
     workshopCrate,
     workshopWater,
@@ -34,10 +36,17 @@ export const chunkLootForKey = (key: string): readonly GroundItem[] => {
     return loot;
 };
 
-export const initialChunkLootLocation = (item: GroundItem): ItemLocation =>
-    item.itemId === workshopCrate.stock.itemId || item.itemId === workshopCrate.tablet.itemId
+export const initialChunkLootLocation = (item: GroundItem): ItemLocation => {
+    if (isGroceryStock(item.itemId))
+        return { type: 'storage', item: copyItem(item), storageId: groceryCrate.id };
+
+    const isWorkshopStock =
+        item.itemId === workshopCrate.stock.itemId || item.itemId === workshopCrate.tablet.itemId;
+
+    return isWorkshopStock
         ? { type: 'storage', item: copyItem(item), storageId: workshopCrate.id }
         : { type: 'ground', item };
+};
 
 export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     if (!itemId.startsWith('chunk-loot-v1:')) return null;
@@ -45,6 +54,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     if (match === null) return invalid();
     const isLegacyKind = legacyLootKinds.has(match[3] ?? '');
     const isSurvivalSupply =
+        isGroceryStock(itemId) ||
         itemId === workshopWater.item.itemId ||
         itemId === rationLoot.item.itemId ||
         itemId === workshopCrate.stock.itemId ||

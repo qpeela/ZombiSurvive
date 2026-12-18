@@ -1,4 +1,6 @@
 import {
+    groceryCrate,
+    groceryStore,
     medicalOutpost,
     rainBarrel,
     workshopBench,
@@ -301,8 +303,12 @@ export class WorldTerrain {
                     .fillRect(tapX - 9, tapY - 9, 11, 3)
                     .fillStyle(0x88e0fb)
                     .fillRect(tapX + 4, tapY + 5, 3, 4);
-                const crateX = 480 + workshopCrate.position.xMeters * pixelsPerMeter;
-                const crateY = 270 + workshopCrate.position.yMeters * pixelsPerMeter;
+            }
+
+            if (landmark.id === 'repair-workshop' || landmark.id === groceryStore.id) {
+                const crate = landmark.id === groceryStore.id ? groceryCrate : workshopCrate;
+                const crateX = 480 + crate.position.xMeters * pixelsPerMeter;
+                const crateY = 270 + crate.position.yMeters * pixelsPerMeter;
                 graphics
                     .fillStyle(0x30281e)
                     .fillRect(crateX - 13, crateY - 11, 26, 22)

@@ -4,6 +4,7 @@ export type MapMarker = WorldPosition & { readonly id: string; readonly label: s
 
 type MapRecords = {
     readonly visited: Set<string>;
+    readonly landmarks: Set<string>;
     readonly markers: Map<string, MapMarker>;
 };
 
@@ -43,6 +44,7 @@ export const createMapStorage = (
 ): {
     load: (worldId: string) => MapRecords;
     visit: (chunk: string) => void;
+    discover: (landmark: string) => void;
     save: (marker: MapMarker) => void;
     remove: (id: string) => void;
 } => {
@@ -59,6 +61,7 @@ export const createMapStorage = (
         load: worldId => {
             prefix = `zombi-map-v1:${JSON.stringify([host, worldId])}:`;
             const visited = new Set<string>();
+            const landmarks = new Set<string>();
             const markers = new Map<string, MapMarker>();
             withStorage(storage => {
                 for (let index = 0; index < storage.length; index++) {
@@ -71,6 +74,8 @@ export const createMapStorage = (
                         const id = entry.slice('chunk:'.length);
                         if (isChunkId(id)) visited.add(id);
                     }
+                    if (entry.startsWith('landmark:') && raw === 'visited')
+                        landmarks.add(entry.slice('landmark:'.length));
                     if (entry.startsWith('marker:') && raw !== null) {
                         const marker = readMarker(entry.slice('marker:'.length), raw);
                         if (marker !== undefined) markers.set(marker.id, marker);
@@ -78,11 +83,16 @@ export const createMapStorage = (
                 }
             });
 
-            return { visited, markers };
+            return { visited, markers, landmarks };
         },
         visit: chunk => {
             withStorage(storage => {
                 storage.setItem(`${prefix}chunk:${chunk}`, 'visited');
+            });
+        },
+        discover: landmark => {
+            withStorage(storage => {
+                storage.setItem(`${prefix}landmark:${landmark}`, 'visited');
             });
         },
         save: ({ id, label, xMeters, yMeters }) => {

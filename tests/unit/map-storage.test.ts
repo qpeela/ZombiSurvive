@@ -33,16 +33,23 @@ describe('map storage', () => {
         const store = createMapStorage('https://host.example');
         store.load('one');
         store.visit('-1,2');
+        store.discover('grocery-store');
         const marker = { id: '1-2-3-4', label: 'Медпункт', xMeters: -64, yMeters: 128 };
         store.save(marker);
 
         const sameHost = createMapStorage('https://host.example');
-        expect(sameHost.load('two')).toEqual({ visited: new Set(), markers: new Map() });
+        expect(sameHost.load('two')).toEqual({
+            visited: new Set(),
+            landmarks: new Set(),
+            markers: new Map(),
+        });
         expect(createMapStorage('https://other.example').load('one')).toEqual({
             visited: new Set(),
+            landmarks: new Set(),
             markers: new Map(),
         });
         const world = sameHost.load('one');
+        expect(world.landmarks).toEqual(new Set(['grocery-store']));
         expect(world.visited).toEqual(new Set(['-1,2']));
         expect(world.markers.get(marker.id)).toEqual(marker);
         sameHost.remove(marker.id);
@@ -65,6 +72,7 @@ describe('map storage', () => {
 
         expect(store.load('one')).toEqual({
             visited: new Set(['0,0']),
+            landmarks: new Set(),
             markers: new Map([[marker.id, marker]]),
         });
     });
