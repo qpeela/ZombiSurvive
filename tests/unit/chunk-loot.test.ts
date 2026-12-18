@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
     collisionSettings,
     fridge,
+    garden,
     groceryApple,
     groceryCrate,
     groceryStore,
@@ -172,7 +173,7 @@ test('v12 migration preserves the complete old world and adds a registry without
     expect(loaded.initialItemLocations).toEqual(original);
     loaded.close();
     const migrated = new DatabaseSync(path);
-    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(37);
+    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(38);
     expect(migrated.prepare('SELECT loot_chunks FROM solo_world').get()?.['loot_chunks']).toBe(
         '[]',
     );
@@ -606,7 +607,9 @@ test('v35 keeps visited street loot and starts a single cold apple at migration'
     const { path, store } = create();
     const old = [
         ...store.initialItemLocations,
-        ...groundFor(-1, 1).filter(({ item }) => item.itemId !== fridge.stock.itemId),
+        ...groundFor(-1, 1).filter(
+            ({ item }) => item.itemId !== fridge.stock.itemId && item.kind !== 'seeds',
+        ),
     ];
     store.close();
     const db = new DatabaseSync(path);
@@ -634,6 +637,7 @@ test('v35 keeps visited street loot and starts a single cold apple at migration'
                 chilledAtWorldMs: 17000,
             },
         },
+        { type: 'ground', item: garden.seeds },
     ];
     expect(migrated.initialItemLocations).toEqual(expected);
     migrated.close();

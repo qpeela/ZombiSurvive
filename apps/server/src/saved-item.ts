@@ -108,6 +108,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
+    if (location.type === 'planted') return { ...location, item: { ...location.item } };
     if (location.type === 'consumed') return { ...location, item: { ...location.item } };
     if (location.type === 'expired') return { ...location, item: { ...location.item } };
 
@@ -152,7 +153,13 @@ const readKnownItem = (
         return { itemId, kind, harvestedAtWorldMs, chilledAtWorldMs };
     }
 
-    if (kind === 'cloth' || kind === 'ration' || kind === 'repairKit' || kind === 'waterTablet') {
+    if (
+        kind === 'seeds' ||
+        kind === 'cloth' ||
+        kind === 'ration' ||
+        kind === 'repairKit' ||
+        kind === 'waterTablet'
+    ) {
         if (worldLoot.get(itemId)?.kind !== kind) return invalidItem();
         return { itemId, kind };
     }
@@ -292,7 +299,39 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (entry['type'] === 'consumed') {
+        if (entry['type'] === 'planted') {
+            if (
+                item.kind !== 'seeds' ||
+                rawItem['position'] !== undefined ||
+                'playerId' in entry ||
+                'cell' in entry ||
+                'corpseId' in entry ||
+                'storageId' in entry
+            )
+                return invalidItem();
+            const plantedAtWorldMs = entry['plantedAtWorldMs'];
+            const wateredAtWorldMs = entry['wateredAtWorldMs'];
+            if (
+                typeof plantedAtWorldMs !== 'number' ||
+                !Number.isSafeInteger(plantedAtWorldMs) ||
+                plantedAtWorldMs < 0
+            )
+                return invalidItem();
+            if (
+                wateredAtWorldMs !== undefined &&
+                (typeof wateredAtWorldMs !== 'number' ||
+                    !Number.isSafeInteger(wateredAtWorldMs) ||
+                    wateredAtWorldMs < plantedAtWorldMs)
+            )
+                return invalidItem();
+
+            location = {
+                type: 'planted',
+                item,
+                plantedAtWorldMs,
+                ...(wateredAtWorldMs === undefined ? {} : { wateredAtWorldMs }),
+            };
+        } else if (entry['type'] === 'consumed') {
             if (
                 !(
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||

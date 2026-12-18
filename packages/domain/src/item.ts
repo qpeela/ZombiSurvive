@@ -39,7 +39,9 @@ export type ClubItem = {
     readonly kind: 'club';
     readonly durability?: number;
 };
+export type SeedsItem = { readonly kind: 'seeds'; readonly itemId: string };
 export type Item =
+    | SeedsItem
     | ClubItem
     | StewItem
     | AppleItem

@@ -1,6 +1,7 @@
 import {
     burner,
     fridge,
+    garden,
     groceryCrate,
     groceryStore,
     medicalOutpost,
@@ -376,6 +377,19 @@ export class WorldTerrain {
                     .fillRect(tapX - 9, tapY - 9, 11, 3)
                     .fillStyle(0x88e0fb)
                     .fillRect(tapX + 4, tapY + 5, 3, 4);
+            }
+
+            if (landmark.id === 'east-home') {
+                const bedX = 480 + garden.position.xMeters * pixelsPerMeter;
+                const bedY = 270 + garden.position.yMeters * pixelsPerMeter;
+                graphics
+                    .fillStyle(0x9c7450)
+                    .fillRect(bedX - 42, bedY - 21, 84, 42)
+                    .fillStyle(0x483325)
+                    .fillRect(bedX - 38, bedY - 17, 76, 34);
+                for (const offset of [-11, 0, 11])
+                    graphics.fillStyle(0x694730).fillRect(bedX - 35, bedY + offset - 3, 70, 6);
+                this.drawLabel({ chunk, x: bedX, y: bedY + 31, name: 'Грядка' });
             }
 
             if (landmark.id === 'west-home') {

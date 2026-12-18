@@ -116,6 +116,8 @@ export const createWorldConnection = (
     cook: (target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision'>) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
+    plant: (itemId: string) => void;
+    waterGarden: (itemId: string, revision: number) => void;
     craftBandage: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendWorkshop: (command: WorkshopAction) => void;
@@ -625,7 +627,7 @@ export const createWorldConnection = (
     const useInventoryItem = (
         command:
             | {
-                  readonly type: 'drink-water' | 'fill-bottle' | 'collect-rain';
+                  readonly type: 'drink-water' | 'fill-bottle' | 'collect-rain' | 'water-garden';
                   readonly itemId: string;
                   readonly revision: number;
               }
@@ -637,6 +639,7 @@ export const createWorldConnection = (
                       | 'discard-apple'
                       | 'eat-ration'
                       | 'use-bandage'
+                      | 'plant-seeds'
                       | 'craft-bandage';
                   readonly itemId: string;
               }
@@ -807,6 +810,12 @@ export const createWorldConnection = (
                 woundId,
                 sequence: ++treatmentSequence,
             });
+        },
+        plant: itemId => {
+            useInventoryItem({ type: 'plant-seeds', itemId });
+        },
+        waterGarden: (itemId, revision) => {
+            useInventoryItem({ type: 'water-garden', itemId, revision });
         },
         craftBandage: itemId => {
             useInventoryItem({ type: 'craft-bandage', itemId });

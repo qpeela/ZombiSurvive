@@ -6,6 +6,7 @@ import type {
     Item,
     RationItem,
     RepairKit,
+    SeedsItem,
     StewItem,
     WaterTablet,
 } from './item.ts';
@@ -20,6 +21,12 @@ export type InventorySettings = {
 };
 
 export type ItemLocation =
+    | {
+          readonly type: 'planted';
+          readonly item: SeedsItem;
+          readonly plantedAtWorldMs: number;
+          readonly wateredAtWorldMs?: number;
+      }
     | {
           readonly type: 'consumed';
           readonly item:

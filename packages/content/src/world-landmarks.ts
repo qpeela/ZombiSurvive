@@ -157,6 +157,16 @@ export const residentialStreet = Object.freeze([
     }),
 ] as const);
 
+const gardenPosition = Object.freeze({ xMeters: -57, yMeters: 70 });
+export const garden = Object.freeze({
+    position: gardenPosition,
+    seeds: Object.freeze({
+        itemId: 'chunk-loot-v1:-1:1:tomato-seeds',
+        kind: 'seeds',
+        position: gardenPosition,
+    } satisfies GroundItem),
+});
+
 const fridgePosition = Object.freeze({ xMeters: -69.5, yMeters: 67 });
 export const fridge = Object.freeze({
     id: 'kitchen-fridge',

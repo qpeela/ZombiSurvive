@@ -41,6 +41,11 @@ export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'drink-water';
     readonly revision?: number;
 };
+export type GardenCommand = Omit<UseBandageCommand, 'type'> &
+    (
+        | { readonly type: 'plant-seeds' }
+        | { readonly type: 'water-garden'; readonly revision: number }
+    );
 export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'fill-bottle' | 'collect-rain';
     readonly revision: number;
@@ -100,6 +105,7 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly gardenStatus?: 'empty' | 'dry' | 'wet';
     readonly cookingId?: string;
     readonly repairingClubId?: string;
     readonly isTapRunning?: boolean;
@@ -176,6 +182,7 @@ const isItem = (value: unknown): value is Item => {
         return isRevision && isCapacity && isRounds && rounds <= capacity;
     }
     return (
+        value['kind'] === 'seeds' ||
         value['kind'] === 'cloth' ||
         value['kind'] === 'repairKit' ||
         value['kind'] === 'waterTablet' ||
@@ -242,6 +249,14 @@ export const isDrinkWaterCommand = (value: unknown): value is DrinkWaterCommand 
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isGardenCommand = (value: unknown): value is GardenCommand =>
+    isRecord(value) &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    (value['type'] === 'plant-seeds' ||
+        (value['type'] === 'water-garden' && isNonNegativeInteger(value['revision'])));
 
 export const isFillBottleCommand = (value: unknown): value is FillBottleCommand =>
     isRecord(value) &&
@@ -410,6 +425,9 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
             ids.push(...loot.map((item: Item) => item.itemId));
         }
     }
+
+    const plot = value['gardenStatus'];
+    if (plot !== undefined && plot !== 'empty' && plot !== 'dry' && plot !== 'wet') return false;
 
     if ('cookingId' in value && !isId(value['cookingId'])) return false;
     if ('repairingClubId' in value && !isId(value['repairingClubId'])) return false;
