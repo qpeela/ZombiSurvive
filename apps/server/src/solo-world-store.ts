@@ -9,6 +9,7 @@ import {
     initialGroundItem,
     isGroceryStock,
     rainBarrel,
+    workbench,
     workshopCrate,
     workshopDoor,
     worldGenerationSettings,
@@ -81,7 +82,8 @@ const windowSaveVersion = 31;
 const durabilitySaveVersion = 32;
 const repairSaveVersion = 33;
 const clothSaveVersion = 34;
-const currentSaveVersion = clothSaveVersion;
+const maintenanceSaveVersion = 35;
+const currentSaveVersion = maintenanceSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -217,6 +219,7 @@ export class SoloWorldStore {
                 version !== windowSaveVersion &&
                 version !== durabilitySaveVersion &&
                 version !== repairSaveVersion &&
+                version !== clothSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -303,6 +306,8 @@ export class SoloWorldStore {
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            (version < maintenanceSaveVersion &&
+                                item.itemId === workbench.spare.itemId) ||
                             (version < clothSaveVersion && item.kind === 'cloth') ||
                             (version < repairSaveVersion && item.kind === 'repairKit') ||
                             isNewApple ||

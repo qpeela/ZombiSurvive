@@ -105,6 +105,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.stock) },
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.tablet) },
             { type: 'ground', item: workbench.kit },
+            { type: 'ground', item: workbench.spare },
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.cloth) },
         ]);
         const playerId = migrated.initialWorld.playerId;

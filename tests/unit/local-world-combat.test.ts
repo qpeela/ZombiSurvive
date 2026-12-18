@@ -235,7 +235,10 @@ test.each([0.499, 0.5])(
         expect(treated.infectionMs).toBe(
             infectionRoll < 0.5 ? combatSettings.feverWorldMs : undefined,
         );
+        combat.finishRepair('solo');
+        expect(combat.snapshot(snapshot).maintenanceXp).toBe(1);
         combat.respawnPlayer('solo');
+        expect(combat.snapshot(snapshot).maintenanceXp).toBeUndefined();
         expect(combat.snapshot(snapshot).firstAidXp).toBeUndefined();
         expect(combat.snapshot(snapshot).infectionMs).toBeUndefined();
         expect(combat.snapshot(snapshot).wounds).toBeUndefined();

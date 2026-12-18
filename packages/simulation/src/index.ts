@@ -50,7 +50,7 @@ export { obstacleRayDistance } from './obstacle-ray.ts';
 export { canReachPickupPosition, pickUpItem } from './pickup.ts';
 export { spendPistolRound, tracePistolShot } from './pistol.ts';
 export { reloadPistol } from './reload.ts';
-export { stepClubRepair } from './repair.ts';
+export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';
 export {

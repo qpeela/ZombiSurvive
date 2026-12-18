@@ -36,6 +36,13 @@ const workbenchPosition = Object.freeze({ xMeters: -61.5, yMeters: -2 });
 export const workbench = Object.freeze({
     position: workbenchPosition,
     repairTicks: 40,
+    baseRepair: 4,
+    trainedRepair: 8,
+    spare: Object.freeze({
+        itemId: 'chunk-loot-v1:-1:0:spare-kit',
+        kind: 'repairKit',
+        position: Object.freeze({ xMeters: -61, yMeters: -2 }),
+    } satisfies GroundItem),
     kit: Object.freeze({
         itemId: 'chunk-loot-v1:-1:0:repair-kit',
         kind: 'repairKit',
