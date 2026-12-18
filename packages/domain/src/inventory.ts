@@ -6,6 +6,7 @@ import type {
     Item,
     RationItem,
     RepairKit,
+    StewItem,
     WaterTablet,
 } from './item.ts';
 import type { PlayerId } from './movement.ts';
@@ -21,7 +22,8 @@ export type InventorySettings = {
 export type ItemLocation =
     | {
           readonly type: 'consumed';
-          readonly item: AmmoStack | AppleItem | BandageItem | RationItem | RepairKit | WaterTablet;
+          readonly item:
+              AmmoStack | AppleItem | StewItem | BandageItem | RationItem | RepairKit | WaterTablet;
       }
     | { readonly type: 'expired'; readonly item: Item }
     | { readonly type: 'storage'; readonly item: Item; readonly storageId: string }

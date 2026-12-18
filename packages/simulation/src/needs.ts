@@ -179,21 +179,22 @@ export const useApple = ({
     kind,
 }: ConsumeSupply & {
     readonly worldTimeMs: number;
-    readonly kind: 'eat-apple' | 'discard-apple';
+    readonly kind: 'eat-apple' | 'discard-apple' | 'eat-stew' | 'discard-stew';
 }): Consumption => {
     const apple = locations.find(location => location.item.itemId === itemId);
     if (apple?.type !== 'container' || apple.playerId !== playerId) return { needs, locations };
 
     const { item } = apple;
-    if (item.kind !== 'apple') return { needs, locations };
+    const isStew = kind === 'eat-stew' || kind === 'discard-stew';
+    const target = isStew ? 'stew' : 'apple';
+    if (item.kind !== target) return { needs, locations };
 
-    const isDiscard = kind === 'discard-apple';
+    const relief = isStew ? hungerSettings.stewReliefMs : hungerSettings.appleReliefMs;
+    const isDiscard = kind === 'discard-apple' || kind === 'discard-stew';
     if (isAppleSpoiled(item, worldTimeMs) !== isDiscard) return { needs, locations };
 
     return {
-        needs: isDiscard
-            ? needs
-            : { ...needs, hungerMs: Math.max(0, needs.hungerMs - hungerSettings.appleReliefMs) },
+        needs: isDiscard ? needs : { ...needs, hungerMs: Math.max(0, needs.hungerMs - relief) },
         locations: locations.map(location =>
             location === apple ? { type: 'consumed', item } : location,
         ),

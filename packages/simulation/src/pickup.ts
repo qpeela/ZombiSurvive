@@ -72,7 +72,7 @@ export const pickUpItem = ({
 
     const { item } = location;
     const picked =
-        item.kind === 'apple'
+        item.kind === 'apple' || item.kind === 'stew'
             ? {
                   kind: item.kind,
                   itemId: item.itemId,

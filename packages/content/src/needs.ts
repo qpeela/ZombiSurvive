@@ -12,6 +12,7 @@ export const thirstSettings = Object.freeze({
 export const hungerSettings = Object.freeze({
     maximumMs: 12 * worldHourMs,
     noticeableMs: 3 * worldHourMs,
+    stewReliefMs: 6 * worldHourMs,
     appleReliefMs: 2 * worldHourMs,
     appleShelfLifeMs: 12 * worldHourMs,
     rationReliefMs: 6 * worldHourMs,

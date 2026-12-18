@@ -32,6 +32,11 @@ export const workshopTap = Object.freeze({
     position: Object.freeze({ xMeters: -64, yMeters: -2 }),
 });
 
+export const burner = Object.freeze({
+    position: Object.freeze({ xMeters: -66.5, yMeters: 1 }),
+    cookTicks: 40,
+});
+
 const workbenchPosition = Object.freeze({ xMeters: -61.5, yMeters: -2 });
 export const workbench = Object.freeze({
     position: workbenchPosition,

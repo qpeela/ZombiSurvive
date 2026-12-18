@@ -14,6 +14,7 @@ import {
 import type { Corpse, WorkshopAction, WorkshopState, WorldPosition } from '@zombi-survive/domain';
 import {
     initialStateRequest,
+    isCookCommand,
     isCurrentLifeCommand,
     isRepairClubCommand,
     isRespawnCommand,
@@ -49,6 +50,7 @@ import {
 import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
 
 import { LocalWorldCombat } from './local-world-combat.ts';
+import { LocalWorldCooking } from './local-world-cooking.ts';
 import { LocalWorldFirearm } from './local-world-firearm.ts';
 import { LocalWorldLootTimers } from './local-world-loot-timers.ts';
 import { LocalWorldMelee } from './local-world-melee.ts';
@@ -67,6 +69,7 @@ import type { WorldAccess } from './world-access.ts';
 
 export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
+    private readonly cooking = new LocalWorldCooking();
     private readonly repair = new LocalWorldRepair();
     private readonly treatment = new LocalWorldTreatment();
     private readonly rest = new LocalWorldRest();
@@ -270,6 +273,7 @@ export class LocalWorldRoom extends Room {
         });
         const pickupSnapshot = (snapshot: MovementSnapshot): PickupSnapshot => ({
             ...this.pickup.snapshot(snapshot),
+            ...this.cooking.snapshot(),
             ...this.repair.snapshot(),
             ...(connectedAtMs === undefined
                 ? {}
@@ -313,6 +317,11 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveMove(client.sessionId, value);
         });
+        this.onMessage<unknown>('cook-stew', (client, value) => {
+            if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
+            if (isCurrentLifeCommand(value, lifeRevision) && isCookCommand(value))
+                this.cooking.request(client.sessionId, value, movement.soloPosition());
+        });
         this.onMessage<unknown>('repair-club', (client, value) => {
             if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
             if (isCurrentLifeCommand(value, lifeRevision) && isRepairClubCommand(value))
@@ -330,6 +339,8 @@ export class LocalWorldRoom extends Room {
         for (const command of [
             'drink-water',
             'eat-ration',
+            'eat-stew',
+            'discard-stew',
             'eat-apple',
             'discard-apple',
             'fill-bottle',
@@ -354,6 +365,7 @@ export class LocalWorldRoom extends Room {
             'cancel-rest',
             'sleep',
             'cancel-treatment',
+            'cancel-cooking',
             'cancel-repair',
         ]) {
             this.onMessage<unknown>(type, (client, value) => {
@@ -368,10 +380,12 @@ export class LocalWorldRoom extends Room {
                 if (value.type === 'rest-at-bench') this.rest.request(client.sessionId);
                 else if (value.type === 'sleep')
                     this.rest.request(client.sessionId, value.sequence);
+                else if (value.type === 'cancel-cooking') this.cooking.cancel(client.sessionId);
                 else if (value.type === 'cancel-repair') this.repair.cancel(client.sessionId);
                 else if (value.type === 'cancel-treatment') this.treatment.cancel(client.sessionId);
                 else {
                     this.rest.loseControl(client.sessionId, this.worldTimeMs);
+                    this.cooking.cancel(client.sessionId);
                     this.treatment.cancel(client.sessionId);
                     this.repair.cancel(client.sessionId);
                 }
@@ -433,6 +447,7 @@ export class LocalWorldRoom extends Room {
                             this.needs = initialPlayerNeeds;
                             this.rest.reset();
                             for (const client of this.clients) {
+                                this.cooking.cancel(client.sessionId);
                                 this.treatment.cancel(client.sessionId);
                                 this.repair.cancel(client.sessionId);
                             }
@@ -553,7 +568,10 @@ export class LocalWorldRoom extends Room {
                         playerId: soloPlayerId,
                     };
                     const result =
-                        kind === 'eat-apple' || kind === 'discard-apple'
+                        kind === 'eat-apple' ||
+                        kind === 'discard-apple' ||
+                        kind === 'eat-stew' ||
+                        kind === 'discard-stew'
                             ? useApple({ ...input, kind, worldTimeMs: this.worldTimeMs })
                             : (kind === 'drink-water' ? drinkWater : eatRation)(input);
                     this.needs = result.needs;
@@ -640,6 +658,17 @@ export class LocalWorldRoom extends Room {
                 nextWorkshop = attacks.workshop;
                 doorWindups = attacks.windups;
             }
+            if (nextWorkshop !== undefined) {
+                const health = this.combat.health(soloPlayerId);
+                nextWorkshop = this.cooking.step({
+                    snapshots,
+                    pickup: this.pickup,
+                    workshop: nextWorkshop,
+                    interrupted: health === 0 || health < previousHealth,
+                    worldTimeMs: this.worldTimeMs,
+                });
+            }
+
             const didChangeWorkshop = nextWorkshop !== workshop;
             for (const snapshot of snapshots.values()) {
                 const acceptedAttack =
@@ -922,6 +951,7 @@ export class LocalWorldRoom extends Room {
     override onLeave(client: Client): void {
         if (this.workshopInput?.sessionId === client.sessionId) this.workshopInput = null;
         this.treatment.leave(client.sessionId);
+        this.cooking.leave(client.sessionId);
         this.repair.leave(client.sessionId);
         this.rest.leave(client.sessionId, this.worldTimeMs);
         this.movement?.leave(client.sessionId);
