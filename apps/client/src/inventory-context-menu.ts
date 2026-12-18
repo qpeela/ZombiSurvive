@@ -90,7 +90,6 @@ export const createInventoryContextMenu = ({
                 button.tabIndex = -1;
                 button.dataset['action'] = id;
                 button.setAttribute('role', 'menuitem');
-                button.textContent = label;
                 const reason = document.createElement('span');
                 reason.id = `${element.id}-${id}-reason`;
                 row.append(button, reason);
@@ -99,6 +98,7 @@ export const createInventoryContextMenu = ({
                 views.set(id, view);
             }
 
+            if (view.button.textContent !== label) view.button.textContent = label;
             view.button.setAttribute('aria-disabled', String(unavailable !== null));
             view.reason.hidden = unavailable === null;
             if (unavailable === null) view.button.removeAttribute('aria-describedby');

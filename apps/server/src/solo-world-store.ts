@@ -8,6 +8,7 @@ import {
     combatSettings,
     corpseSettings,
     initialGroundItem,
+    rainBarrel,
     workshopCrate,
     worldGenerationSettings,
 } from '@zombi-survive/content';
@@ -20,7 +21,12 @@ import {
     restockPointId,
     type WorldPosition,
 } from '@zombi-survive/domain';
-import { addStarterWeapons, expireCorpses, initialPlayerNeeds } from '@zombi-survive/simulation';
+import {
+    addStarterWeapons,
+    expireCorpses,
+    initialPlayerNeeds,
+    type RainCollector,
+} from '@zombi-survive/simulation';
 import {
     initialExpandedLoot,
     initialWorldAmmoLoot,
@@ -61,7 +67,8 @@ const thirstSaveVersion = 21;
 const hungerSaveVersion = 22;
 const workshopCrateSaveVersion = 23;
 const waterSupplySaveVersion = 25;
-const currentSaveVersion = waterSupplySaveVersion;
+const rainCollectorSaveVersion = 26;
+const currentSaveVersion = rainCollectorSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -69,6 +76,14 @@ export type SavedSoloWorld = {
     readonly position: WorldPosition;
     readonly displayName: string;
     readonly nameRevision: number;
+};
+
+const readRainStock = (value: unknown): number => {
+    const stockMs = readSavedWorldTime(value);
+    if (stockMs > rainBarrel.capacity * rainBarrel.rainMsPerServing)
+        throw new Error('Invalid rain collector stock.');
+
+    return stockMs;
 };
 
 const validatePosition = (position: WorldPosition): void => {
@@ -101,6 +116,7 @@ export class SoloWorldStore {
     readonly initialWorld: SavedSoloWorld;
     readonly initialWorldTimeMs: number;
     readonly waterConnectedAtMs: number;
+    readonly initialRainCollector: RainCollector;
     readonly initialNeeds: PlayerNeeds;
     readonly initialLootRestocks: ReadonlyMap<string, number>;
     readonly initialItemLocations: readonly ItemLocation[];
@@ -187,6 +203,7 @@ export class SoloWorldStore {
                 version !== hungerSaveVersion &&
                 version !== workshopCrateSaveVersion &&
                 version !== 24 &&
+                version !== waterSupplySaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -412,6 +429,33 @@ export class SoloWorldStore {
             if (this.waterConnectedAtMs > this.initialWorldTimeMs)
                 throw new Error('Invalid water connection time.');
 
+            if (typeof version === 'number' && version < rainCollectorSaveVersion) {
+                const hasCollector = this.database
+                    .prepare('PRAGMA table_info(solo_world)')
+                    .all()
+                    .some(column => column['name'] === 'rain_stock_ms');
+                if (!hasCollector)
+                    this.database.exec(`
+                    ALTER TABLE solo_world ADD COLUMN rain_stock_ms INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE solo_world ADD COLUMN rain_checked_ms INTEGER NOT NULL DEFAULT 0;
+                `);
+                this.database.exec(
+                    'UPDATE solo_world SET rain_checked_ms = world_time_ms, rain_stock_ms = 0 WHERE id=1',
+                );
+            }
+
+            const collector = this.database
+                .prepare('SELECT rain_checked_ms,rain_stock_ms FROM solo_world WHERE id=1')
+                .get();
+            const checkedAtMs = readSavedWorldTime(collector?.['rain_checked_ms']);
+            if (checkedAtMs > this.initialWorldTimeMs)
+                throw new Error('Invalid rain collector time.');
+
+            this.initialRainCollector = {
+                worldTimeMs: checkedAtMs,
+                stockMs: readRainStock(collector?.['rain_stock_ms']),
+            };
+
             if (typeof version === 'number' && version < thirstSaveVersion) {
                 const hasNeeds = this.database
                     .prepare('PRAGMA table_info(solo_world)')
@@ -612,7 +656,7 @@ export class SoloWorldStore {
         corpses?: readonly Corpse[],
         zombieHealth?: ReadonlyMap<string, number>,
         zombiePositions?: ReadonlyMap<string, WorldPosition>,
-        progress?: SavedWorldProgress,
+        progress?: SavedWorldProgress & { readonly rainStockMs?: number },
     ): void {
         const saved = JSON.stringify(readSavedCombat(JSON.stringify(state)));
         const items = locations === undefined ? undefined : this.prepareItems(locations);
@@ -652,6 +696,11 @@ export class SoloWorldStore {
         if (progress !== undefined) {
             assignments.push('world_time_ms = ?');
             values.push(readSavedWorldTime(progress.worldTimeMs));
+            if (progress.rainStockMs !== undefined) {
+                assignments.push('rain_checked_ms = ?', 'rain_stock_ms = ?');
+                values.push(progress.worldTimeMs, readRainStock(progress.rainStockMs));
+            }
+
             if (progress.needs !== undefined) {
                 assignments.push('needs_state = ?');
                 values.push(writeSavedNeeds(progress.needs));

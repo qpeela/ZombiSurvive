@@ -9,6 +9,7 @@ import {
     fatigueSettings,
     hungerSettings,
     movementSettings,
+    rainBarrel,
     rationLoot,
     restSettings,
     thirstSettings,
@@ -136,6 +137,49 @@ test('stored drinking water remains usable after shutoff and the empty bottle ex
         const refill = page.getByRole('menuitem', { name: 'Наполнить из крана' });
         await expect(refill).toBeDisabled();
         await expect(refill).toHaveAccessibleDescription('Водопровод отключён.');
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('the barrel spends one rain serving with the bottle and rejects drinking after a hard restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-rain-smoke-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    store.savePosition(workshopWater.item.position, weatherSettings.rainEndsAtWorldMs);
+    store.close();
+    let host = startHost(path);
+    const nearBarrel = async () => {
+        await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+        await movePlayerTo({ page, position: rainBarrel.position });
+        await openInventory(page);
+    };
+
+    try {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await page.getByRole('button', { name: 'Взять: Бутылка воды', exact: true }).click();
+        await nearBarrel();
+        await page.getByRole('button', { name: /^Переместить: Бутылка воды/ }).press('Shift+F10');
+        const drink = page.getByRole('menuitem', { name: 'Пить', exact: true });
+        await drink.click();
+        await page.getByRole('button', { name: /^Переместить: Пустая бутылка/ }).press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Набрать из бочки · 4/4' }).click();
+        const rain = page.getByRole('button', { name: /^Переместить: Дождевая вода/ });
+        await expect(rain).toBeVisible();
+
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await nearBarrel();
+        await rain.press('Shift+F10');
+        await expect(page.getByRole('menuitem', { name: 'Набрать из бочки · 3/4' })).toBeDisabled();
+        await expect(drink).toBeDisabled();
+        await expect(drink).toHaveAccessibleDescription('Дождевую воду нужно подготовить.');
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

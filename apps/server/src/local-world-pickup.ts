@@ -1,5 +1,6 @@
 import {
     initialGroundItem,
+    rainBarrel,
     workshopCrate,
     workshopTap,
     worldLootSettings,
@@ -225,7 +226,7 @@ export class LocalWorldPickup {
                 readonly kind: DrinkWaterCommand['type'] | EatRationCommand['type'];
             },
         ) => readonly ItemLocation[] = input => input.locations,
-        water: { readonly isTapRunning: boolean } = { isTapRunning: false },
+        water: { readonly isTapRunning: boolean; rainStockMs?: number } = { isTapRunning: false },
     ): void {
         if (this.pendingSave !== null) return;
 
@@ -247,16 +248,26 @@ export class LocalWorldPickup {
                 continue;
             }
 
-            if (command.type === 'fill-bottle') {
-                const from = snapshot.player.position;
-                if (water.isTapRunning && canReachSource(from, workshopTap.position)) {
-                    next = fillBottle({
-                        locations: next,
-                        playerId,
-                        itemId: command.itemId,
-                        revision: command.revision,
-                    });
-                }
+            if (command.type === 'fill-bottle' || command.type === 'collect-rain') {
+                const isRainwater = command.type === 'collect-rain';
+                const stockMs = water.rainStockMs ?? 0;
+                const available = isRainwater
+                    ? stockMs >= rainBarrel.rainMsPerServing
+                    : water.isTapRunning;
+                const source = isRainwater ? rainBarrel : workshopTap;
+                if (!available || !canReachSource(snapshot.player.position, source.position))
+                    continue;
+
+                const filled = fillBottle({
+                    locations: next,
+                    playerId,
+                    itemId: command.itemId,
+                    revision: command.revision,
+                    isRainwater,
+                });
+                if (isRainwater && filled !== next)
+                    water.rainStockMs = stockMs - rainBarrel.rainMsPerServing;
+                next = filled;
 
                 continue;
             }

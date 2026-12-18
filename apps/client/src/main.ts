@@ -6,6 +6,7 @@ import {
     meleeWeapons,
     movementSettings,
     pistolSettings,
+    rainBarrel,
     restSettings,
     workshopBench,
     workshopCrate,
@@ -331,15 +332,18 @@ const equipInventoryItem = (itemId: string): void => {
 const useInventoryBandage = (itemId: string): void => {
     if (lifeState === 'alive' && isBleeding) connection.useBandage(itemId);
 };
-const tapReason = (item: InventoryItem): string | null => {
+const fillReason = (item: InventoryItem, source: 'tap' | 'rain'): string | null => {
     if (item.kind !== 'waterBottle' || item.servings !== 0) return 'Бутылка полна.';
 
     const position = confirmedPosition;
-    const target = workshopTap.position;
+    const isBarrel = source === 'rain';
+    const target = isBarrel ? rainBarrel.position : workshopTap.position;
     if (position === null || !isWithinPickupRange(position, target))
-        return 'Подойдите к крану в мастерской.';
-    if (!canReachLoot(position, target)) return 'Путь к крану перекрыт.';
-    if (isTapRunning !== true) return 'Водопровод отключён.';
+        return isBarrel ? 'Подойдите к бочке у мастерской.' : 'Подойдите к крану в мастерской.';
+
+    if (!canReachLoot(position, target)) return 'Путь к источнику перекрыт.';
+    if (isBarrel && rainServings === 0) return 'В бочке нет полной порции.';
+    if (!isBarrel && isTapRunning !== true) return 'Водопровод отключён.';
 
     const filled = { ...item, servings: 1 as const };
     if (placeInventoryItem({ items: inventoryItems, item: filled, cell: item.cell }) === null)
@@ -381,11 +385,20 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
     }
 
     if (kind === 'waterBottle') {
+        const isNearBarrel =
+            confirmedPosition !== null &&
+            isWithinPickupRange(confirmedPosition, rainBarrel.position);
+        const stockLabel = isNearBarrel
+            ? ` · ${String(rainServings)}/${String(rainBarrel.capacity)}`
+            : '';
+        const drinkReason = item.servings > 0 ? null : 'Бутылка пуста.';
+
         return [
             {
                 id: 'drink',
                 label: 'Пить',
-                unavailable: item.servings > 0 ? null : 'Бутылка пуста.',
+                unavailable:
+                    item.isRainwater === true ? 'Дождевую воду нужно подготовить.' : drinkReason,
                 run: () => {
                     if (lifeState === 'alive') connection.drinkWater(itemId, item.revision ?? 0);
                 },
@@ -393,9 +406,17 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
             {
                 id: 'fill',
                 label: 'Наполнить из крана',
-                unavailable: tapReason(item),
+                unavailable: fillReason(item, 'tap'),
                 run: () => {
                     if (lifeState === 'alive') connection.fillBottle(itemId, item.revision ?? 0);
+                },
+            },
+            {
+                id: 'rain',
+                label: `Набрать из бочки${stockLabel}`,
+                unavailable: fillReason(item, 'rain'),
+                run: () => {
+                    if (lifeState === 'alive') connection.collectRain(itemId, item.revision ?? 0);
                 },
             },
         ];
@@ -550,6 +571,7 @@ const onFlashlight = (): void => {
 };
 let corpses: readonly CorpseLoot[] = [];
 let isTapRunning: boolean | undefined;
+let rainServings = 0;
 let storage: StorageLoot | null = null;
 const canReachLoot = (from: WorldPosition, to: WorldPosition): boolean =>
     scene.canReachLoot(from, to);
@@ -895,6 +917,7 @@ const connection = createWorldConnection(
         corpses = [];
         scene.setCorpses([]);
         isTapRunning = undefined;
+        rainServings = 0;
         storage = null;
         scene.setStorage(null);
         confirmedPosition = null;
@@ -947,6 +970,7 @@ const connection = createWorldConnection(
         corpses = snapshot.corpses ?? [];
         scene.setCorpses(corpses);
         isTapRunning = snapshot.isTapRunning;
+        rainServings = snapshot.rainServings ?? 0;
         storage = snapshot.storage ?? null;
         scene.setStorage(storage);
         receivedGroundItem = snapshot.groundItem;

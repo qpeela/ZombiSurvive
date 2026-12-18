@@ -5,6 +5,7 @@ import {
     combatSettings,
     corpseSettings,
     movementSettings,
+    rainBarrel,
     restSettings,
     worldGenerationSettings,
 } from '@zombi-survive/content';
@@ -31,6 +32,7 @@ import {
     initialPlayerNeeds,
     isTapRunning,
     movementStepSeconds,
+    rainStockAt,
     stepWorldClock,
 } from '@zombi-survive/simulation';
 import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
@@ -88,6 +90,10 @@ export class LocalWorldRoom extends Room {
         const tapAt = (worldTimeMs: number): boolean =>
             connectedAtMs !== undefined && isTapRunning({ worldTimeMs, connectedAtMs });
         let isPublishedTapRunning = tapAt(this.worldTimeMs);
+        let collector = options.soloStore?.initialRainCollector;
+        const stockAt = (worldTimeMs: number): number =>
+            collector === undefined ? 0 : rainStockAt(collector, worldTimeMs);
+        let publishedStockMs = stockAt(this.worldTimeMs);
         this.lootTimers = new LocalWorldLootTimers(
             options.soloStore?.lootPoints(),
             options.soloStore?.initialLootRestocks,
@@ -178,7 +184,12 @@ export class LocalWorldRoom extends Room {
         this.onMessage(initialStateRequest, client => worldSnapshot(client.sessionId));
         const pickupSnapshot = (snapshot: MovementSnapshot): PickupSnapshot => ({
             ...this.pickup.snapshot(snapshot),
-            ...(connectedAtMs === undefined ? {} : { isTapRunning: isPublishedTapRunning }),
+            ...(connectedAtMs === undefined
+                ? {}
+                : {
+                      isTapRunning: isPublishedTapRunning,
+                      rainServings: Math.floor(publishedStockMs / rainBarrel.rainMsPerServing),
+                  }),
             restocks: this.lootTimers.snapshot(snapshot.player.position),
         });
         this.onMessage(pickupStateRequest, client =>
@@ -219,7 +230,7 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveUseBandage(client.sessionId, value);
         });
-        for (const command of ['drink-water', 'eat-ration', 'fill-bottle']) {
+        for (const command of ['drink-water', 'eat-ration', 'fill-bottle', 'collect-rain']) {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
@@ -363,6 +374,8 @@ export class LocalWorldRoom extends Room {
             }
             const isWaterAvailable = tapAt(this.worldTimeMs);
             const didShutOff = isPublishedTapRunning && !isWaterAvailable;
+            const stockMs = stockAt(this.worldTimeMs);
+            const water = { isTapRunning: isWaterAvailable, rainStockMs: stockMs };
             this.pickup.step(
                 snapshots,
                 snapshot => this.combat.snapshot(snapshot).health,
@@ -380,8 +393,9 @@ export class LocalWorldRoom extends Room {
                     this.needs = result.needs;
                     return result.locations;
                 },
-                { isTapRunning: isWaterAvailable },
+                water,
             );
+            const didDrawRain = water.rainStockMs !== stockMs;
             if (options.soloStore !== undefined) {
                 for (const { player } of snapshots.values()) {
                     if (this.combat.health(player.playerId) <= 0) continue;
@@ -527,6 +541,7 @@ export class LocalWorldRoom extends Room {
             const worldProgress = {
                 needs: this.needs,
                 worldTimeMs: this.worldTimeMs,
+                ...(didDrawRain ? { rainStockMs: water.rainStockMs } : {}),
                 ...(timerSave === null ? {} : { restocks: timerSave }),
             };
             const itemSave = this.pickup.takePendingSave();
@@ -542,6 +557,12 @@ export class LocalWorldRoom extends Room {
                 this.lootTimers.confirmSave();
             }
             const publish = (): void => {
+                if (didDrawRain)
+                    collector = {
+                        worldTimeMs: worldProgress.worldTimeMs,
+                        stockMs: water.rainStockMs,
+                    };
+                publishedStockMs = water.rainStockMs;
                 isPublishedTapRunning = isWaterAvailable;
                 for (const shot of this.firearm.acceptedShots()) this.zombie.hearShot(shot);
                 for (const client of this.clients) {
@@ -588,6 +609,7 @@ export class LocalWorldRoom extends Room {
                 store === undefined ||
                 (!didRest &&
                     !didShutOff &&
+                    !didDrawRain &&
                     !isCombatChanged &&
                     itemSave === null &&
                     zombieSave === null &&
@@ -606,6 +628,7 @@ export class LocalWorldRoom extends Room {
                     if (
                         didRest ||
                         didShutOff ||
+                        didDrawRain ||
                         isDying ||
                         expiredCorpses !== null ||
                         zombieSave !== null ||

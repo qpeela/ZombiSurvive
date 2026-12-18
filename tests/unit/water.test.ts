@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { workshopTap, workshopWater } from '@zombi-survive/content';
+import { rainBarrel, weatherSettings, workshopTap, workshopWater } from '@zombi-survive/content';
 import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import { inventoryVersion, protocolVersion } from '@zombi-survive/protocol';
 import {
@@ -11,6 +11,7 @@ import {
     fillBottle,
     initialPlayerNeeds,
     isTapRunning,
+    rainStockAt,
 } from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
@@ -194,6 +195,92 @@ test('a v24 world gets its own full day of supply exactly once and stays dry on 
         ).toBe(false);
     } finally {
         for (const store of stores) store.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('rain fills an unloaded barrel, preserves fractions, caps overflow and skips fog', () => {
+    const hour = 3_600_000;
+    const start = { worldTimeMs: 0, stockMs: 0 };
+    const capacity = rainBarrel.capacity * rainBarrel.rainMsPerServing;
+    expect(rainStockAt(start, weatherSettings.rainStartsAtWorldMs)).toBe(0);
+    expect(rainStockAt(start, 5.5 * hour)).toBe(1.5 * hour);
+    expect(rainStockAt(start, 9 * hour)).toBe(capacity);
+    expect(rainStockAt(start, 100 * weatherSettings.cycleWorldMs)).toBe(capacity);
+    const afterDraw = { worldTimeMs: 9 * hour, stockMs: capacity - hour };
+    expect(rainStockAt(afterDraw, 16 * hour)).toBe(capacity - hour);
+    expect(rainStockAt(afterDraw, 16.5 * hour)).toBe(capacity - hour / 2);
+    const fog = { worldTimeMs: 24 * hour, stockMs: 0 };
+    expect(rainStockAt(fog, 40 * hour)).toBe(0);
+    expect(rainStockAt(fog, 41 * hour)).toBe(hour);
+    expect(rainStockAt({ worldTimeMs: 47 * hour, stockMs: 1 }, 53 * hour)).toBe(hour + 1);
+});
+
+test('drawing rain spends one portion only for a valid transfer and untreated water cannot be drunk', () => {
+    const pickup = new LocalWorldPickup([empty]);
+    const water = { isTapRunning: false, rainStockMs: rainBarrel.rainMsPerServing - 1 };
+    const draw = (position: WorldPosition, revision = 0) => {
+        pickup.receiveSupplyUse('session', { ...command, type: 'collect-rain', revision });
+        pickup.step(sessions(position), undefined, undefined, undefined, water);
+    };
+    draw(rainBarrel.position);
+    expect(pickup.takePendingSave()).toBeNull();
+    expect(water.rainStockMs).toBe(rainBarrel.rainMsPerServing - 1);
+
+    water.rainStockMs = 2 * rainBarrel.rainMsPerServing + 1;
+    draw(workshopTap.position);
+    draw(rainBarrel.position, 1);
+    expect(pickup.takePendingSave()).toBeNull();
+    draw(rainBarrel.position);
+    const locations = pickup.takePendingSave();
+    if (locations === null) throw new Error('Expected rainwater in the bottle');
+    expect(locations[0]?.item).toMatchObject({ servings: 1, isRainwater: true, revision: 1 });
+    pickup.confirmSave();
+    draw(rainBarrel.position);
+    draw(rainBarrel.position, 1);
+    expect(pickup.takePendingSave()).toBeNull();
+    expect(water.rainStockMs).toBe(rainBarrel.rainMsPerServing + 1);
+
+    const needs = { ...initialPlayerNeeds, thirstMs: 7_200_000 };
+    const after = drinkWater({ locations, playerId, itemId, needs, revision: 1 });
+    expect(after.needs).toBe(needs);
+    expect(after.locations).toBe(locations);
+});
+
+test('v25 migration starts empty and rain accumulates without visiting the workshop', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-rain-'));
+    const path = join(directory, 'world.sqlite');
+    const start = weatherSettings.rainEndsAtWorldMs;
+    try {
+        const original = new SoloWorldStore(path);
+        original.savePosition(original.initialWorld.position, start);
+        original.close();
+        const db = new DatabaseSync(path);
+        try {
+            db.exec(
+                'ALTER TABLE solo_world DROP COLUMN rain_stock_ms; ALTER TABLE solo_world DROP COLUMN rain_checked_ms; PRAGMA user_version=25',
+            );
+        } finally {
+            db.close();
+        }
+
+        const migrated = new SoloWorldStore(path);
+        try {
+            expect(migrated.initialRainCollector).toEqual({ worldTimeMs: start, stockMs: 0 });
+            migrated.savePosition(migrated.initialWorld.position, 17 * 3_600_000);
+        } finally {
+            migrated.close();
+        }
+
+        const after = new SoloWorldStore(path);
+        try {
+            expect(rainStockAt(after.initialRainCollector, after.initialWorldTimeMs)).toBe(
+                rainBarrel.rainMsPerServing,
+            );
+        } finally {
+            after.close();
+        }
+    } finally {
         rmSync(directory, { recursive: true, force: true });
     }
 });

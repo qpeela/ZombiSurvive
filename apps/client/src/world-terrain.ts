@@ -1,5 +1,6 @@
 import {
     medicalOutpost,
+    rainBarrel,
     workshopBench,
     workshopCanopy,
     workshopCrate,
@@ -272,6 +273,21 @@ export class WorldTerrain {
                     .fillRect(benchX - 14, benchY - 6, 28, 12)
                     .lineStyle(2, 0x624d3b)
                     .lineBetween(benchX - 14, benchY, benchX + 14, benchY);
+                const barrelX = 480 + rainBarrel.position.xMeters * pixelsPerMeter;
+                const barrelY = 270 + rainBarrel.position.yMeters * pixelsPerMeter;
+                graphics
+                    .fillStyle(0x1d343c)
+                    .fillRect(barrelX - 11, barrelY - 11, 22, 25)
+                    .fillStyle(0x3c7886)
+                    .fillRect(barrelX - 9, barrelY - 7, 18, 19)
+                    .fillStyle(0x8db7bb)
+                    .fillEllipse(barrelX, barrelY - 7, 22, 10)
+                    .fillStyle(0x193b4a)
+                    .fillEllipse(barrelX, barrelY - 7, 17, 6)
+                    .fillStyle(0x75b5c5)
+                    .fillRect(barrelX - 6, barrelY - 8, 8, 2)
+                    .fillStyle(0x293f47)
+                    .fillRect(barrelX - 10, barrelY + 3, 20, 3);
                 const tapX = 480 + workshopTap.position.xMeters * pixelsPerMeter;
                 const tapY = 270 + workshopTap.position.yMeters * pixelsPerMeter;
                 graphics
