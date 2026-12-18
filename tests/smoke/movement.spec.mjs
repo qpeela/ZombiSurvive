@@ -87,7 +87,10 @@ test('WASD moves the visible character from server snapshots; opposing keys stop
 
     await page.keyboard.up('w');
     await page.keyboard.up('a');
+    // The host can sample the release of W before the release of A.
+    // Wait for the diagonal input on both axes before releasing S and D.
     await expect.poll(async () => (await readPosition(page)).y).toBeGreaterThan(opposed.y + 0.2);
+    await expect.poll(async () => (await readPosition(page)).x).toBeGreaterThan(opposed.x);
     await page.keyboard.up('s');
     await page.keyboard.up('d');
     const final = await waitStopped(page);

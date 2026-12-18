@@ -13,7 +13,9 @@ const maximumOffsetMs = 7 * 24 * 60 * 60 * 1000;
 if (!Number.isSafeInteger(offsetMs) || offsetMs < 0 || offsetMs > maximumOffsetMs)
     throw new Error('Invalid acceptance clock offset.');
 const now = () => Date.now() + offsetMs;
-let randomState = 1;
+let randomState = Number(process.env.SOLO_ACCEPTANCE_WOUND_SEED ?? 1);
+if (!Number.isSafeInteger(randomState) || randomState < 0 || randomState > 0xffff_ffff)
+    throw new Error('Invalid acceptance wound seed.');
 const roll = () => {
     randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
     return randomState / 2 ** 32;
