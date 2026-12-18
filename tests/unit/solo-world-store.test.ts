@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { initialGroundItem, workbench } from '@zombi-survive/content';
+import { initialGroundItem, workbench, workshopCrate } from '@zombi-survive/content';
 import type { ItemLocation } from '@zombi-survive/domain';
 import { copyItem } from '@zombi-survive/domain';
 import { addStarterWeapons } from '@zombi-survive/simulation';
@@ -158,7 +158,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(33);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(34);
     restored.close();
 });
 
@@ -469,7 +469,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(33);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(34);
     saved.close();
 });
 
@@ -890,7 +890,7 @@ test('v32 adds just one kit to a visited workshop and never reissues a spent one
     const old = [
         ...store.initialItemLocations,
         ...chunkLootForKey('-1,0')
-            .filter(item => item.kind !== 'repairKit')
+            .filter(item => item.kind !== 'cloth' && item.kind !== 'repairKit')
             .map(initialChunkLootLocation),
     ];
     store.close();
@@ -903,15 +903,62 @@ test('v32 adds just one kit to a visited workshop and never reissues a spent one
     db.close();
 
     const migrated = open(path);
+    const cloth = initialChunkLootLocation(workshopCrate.cloth);
     expect(migrated.initialItemLocations).toEqual([
         ...old,
         { type: 'ground', item: workbench.kit },
+        cloth,
     ]);
     const spent: ItemLocation = {
         type: 'consumed',
         item: { kind: 'repairKit', itemId: workbench.kit.itemId },
     };
-    migrated.saveItemLocations([...old, spent]);
+    migrated.saveItemLocations([...old, spent, cloth]);
     migrated.close();
-    expect(open(path).initialItemLocations).toEqual([...old, spent]);
+    expect(open(path).initialItemLocations).toEqual([...old, spent, cloth]);
+});
+
+test('v33 adds one cloth to a visited workshop and cannot overwrite a full crate', () => {
+    const path = createPath();
+    const store = open(path);
+    const old = [
+        ...store.initialItemLocations.map((location): ItemLocation => {
+            if (
+                location.type !== 'container' ||
+                (location.item.kind !== 'knife' && location.item.kind !== 'club')
+            )
+                return location;
+            return { type: 'storage', storageId: workshopCrate.id, item: location.item };
+        }),
+        ...chunkLootForKey('-1,0')
+            .filter(item => item.kind !== 'cloth')
+            .map(initialChunkLootLocation),
+    ];
+    store.close();
+    const db = new DatabaseSync(path);
+    db.prepare('UPDATE solo_world SET loot_chunks=?, item_location=?').run(
+        JSON.stringify(['-1,0']),
+        JSON.stringify(old),
+    );
+    db.exec('PRAGMA user_version=33');
+    db.close();
+
+    const migrated = open(path);
+    const cloth = workshopCrate.cloth;
+    expect(migrated.initialItemLocations).toEqual([...old, { type: 'ground', item: cloth }]);
+    expect(() => {
+        migrated.saveItemLocations([
+            ...old,
+            { type: 'ground', item: { ...cloth, kind: 'bandage' } },
+        ]);
+    }).toThrow();
+    const result: ItemLocation = {
+        type: 'container',
+        playerId: migrated.initialWorld.playerId,
+        cell: { row: 0, column: 0 },
+        item: { kind: 'bandage', itemId: cloth.itemId },
+    };
+    migrated.saveItemLocations([...old, result]);
+    migrated.close();
+    expect(open(path).initialItemLocations).toEqual([...old, result]);
 });

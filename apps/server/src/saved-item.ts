@@ -142,7 +142,7 @@ const readKnownItem = (
         return { itemId, kind, harvestedAtWorldMs };
     }
 
-    if (kind === 'ration' || kind === 'repairKit' || kind === 'waterTablet') {
+    if (kind === 'cloth' || kind === 'ration' || kind === 'repairKit' || kind === 'waterTablet') {
         if (worldLoot.get(itemId)?.kind !== kind) return invalidItem();
         return { itemId, kind };
     }
@@ -168,8 +168,9 @@ const readKnownItem = (
     }
     if (kind === 'bandage') {
         const isStarter = itemId === initialGroundItem.itemId;
-        const isWorld = worldLoot.get(itemId)?.kind === kind;
-        if (!isStarter && !isWorld) return invalidItem();
+        const source = worldLoot.get(itemId);
+        const crafted = source?.kind === 'cloth' && itemId === workshopCrate.cloth.itemId;
+        if (!isStarter && source?.kind !== kind && !crafted) return invalidItem();
 
         return { itemId, kind };
     }
@@ -342,7 +343,13 @@ export const readSavedItems = (
             const isUnowned = entry['playerId'] === undefined && entry['cell'] === undefined;
             const isCrateStock =
                 item.itemId === workshopCrate.stock.itemId || isGroceryStock(item.itemId);
-            if (spawn === undefined || !isUnowned || !isRecord(position) || isCrateStock)
+            if (
+                spawn === undefined ||
+                spawn.kind !== item.kind ||
+                !isUnowned ||
+                !isRecord(position) ||
+                isCrateStock
+            )
                 return invalidItem();
             const isSpawn =
                 position['xMeters'] === spawn.position.xMeters &&

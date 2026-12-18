@@ -319,6 +319,7 @@ export class LocalWorldRoom extends Room {
             'fill-bottle',
             'collect-rain',
             'prepare-water',
+            'craft-bandage',
         ]) {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;

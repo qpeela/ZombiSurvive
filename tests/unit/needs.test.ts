@@ -75,6 +75,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
         const oldLoot = chunkLootForKey(key).filter(
             item =>
                 item.kind !== 'waterBottle' &&
+                item.kind !== 'cloth' &&
                 item.kind !== 'repairKit' &&
                 item.kind !== 'waterTablet' &&
                 item.itemId !== workshopCrate.stock.itemId,
@@ -104,6 +105,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.stock) },
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.tablet) },
             { type: 'ground', item: workbench.kit },
+            { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.cloth) },
         ]);
         const playerId = migrated.initialWorld.playerId;
         const locations = migrated.initialItemLocations.map((location): ItemLocation =>

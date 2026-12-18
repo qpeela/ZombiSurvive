@@ -6,10 +6,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { Client } from '@colyseus/sdk';
 import { expect, test } from '@playwright/test';
+import { workshopCrate } from '@zombi-survive/content';
 import { localWorldRoomId, protocolVersion } from '@zombi-survive/protocol';
 
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
-import { clickEquipmentAction, clickGameAction } from '../fixtures/game-panels.mjs';
+import { clickEquipmentAction, clickGameAction, openInventory } from '../fixtures/game-panels.mjs';
 
 const origin = 'http://127.0.0.1:3126';
 const command = {
@@ -558,6 +559,84 @@ test('a dressed bite stops bleeding while its game infection advances across res
         await openHealth(page);
         await expect(panel.locator('#panel-infection')).toContainText('Морок» · I · озноб');
         await expect(panel.locator('#panel-bleeding')).toHaveText('Кровотечение: нет');
+    } finally {
+        await stop(running);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('workshop cloth makes one bandage that survives a crash and treats the selected wound', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-cloth-'));
+    const path = join(directory, 'world.sqlite');
+    seed(path, {
+        hasBandage: false,
+        position: { xMeters: workshopCrate.position.xMeters - 0.8, yMeters: 0 },
+    });
+    const store = new SoloWorldStore(path);
+    store.saveCombat({
+        ...store.initialCombat,
+        wounds: [
+            { id: 1, area: 'leg', status: 'bleeding' },
+            { id: 2, area: 'arm', status: 'bleeding' },
+        ],
+    });
+    store.close();
+    let running = start(path);
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        const crate = page.getByRole('region', { name: workshopCrate.name });
+        const take = crate.getByRole('button', { name: 'Взять: Ткань' });
+        await take.click();
+        await openInventory(page);
+        const cloth = page.getByRole('button', { name: /^Переместить: Ткань/ });
+        const bandage = page.locator('#inventory-select');
+        const craft = async () => {
+            await cloth.press('Shift+F10');
+            await page.getByRole('menuitem', { name: 'Изготовить бинт' }).click();
+        };
+        await craft();
+        await page.getByRole('menuitem', { name: 'Отмена' }).click();
+        await expect(cloth).toBeVisible();
+        await expect(bandage).toBeDisabled();
+        await craft();
+        await page.getByRole('menuitem', { name: 'Сделать один бинт из ткани' }).click();
+        await expect(bandage).toHaveAttribute('data-item-id', workshopCrate.cloth.itemId);
+        await expect(cloth).toHaveCount(0);
+
+        running.host.kill('SIGKILL');
+        await running.exited;
+        running = start(path);
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        await expect(bandage).toHaveAttribute('data-item-id', workshopCrate.cloth.itemId);
+        await expect(crate.getByRole('button', { name: 'Взять: Бинт' })).toBeVisible();
+        await expect(take).toHaveCount(0);
+        const panel = await openHealth(page);
+        await panel.getByRole('radio', { name: /Рука/ }).check();
+        await panel.getByRole('button', { name: 'Перевязать выбранную рану' }).click();
+        await expect(panel.locator('#panel-wounds li')).toHaveText([
+            'Нога · кровотечение',
+            'Рука · перевязано',
+        ]);
+        await expect(panel.locator('#panel-bandage-reason')).toHaveText('В рюкзаке нет бинта.');
+        running.host.kill('SIGKILL');
+        await running.exited;
+        const saved = new SoloWorldStore(path);
+        try {
+            expect(saved.initialCombat.wounds?.[1]?.status).toBe('bandaged');
+            expect(
+                saved.initialItemLocations.filter(
+                    location => location.item.itemId === workshopCrate.cloth.itemId,
+                ),
+            ).toEqual([
+                { type: 'consumed', item: { itemId: workshopCrate.cloth.itemId, kind: 'bandage' } },
+            ]);
+        } finally {
+            saved.close();
+        }
     } finally {
         await stop(running);
         rmSync(directory, { recursive: true, force: true });

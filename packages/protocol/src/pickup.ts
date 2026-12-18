@@ -17,6 +17,9 @@ export type UseBandageCommand = {
     readonly inventoryVersion: typeof inventoryVersion;
     readonly itemId: string;
 };
+export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'craft-bandage';
+};
 export type RepairClubCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'repair-club';
     readonly kitId: string;
@@ -159,6 +162,7 @@ const isItem = (value: unknown): value is Item => {
         return isRevision && isCapacity && isRounds && rounds <= capacity;
     }
     return (
+        value['kind'] === 'cloth' ||
         value['kind'] === 'repairKit' ||
         value['kind'] === 'waterTablet' ||
         value['kind'] === 'bandage' ||
@@ -177,6 +181,14 @@ export const isUseBandageCommand = (value: unknown): value is UseBandageCommand 
 
     return isType && isVersion && isId(value['itemId']);
 };
+
+export const isCraftBandageCommand = (value: unknown): value is CraftBandageCommand =>
+    isRecord(value) &&
+    value['type'] === 'craft-bandage' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']);
+
 export const isRepairClubCommand = (value: unknown): value is RepairClubCommand =>
     isRecord(value) &&
     value['type'] === 'repair-club' &&

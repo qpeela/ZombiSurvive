@@ -1,12 +1,26 @@
-import { medicalOutpost } from '@zombi-survive/content';
+import { medicalOutpost, workshopCrate } from '@zombi-survive/content';
 import {
     type BleedingState,
+    type InventoryItem,
     type ItemLocation,
     type PlayerHealth,
     restockPointId,
 } from '@zombi-survive/domain';
 
 import { playerWounds } from './bleeding.ts';
+import { findInventorySpace } from './inventory.ts';
+
+/** Reusing the cloth ID frees its cell and weight during the placement check. */
+export const craftBandage = (
+    items: readonly InventoryItem[],
+    itemId: string,
+): InventoryItem | null => {
+    if (!items.some(item => item.itemId === itemId && item.kind === 'cloth')) return null;
+
+    const item = { kind: 'bandage', itemId } as const;
+    const cell = findInventorySpace({ items, item });
+    return cell === null ? null : { ...item, cell };
+};
 
 type BandageInput = {
     readonly locations: readonly ItemLocation[];
@@ -56,7 +70,11 @@ export const useBandage = ({
 
             const pointId = restockPointId(itemId) ?? itemId;
             // Keep durable world instances in the manifest, just like spent ammo packs.
-            return pointId === medicalOutpost.bandageItemId
+            const keepRecord =
+                pointId === medicalOutpost.bandageItemId ||
+                pointId === workshopCrate.stock.itemId ||
+                pointId === workshopCrate.cloth.itemId;
+            return keepRecord
                 ? [{ type: 'consumed' as const, item: { itemId, kind: 'bandage' as const } }]
                 : [];
         }),

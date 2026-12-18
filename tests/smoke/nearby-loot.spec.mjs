@@ -371,7 +371,7 @@ test('E selects a visible source near the pointer or the nearest source and keep
 });
 
 for (const method of ['mouse', 'keyboard']) {
-    test(`workshop crate opens and transfers supplies with ${method} and keeps only the tablet after restart`, async ({
+    test(`workshop crate opens and transfers supplies with ${method} and keeps the tablet and cloth after restart`, async ({
         page,
     }) => {
         const directory = mkdtempSync(join(tmpdir(), 'zombi-crate-'));
@@ -408,6 +408,7 @@ for (const method of ['mouse', 'keyboard']) {
             await expect(
                 crate.getByRole('button', { name: 'Взять: Таблетка для воды' }),
             ).toBeVisible();
+            await expect(crate.getByRole('button', { name: 'Взять: Ткань' })).toBeVisible();
             await expect(page.locator('#inventory')).toHaveText('Контейнер: предметов 5');
 
             running.host.kill('SIGKILL');
@@ -419,6 +420,7 @@ for (const method of ['mouse', 'keyboard']) {
             await expect(
                 crate.getByRole('button', { name: 'Взять: Таблетка для воды' }),
             ).toBeVisible();
+            await expect(crate.getByRole('button', { name: 'Взять: Ткань' })).toBeVisible();
             await expect(page.locator('#inventory')).toHaveText('Контейнер: предметов 5');
         } finally {
             if (running.host.exitCode === null && running.host.signalCode === null)
@@ -470,12 +472,14 @@ test('the workshop crate accepts inventory items, refuses another at capacity an
         await expect(takeBandage).toBeEnabled();
         await openInventory(page);
         await takeBandage.click();
-        await expect(crate).toContainText('Занято 1 из 4');
+        await expect(crate).toContainText('Занято 2 из 4');
         await putInCrate('Бинт');
         await takeBandage.click();
         await expect(inventoryItem('Бинт')).toBeEnabled();
         await putInCrate('Бинт');
 
+        await crate.getByRole('button', { name: 'Взять: Ткань' }).click();
+        await expect(inventoryItem('Ткань')).toBeVisible();
         for (const name of ['Дубинка', 'Нож']) await putInCrate(name);
         await expect(crate).toContainText(`Занято ${capacity} из ${capacity}`);
         const full = await showStoreAction('Топор');
