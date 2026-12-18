@@ -1148,7 +1148,9 @@ test('cooking after power loss cancels safely and commits the meal, empty bottle
 
         return initialChunkLootLocation(item);
     });
-    store.savePosition(burner.position, time, { ...store.initialNeeds, hungerMs: 7 * 3600000 });
+    // Within reach of the burner but outside the western zombie's six-metre sight radius.
+    const cookPosition = { ...burner.position, xMeters: burner.position.xMeters + 1 };
+    store.savePosition(cookPosition, time, { ...store.initialNeeds, hungerMs: 7 * 3600000 });
     store.saveItemLocations([...items, ...supplies]);
     store.close();
     let host = startHost(path);
@@ -1180,6 +1182,7 @@ test('cooking after power loss cancels safely and commits the meal, empty bottle
         await expect(meal).toBeVisible();
         await host.stop('SIGKILL');
         const restored = new SoloWorldStore(path);
+        expect(restored.initialCombat.health).toBe(100);
         expect(restored.initialWorkshop.burnerFuel).toBe(0);
         restored.close();
         host = startHost(path);
