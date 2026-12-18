@@ -1,0 +1,56 @@
+import { LocalWorldRoom } from '../../apps/server/dist/local-world-room.js';
+
+// Run the real fixed steps, including combat, weather and deferred SQLite commits.
+// During long stationary waits only the last tick needs to reach the renderer.
+const onCreate = LocalWorldRoom.prototype.onCreate;
+LocalWorldRoom.prototype.onCreate = function (options) {
+    const setTimestep = this.setTimestep;
+    this.setTimestep = (update, interval) => {
+        let untilMs = null;
+        const fastForward = () => {
+            if (this.isStopping || untilMs === null) return;
+            for (let count = 0; count < 120 && this.pendingStep === null; count++) {
+                if (this.worldTimeMs >= untilMs) {
+                    untilMs = null;
+                    return;
+                }
+                update(interval);
+            }
+            setImmediate(fastForward);
+        };
+        process.on('message', message => {
+            if (
+                message?.type !== 'until' ||
+                !Number.isSafeInteger(message.worldTimeMs) ||
+                message.worldTimeMs <= this.worldTimeMs ||
+                message.worldTimeMs > 72 * 3_600_000 ||
+                untilMs !== null ||
+                this.clients.length !== 1
+            )
+                throw new Error('Invalid survival wait');
+            untilMs = message.worldTimeMs;
+            fastForward();
+        });
+        const onJoin = this.onJoin.bind(this);
+        this.onJoin = (client, ...args) => {
+            const send = client.send.bind(client);
+            client.send = (...values) => {
+                if (untilMs === null || this.worldTimeMs >= untilMs) return send(...values);
+            };
+            return onJoin(client, ...args);
+        };
+        return setTimestep.call(
+            this,
+            (...args) => {
+                if (untilMs === null) update(...args);
+            },
+            interval,
+        );
+    };
+    try {
+        return onCreate.call(this, options);
+    } finally {
+        delete this.setTimestep;
+    }
+};
+await import('../../apps/server/dist/main.js');

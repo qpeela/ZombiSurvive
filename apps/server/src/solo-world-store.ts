@@ -13,6 +13,7 @@ import {
     workbench,
     workshopCrate,
     workshopDoor,
+    workshopRation,
     worldGenerationSettings,
 } from '@zombi-survive/content';
 import {
@@ -87,7 +88,8 @@ const maintenanceSaveVersion = 35;
 const fridgeSaveVersion = 36;
 const powerSaveVersion = 37;
 const gardenSaveVersion = 38;
-const currentSaveVersion = gardenSaveVersion;
+const balanceSaveVersion = 39;
+const currentSaveVersion = balanceSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -228,6 +230,7 @@ export class SoloWorldStore {
                 version !== maintenanceSaveVersion &&
                 version !== fridgeSaveVersion &&
                 version !== powerSaveVersion &&
+                version !== gardenSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -314,6 +317,8 @@ export class SoloWorldStore {
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            (version < balanceSaveVersion &&
+                                item.itemId === workshopRation.itemId) ||
                             (version < gardenSaveVersion && item.kind === 'seeds') ||
                             (version < fridgeSaveVersion && item.itemId === fridge.stock.itemId) ||
                             (version < maintenanceSaveVersion &&

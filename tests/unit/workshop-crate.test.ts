@@ -10,6 +10,7 @@ import {
     hungerSettings,
     workbench,
     workshopCrate,
+    workshopRation,
 } from '@zombi-survive/content';
 import { copyItem, type ItemLocation, type WorldPosition } from '@zombi-survive/domain';
 import { inventoryVersion, isCraftBandageCommand, protocolVersion } from '@zombi-survive/protocol';
@@ -104,6 +105,7 @@ test('an already visited workshop gains one crate supply on migration and retain
             ...chunkLootForKey('-1,0')
                 .filter(
                     item =>
+                        item.itemId !== workshopRation.itemId &&
                         item.kind !== 'cloth' &&
                         item.kind !== 'repairKit' &&
                         item.kind !== 'waterTablet' &&
@@ -294,6 +296,7 @@ test.each([0, 2, 3])(
             const oldWorkshop = chunkLootForKey('-1,0')
                 .filter(
                     item =>
+                        item.itemId !== workshopRation.itemId &&
                         item.kind !== 'cloth' &&
                         item.kind !== 'repairKit' &&
                         item.kind !== 'waterTablet',
@@ -333,6 +336,7 @@ test.each([0, 2, 3])(
                     deposits >= 2
                         ? { type: 'ground', item: workshopCrate.cloth }
                         : initialChunkLootLocation(workshopCrate.cloth),
+                    initialChunkLootLocation(workshopRation),
                 ]);
                 store.close();
             }

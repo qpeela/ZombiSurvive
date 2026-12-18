@@ -7,6 +7,7 @@ import {
     rationLoot,
     workbench,
     workshopCrate,
+    workshopRation,
     workshopWater,
     worldGenerationSettings,
 } from '@zombi-survive/content';
@@ -83,6 +84,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
         itemId === fridge.stock.itemId ||
         itemId === groceryApple.itemId ||
         isGroceryStock(itemId) ||
+        itemId === workshopRation.itemId ||
         itemId === workshopWater.item.itemId ||
         itemId === rationLoot.item.itemId ||
         isWorkshopStock(itemId);

@@ -39,6 +39,7 @@ export {
     workshopCanopy,
     workshopCrate,
     workshopDoor,
+    workshopRation,
     workshopTap,
     workshopWindow,
     worldLandmarks,

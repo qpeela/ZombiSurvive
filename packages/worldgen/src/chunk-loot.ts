@@ -15,6 +15,7 @@ import {
     weaponLootSites,
     workbench,
     workshopCrate,
+    workshopRation,
     workshopWater,
 } from '@zombi-survive/content';
 import type { GroundItem, WorldChunkKey } from '@zombi-survive/domain';
@@ -126,6 +127,7 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
             workbench.kit,
             workbench.spare,
             workshopCrate.cloth,
+            workshopRation,
         );
 
     const [kitchen] = residentialStreet;

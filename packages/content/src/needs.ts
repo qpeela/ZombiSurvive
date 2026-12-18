@@ -2,6 +2,7 @@ import type { GroundItem } from '@zombi-survive/domain';
 
 const worldHourMs = 60 * 60 * 1000;
 export const thirstSettings = Object.freeze({
+    growthDivisor: 6,
     maximumMs: 8 * worldHourMs,
     noticeableMs: 2 * worldHourMs,
     servingReliefMs: 4 * worldHourMs,
@@ -10,6 +11,7 @@ export const thirstSettings = Object.freeze({
 });
 
 export const hungerSettings = Object.freeze({
+    growthDivisor: 5,
     maximumMs: 12 * worldHourMs,
     noticeableMs: 3 * worldHourMs,
     stewReliefMs: 6 * worldHourMs,

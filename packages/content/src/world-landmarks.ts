@@ -72,6 +72,12 @@ export const workshopCanopy = Object.freeze({
     maxYMeters: -7,
 });
 
+export const workshopRation = Object.freeze({
+    itemId: 'chunk-loot-v1:-1:0:workshop-ration',
+    kind: 'ration',
+    position: Object.freeze({ xMeters: -63, yMeters: 0 }),
+} satisfies GroundItem);
+
 const workshopCratePosition = Object.freeze({ xMeters: -59.5, yMeters: 0 });
 
 export const workshopCrate = Object.freeze({
