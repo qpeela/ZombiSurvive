@@ -55,6 +55,7 @@ export const validWounds = (value: unknown, bleedingTicks: number): value is rea
 };
 
 export type BleedingState = {
+    readonly maintenanceXp?: number;
     readonly firstAidXp?: number;
     readonly infectionMs?: number;
     readonly wounds?: readonly Wound[];

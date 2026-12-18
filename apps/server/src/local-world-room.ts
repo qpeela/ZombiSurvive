@@ -133,6 +133,9 @@ export class LocalWorldRoom extends Room {
             playerId: soloPlayerId,
             health: savedCombat.health,
             bleedingTicks: savedCombat.bleedingTicks,
+            ...(savedCombat.maintenanceXp === undefined
+                ? {}
+                : { maintenanceXp: savedCombat.maintenanceXp }),
             ...(savedCombat.firstAidXp === undefined ? {} : { firstAidXp: savedCombat.firstAidXp }),
             ...(savedCombat.infectionMs === undefined
                 ? {}
@@ -172,6 +175,9 @@ export class LocalWorldRoom extends Room {
                             health: savedCombat.health,
                             cooldownTicks: savedCombat.cooldownTicks,
                             bleedingTicks: savedCombat.bleedingTicks,
+                            ...(savedCombat.maintenanceXp === undefined
+                                ? {}
+                                : { maintenanceXp: savedCombat.maintenanceXp }),
                             ...(savedCombat.firstAidXp === undefined
                                 ? {}
                                 : { firstAidXp: savedCombat.firstAidXp }),
@@ -663,6 +669,14 @@ export class LocalWorldRoom extends Room {
                     snapshots.set(sessionId, movement.snapshot(sessionId));
             }
 
+            const repaired = this.repair.step(
+                snapshots,
+                this.pickup,
+                this.combat.health(soloPlayerId),
+                savedCombat.maintenanceXp,
+            );
+            if (repaired) this.combat.finishRepair(soloPlayerId);
+
             const wasOfflineVulnerable =
                 this.offlineVulnerabilityTicks > 0 && !movement.isPlayerConnected(soloPlayerId);
             const nextLogoutVulnerabilityTicks =
@@ -679,12 +693,13 @@ export class LocalWorldRoom extends Room {
                     ? { logoutVulnerabilityTicks: nextLogoutVulnerabilityTicks }
                     : {}),
             };
-            this.repair.step(snapshots, this.pickup, nextCombat.health);
+
             const isCombatChanged =
                 nextCombat.health !== savedCombat.health ||
                 nextCombat.cooldownTicks !== savedCombat.cooldownTicks ||
                 nextCombat.bleedingTicks !== savedCombat.bleedingTicks ||
                 nextCombat.wounds !== savedCombat.wounds ||
+                nextCombat.maintenanceXp !== savedCombat.maintenanceXp ||
                 nextCombat.firstAidXp !== savedCombat.firstAidXp ||
                 nextCombat.infectionMs !== savedCombat.infectionMs ||
                 nextCombat.logoutVulnerabilityTicks !== savedCombat.logoutVulnerabilityTicks;

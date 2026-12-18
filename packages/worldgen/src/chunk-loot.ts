@@ -117,7 +117,13 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
         loot.push(workshopWater.item);
 
     if (key.chunkX === workshopCrate.chunkX && key.chunkY === workshopCrate.chunkY)
-        loot.push(workshopCrate.stock, workshopCrate.tablet, workbench.kit, workshopCrate.cloth);
+        loot.push(
+            workshopCrate.stock,
+            workshopCrate.tablet,
+            workbench.kit,
+            workbench.spare,
+            workshopCrate.cloth,
+        );
 
     if (key.chunkX === groceryStore.chunkX && key.chunkY === groceryStore.chunkY)
         loot.push(...groceryCrate.stock, groceryApple);

@@ -48,7 +48,9 @@ const setup = () => {
             null,
         );
         const sessions = new Map([['session', snapshot]]);
-        for (let i = 0; i < count; i++) repair.step(sessions, pickup, health);
+        let completed = 0;
+        for (let i = 0; i < count; i++) if (repair.step(sessions, pickup, health)) completed++;
+        return completed;
     };
 
     return { repair, pickup, tick };
@@ -64,16 +66,16 @@ test('a broken club and a kit stay unchanged until one atomic, confirmed repair'
     expect(pickup.takePendingSave()).toBeNull();
     expect(repair.snapshot()).toEqual({ repairingClubId: command.itemId });
     repair.request('session', command);
-    tick();
+    expect(tick()).toBe(1);
     const result = [
-        { ...club, item: { ...club.item, durability: clubMaxDurability } },
+        { ...club, item: { ...club.item, durability: 4 } },
         { type: 'consumed', item: kit.item },
     ];
     expect(pickup.takePendingSave()).toEqual(result);
     pickup.confirmSave();
     repair.request('session', command);
     repair.request('session', { ...command, sequence: 2 });
-    tick(workbench.repairTicks);
+    expect(tick(workbench.repairTicks)).toBe(0);
     expect(pickup.takePendingSave()).toBeNull();
     expect(pickup.stagedLocations()).toEqual(result);
 });
@@ -90,7 +92,7 @@ test.each(['cancel', 'distance', 'death', 'leave'])(
         if (reason === 'leave') repair.leave('session');
 
         if (reason !== 'leave') repair.request('session', command);
-        tick(workbench.repairTicks);
+        expect(tick(workbench.repairTicks)).toBe(0);
         expect(repair.snapshot()).toEqual({});
         expect(pickup.takePendingSave()).toBeNull();
         expect(pickup.stagedLocations()).toEqual([club, kit]);
@@ -105,7 +107,7 @@ test('a stale target, an intact club and a kit moved out of the backpack all abo
     const intact = { ...club, item: { kind: 'club', itemId: command.itemId } } as const;
     pickup.stageLocations([intact, kit]);
     repair.request('session', { ...command, sequence: 2, durability: clubMaxDurability });
-    tick(workbench.repairTicks);
+    expect(tick(workbench.repairTicks)).toBe(0);
     expect(pickup.stagedLocations()).toEqual([intact, kit]);
 
     pickup.stageLocations([club, kit]);

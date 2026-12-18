@@ -327,6 +327,7 @@ test.each([0, 2, 3])(
                     ...before,
                     added,
                     { type: 'ground', item: workbench.kit },
+                    { type: 'ground', item: workbench.spare },
                     deposits >= 2
                         ? { type: 'ground', item: workshopCrate.cloth }
                         : initialChunkLootLocation(workshopCrate.cloth),

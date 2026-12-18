@@ -158,7 +158,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(34);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(35);
     restored.close();
 });
 
@@ -469,7 +469,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(34);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(35);
     saved.close();
 });
 
@@ -884,7 +884,7 @@ test('v31 preserves closed and open settings, then retains partial and final dam
     }
 });
 
-test('v32 adds just one kit to a visited workshop and never reissues a spent one', () => {
+test('v32 adds a pair of kits to a visited workshop and never reissues a spent one', () => {
     const path = createPath();
     const store = open(path);
     const old = [
@@ -907,15 +907,21 @@ test('v32 adds just one kit to a visited workshop and never reissues a spent one
     expect(migrated.initialItemLocations).toEqual([
         ...old,
         { type: 'ground', item: workbench.kit },
+        { type: 'ground', item: workbench.spare },
         cloth,
     ]);
     const spent: ItemLocation = {
         type: 'consumed',
         item: { kind: 'repairKit', itemId: workbench.kit.itemId },
     };
-    migrated.saveItemLocations([...old, spent, cloth]);
+    migrated.saveItemLocations([...old, spent, initialChunkLootLocation(workbench.spare), cloth]);
     migrated.close();
-    expect(open(path).initialItemLocations).toEqual([...old, spent, cloth]);
+    expect(open(path).initialItemLocations).toEqual([
+        ...old,
+        spent,
+        initialChunkLootLocation(workbench.spare),
+        cloth,
+    ]);
 });
 
 test('v33 adds one cloth to a visited workshop and cannot overwrite a full crate', () => {
@@ -931,7 +937,7 @@ test('v33 adds one cloth to a visited workshop and cannot overwrite a full crate
             return { type: 'storage', storageId: workshopCrate.id, item: location.item };
         }),
         ...chunkLootForKey('-1,0')
-            .filter(item => item.kind !== 'cloth')
+            .filter(item => item.kind !== 'cloth' && item.itemId !== workbench.spare.itemId)
             .map(initialChunkLootLocation),
     ];
     store.close();
@@ -945,10 +951,15 @@ test('v33 adds one cloth to a visited workshop and cannot overwrite a full crate
 
     const migrated = open(path);
     const cloth = workshopCrate.cloth;
-    expect(migrated.initialItemLocations).toEqual([...old, { type: 'ground', item: cloth }]);
+    expect(migrated.initialItemLocations).toEqual([
+        ...old,
+        initialChunkLootLocation(workbench.spare),
+        { type: 'ground', item: cloth },
+    ]);
     expect(() => {
         migrated.saveItemLocations([
             ...old,
+            initialChunkLootLocation(workbench.spare),
             { type: 'ground', item: { ...cloth, kind: 'bandage' } },
         ]);
     }).toThrow();
@@ -958,7 +969,11 @@ test('v33 adds one cloth to a visited workshop and cannot overwrite a full crate
         cell: { row: 0, column: 0 },
         item: { kind: 'bandage', itemId: cloth.itemId },
     };
-    migrated.saveItemLocations([...old, result]);
+    migrated.saveItemLocations([...old, initialChunkLootLocation(workbench.spare), result]);
     migrated.close();
-    expect(open(path).initialItemLocations).toEqual([...old, result]);
+    expect(open(path).initialItemLocations).toEqual([
+        ...old,
+        initialChunkLootLocation(workbench.spare),
+        result,
+    ]);
 });

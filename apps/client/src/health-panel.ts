@@ -1,10 +1,11 @@
 import type { HealthSnapshot } from '@zombi-survive/protocol';
-import { firstAidLevel, infectionStage } from '@zombi-survive/simulation';
+import { firstAidLevel, infectionStage, maintenanceLevel } from '@zombi-survive/simulation';
 
 const symptoms = { chills: 'I · озноб', fever: 'II · жар', delirium: 'III · помрачение' };
 
 export type HealthStatus = Pick<
     HealthSnapshot,
+    | 'maintenanceXp'
     | 'firstAidXp'
     | 'infectionMs'
     | 'treatingId'
@@ -50,7 +51,13 @@ export const createHealthPanel = ({
             state === null
                 ? '—'
                 : `Первая помощь · ур. ${String(firstAidLevel(xp))} · опыт ${String(xp)}`;
-        if (skills.textContent !== aid) skills.textContent = aid;
+        const maintenance = state?.maintenanceXp ?? 0;
+        const summary =
+            state === null
+                ? aid
+                : aid +
+                  ` · Обслуживание · ур. ${String(maintenanceLevel(maintenance))} · опыт ${String(maintenance)}`;
+        if (skills.textContent !== summary) skills.textContent = summary;
 
         const stage = infectionStage(state?.infectionMs);
         const symptom = stage === null ? '' : 'Зараза «Морок» · ' + symptoms[stage];

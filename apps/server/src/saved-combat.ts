@@ -80,7 +80,17 @@ export const readSavedCombat = (value: unknown, isLegacy = false): SavedCombat =
     )
         throw new Error('Invalid first aid experience.');
 
+    const maintenanceXp = 'maintenanceXp' in state ? state.maintenanceXp : undefined;
+    if (
+        maintenanceXp !== undefined &&
+        (typeof maintenanceXp !== 'number' ||
+            !Number.isSafeInteger(maintenanceXp) ||
+            maintenanceXp < 0)
+    )
+        throw new Error('Invalid maintenance experience.');
+
     const injuries = {
+        ...(maintenanceXp === undefined ? {} : { maintenanceXp }),
         ...(firstAidXp === undefined ? {} : { firstAidXp }),
         ...(wounds === undefined ? {} : { wounds }),
         ...(infectionMs === undefined ? {} : { infectionMs }),

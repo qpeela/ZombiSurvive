@@ -970,6 +970,7 @@ test('workbench repair can be cancelled, then restores one broken club across a 
         await expect.poll(host.output).toContain('Local world ready');
         await page.goto(origin);
         const take = page.getByRole('button', { name: 'Взять: Ремкомплект', exact: true });
+        await expect(take).toHaveAttribute('data-item-id', workbench.kit.itemId);
         await take.click();
         await openInventory(page);
         const kit = page.getByRole('button', { name: /^Переместить: Ремкомплект/ });
@@ -989,6 +990,7 @@ test('workbench repair can be cancelled, then restores one broken club across a 
         await expect(cancel).toBeHidden();
         await expect(kit).toBeVisible();
         await club.focus();
+        await expect(page.locator('#panel-skills')).toContainText('Обслуживание · ур. 0 · опыт 0');
         await expect(details).toContainText('Прочность 0/12');
         await start();
         await expect(kit).toHaveCount(0);
@@ -999,8 +1001,17 @@ test('workbench repair can be cancelled, then restores one broken club across a 
         await page.goto(origin);
         await openInventory(page);
         await club.focus();
-        await expect(details).toContainText('Прочность 12/12');
+        await expect(details).toContainText('Прочность 4/12');
+        await expect(page.locator('#panel-skills')).toContainText('Обслуживание · ур. 1 · опыт 1');
         await expect(kit).toHaveCount(0);
+        await expect(take).toHaveAttribute('data-item-id', workbench.spare.itemId);
+        await take.click();
+        await expect(kit).toBeVisible();
+        await start();
+        await expect(kit).toHaveCount(0);
+        await club.focus();
+        await expect(details).toContainText('Прочность 12/12');
+        await expect(page.locator('#panel-skills')).toContainText('Обслуживание · ур. 1 · опыт 2');
         await expect(take).toHaveCount(0);
         await club.press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Взять в руки' }).click();

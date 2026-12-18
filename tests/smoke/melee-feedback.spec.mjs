@@ -9,8 +9,29 @@ import { clickEquipmentAction, clickGameAction } from '../fixtures/game-panels.m
 
 const effects = page =>
     page.locator('canvas').evaluate(canvas => JSON.parse(canvas.dataset.meleeEffects ?? '[]'));
-const outcome = (page, expected) =>
-    expect.poll(async () => (await effects(page)).at(-1)?.impact).toMatchObject(expected);
+// Capture the first rendered effect, even when the runner resumes after it has expired.
+const swing = async (page, attack) => {
+    const observation = await page.locator('canvas').evaluateHandle(canvas => {
+        const observed = { effect: null };
+        const observer = new globalThis.MutationObserver(() => {
+            const effect = JSON.parse(canvas.dataset.meleeEffects ?? '[]').at(-1);
+            if (effect === undefined) return;
+
+            observed.effect = effect;
+            observer.disconnect();
+        });
+        observer.observe(canvas, { attributeFilter: ['data-melee-effects'] });
+        return observed;
+    });
+    try {
+        await clickGameAction(page, attack);
+        await expect.poll(() => observation.evaluate(value => value.effect)).not.toBeNull();
+
+        return await observation.evaluate(value => value.effect);
+    } finally {
+        await observation.dispose();
+    }
+};
 
 test('confirmed miss, damage and kill are distinct, expire and clear on disconnect', async ({
     page,
@@ -37,10 +58,10 @@ test('confirmed miss, damage and kill are distinct, expire and clear on disconne
         const attack = page.locator('#melee-attack');
         await clickEquipmentAction(page, 'Экипировать дубинку');
         await expect(canvas).toHaveAttribute('data-weapon', 'club');
-        await clickGameAction(page, attack);
-        await expect
-            .poll(async () => (await effects(page)).at(-1)?.impact)
-            .toEqual({ outcome: 'miss', position: { xMeters: 0, yMeters: 0 } });
+        expect((await swing(page, attack)).impact).toEqual({
+            outcome: 'miss',
+            position: { xMeters: 0, yMeters: 0 },
+        });
         await canvas.screenshot({ path: '.cache/t025-miss.png' });
         await expect.poll(() => effects(page)).toEqual([]);
         await activateStartingZombie(page);
@@ -48,15 +69,15 @@ test('confirmed miss, damage and kill are distinct, expire and clear on disconne
             .poll(() => distanceToStartingZombie(page), { timeout: 10000 })
             .toBeLessThanOrEqual(1.8);
         for (let index = 0; index < 3; index++) {
-            await clickGameAction(page, attack);
-            await outcome(page, {
+            const { tick: attackTick, impact } = await swing(page, attack);
+            expect(impact).toMatchObject({
                 outcome: index === 2 ? 'kill' : 'hit',
                 zombieId: 'slow-zombie-1',
                 damage: index === 2 ? 32 : 34,
             });
             if (index === 2) await canvas.screenshot({ path: '.cache/t025-kill.png' });
             // The visual effect expires on the client. The host can still be on cooldown.
-            const attackTick = Number(await canvas.getAttribute('data-weapon-attack-tick'));
+            await expect(canvas).toHaveAttribute('data-weapon-attack-tick', String(attackTick));
             expect(attackTick).toBeGreaterThan(0);
             await expect.poll(() => effects(page)).toEqual([]);
             await expect
@@ -64,8 +85,7 @@ test('confirmed miss, damage and kill are distinct, expire and clear on disconne
                 .toBeGreaterThanOrEqual(attackTick + meleeWeapons.club.cooldownTicks);
         }
         // A new miss creates an effect which must disappear on connection loss.
-        await clickGameAction(page, attack);
-        await outcome(page, { outcome: 'miss' });
+        expect((await swing(page, attack)).impact).toMatchObject({ outcome: 'miss' });
         await context.setOffline(true);
         await expect(page.getByRole('status')).toHaveAttribute('data-status', 'disconnected');
         await expect.poll(() => effects(page)).toEqual([]);

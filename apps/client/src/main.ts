@@ -45,6 +45,7 @@ import {
     getWorldWeather,
     isAppleSpoiled,
     placeInventoryItem,
+    repairAmount,
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
 
@@ -398,7 +399,7 @@ const repairActions = (item: InventoryItem): readonly InventoryContextAction[] =
         {
             id: 'repair',
             label: 'Починить у верстака',
-            confirmation: 'Потратить ремкомплект и починить',
+            confirmation: `Потратить ремкомплект и починить до ${String(Math.min(clubMaxDurability, durability + repairAmount(lastHealth?.maintenanceXp)))}/${String(clubMaxDurability)}`,
             unavailable: reason(),
             run: () => {
                 if (lifeState === 'alive' && kit !== undefined)

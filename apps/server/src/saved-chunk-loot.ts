@@ -64,6 +64,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     const isLegacyKind = legacyLootKinds.has(match[3] ?? '');
     const isSurvivalSupply =
         itemId === workbench.kit.itemId ||
+        itemId === workbench.spare.itemId ||
         itemId === groceryApple.itemId ||
         isGroceryStock(itemId) ||
         itemId === workshopWater.item.itemId ||

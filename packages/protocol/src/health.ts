@@ -91,6 +91,9 @@ export const isHealthSnapshot = (value: unknown): value is HealthSnapshot => {
     const needs = record['needs'];
     const isNonNegativeInteger = (time: unknown): boolean =>
         typeof time === 'number' && Number.isSafeInteger(time) && time >= 0;
+    const maintenanceXp = record['maintenanceXp'];
+    if (maintenanceXp !== undefined && !isNonNegativeInteger(maintenanceXp)) return false;
+
     const firstAidXp = record['firstAidXp'];
     if (firstAidXp !== undefined && !isNonNegativeInteger(firstAidXp)) return false;
 

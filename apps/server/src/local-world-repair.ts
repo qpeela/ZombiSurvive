@@ -38,9 +38,10 @@ export class LocalWorldRepair {
         snapshots: ReadonlyMap<string, MovementSnapshot>,
         pickup: LocalWorldPickup,
         health: number,
-    ): void {
+        maintenanceXp: number = 0,
+    ): boolean {
         const repair = this.active;
-        if (repair === null) return;
+        if (repair === null) return false;
 
         const snapshot = snapshots.get(repair.sessionId);
         if (
@@ -49,19 +50,24 @@ export class LocalWorldRepair {
             !canReachSource(snapshot, workbench.position)
         ) {
             this.active = null;
-            return;
+            return false;
         }
 
         const locations = pickup.stagedLocations();
         const next = stepClubRepair({
             ...repair.command,
             playerId: snapshot.player.playerId,
+            maintenanceXp,
             locations,
             ticks: ++repair.ticks,
         });
-        if (next === locations) return;
+        if (next === locations) return false;
 
         this.active = null;
-        if (next !== null) pickup.stageLocations(next);
+        if (next === null) return false;
+
+        pickup.stageLocations(next);
+
+        return true;
     }
 }
