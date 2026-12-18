@@ -1,9 +1,9 @@
 import { zombieSettings } from '@zombi-survive/content';
-import type { PlayerMovementState, WorldObstacle, ZombieState } from '@zombi-survive/domain';
+import type { PlayerMovementState, WorldObstacle } from '@zombi-survive/domain';
 
 import { doorContact } from './door-attack.ts';
 import { movementStepSeconds } from './movement.ts';
-import { moveZombieToward } from './zombie-movement.ts';
+import { moveZombieToward, type Pursuer } from './zombie-movement.ts';
 import { distanceBetween, isSegmentClear } from './zombie-navigation.ts';
 
 /** Only connected players participate. Inputs are server-owned, validated world state. */
@@ -13,21 +13,25 @@ export const stepZombie = ({
     obstacles,
     stepSeconds,
 }: {
-    zombie: ZombieState;
+    zombie: Pursuer;
     players: readonly PlayerMovementState[];
     obstacles: readonly WorldObstacle[];
     stepSeconds: number;
-}): ZombieState => {
+}): Pursuer => {
     if (stepSeconds !== movementStepSeconds) {
         throw new RangeError('Zombie requires the fixed movement step.');
     }
+
+    const opaque = obstacles.filter(wall => wall.isTransparent !== true);
+    const inSight = (player: PlayerMovementState) =>
+        isSegmentClear({ start: zombie.position, end: player.position, obstacles: opaque });
 
     let target = players.find(player => {
         const isCurrentTarget = player.playerId === zombie.targetPlayerId;
         const isInRange =
             distanceBetween(zombie.position, player.position) <= zombieSettings.pursuitRangeMeters;
 
-        return isCurrentTarget && isInRange;
+        return isCurrentTarget && isInRange && inSight(player);
     });
 
     if (target === undefined) {
@@ -36,14 +40,7 @@ export const stepZombie = ({
                 distanceBetween(zombie.position, player.position) <=
                 zombieSettings.sightRangeMeters;
 
-            return (
-                isInSight &&
-                isSegmentClear({
-                    start: zombie.position,
-                    end: player.position,
-                    obstacles: obstacles.filter(wall => wall.isTransparent !== true),
-                })
-            );
+            return isInSight && inSight(player);
         });
         visible.sort((first, second) => {
             const difference =
@@ -59,18 +56,36 @@ export const stepZombie = ({
         target = visible[0];
     }
 
-    if (target === undefined) {
-        return { ...zombie, targetPlayerId: null };
+    const { lastSeen, position, zombieId } = zombie;
+    const memory =
+        target === undefined
+            ? lastSeen
+            : {
+                  playerId: target.playerId,
+                  position: { ...target.position },
+                  remainingTicks: zombieSettings.searchTicks,
+              };
+
+    if (
+        memory === undefined ||
+        memory.remainingTicks === 0 ||
+        !players.some(player => player.playerId === memory.playerId)
+    ) {
+        return { zombieId, position, targetPlayerId: null };
     }
 
-    const contact = doorContact({ start: zombie.position, end: target.position, obstacles });
+    const contact = doorContact({ start: position, end: memory.position, obstacles });
 
     return {
         ...zombie,
-        targetPlayerId: target.playerId,
+        targetPlayerId: target?.playerId ?? null,
+        lastSeen:
+            target === undefined
+                ? { ...memory, remainingTicks: memory.remainingTicks - 1 }
+                : memory,
         position: moveZombieToward({
             position: zombie.position,
-            target: contact ?? target.position,
+            target: contact ?? memory.position,
             ...(contact === null ? {} : { stopRangeMeters: 0 }),
             obstacles,
             stepSeconds,

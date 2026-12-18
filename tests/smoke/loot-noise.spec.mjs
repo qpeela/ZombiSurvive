@@ -323,3 +323,52 @@ test('closing the workshop door attracts only a nearby listener, without replay 
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('a pursuing zombie loses sight at the door, searches and reacquires on reopening', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-search-'));
+    const path = join(directory, 'world.sqlite');
+    const door = workshopDoor.position;
+    const id = 'slow:-1,0:0,0';
+    const store = new SoloWorldStore(path);
+    const playerId = store.initialWorld.playerId;
+    store.saveCombat(
+        store.initialCombat,
+        undefined,
+        { ...door, yMeters: -3 },
+        undefined,
+        undefined,
+        new Map([[id, { ...door, yMeters: -8.9 }]]),
+    );
+    store.close();
+    const running = start(path);
+    let listener;
+    let pursuer;
+    const toggle = async name => {
+        await aimWorld({ page, position: door });
+        await page.locator('#game').press('e');
+        await page.getByRole('button', { name, exact: true }).click();
+    };
+
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+        listener = await connect();
+        listener.onMessage('zombie-state', state => {
+            pursuer = state.zombies.find(zombie => zombie.zombieId === id);
+        });
+        await expect.poll(() => pursuer?.targetPlayerId).toBe(playerId);
+        await toggle('Закрыть дверь');
+        await expect.poll(() => pursuer?.targetPlayerId).toBeNull();
+        await expect.poll(() => pursuer?.position.yMeters).toBeCloseTo(-4.55);
+        expect(pursuer.targetPlayerId).toBeNull();
+        await toggle('Открыть дверь');
+        await expect.poll(() => pursuer?.targetPlayerId).toBe(playerId);
+    } finally {
+        listener?.connection.close();
+        await stop(running);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

@@ -1,8 +1,16 @@
 import { zombieSettings } from '@zombi-survive/content';
-import type { WorldObstacle, WorldPosition } from '@zombi-survive/domain';
+import type { WorldObstacle, WorldPosition, ZombieState } from '@zombi-survive/domain';
 
 import { resolveMovement } from './collisions.ts';
 import { distanceBetween, findZombieWaypoint } from './zombie-navigation.ts';
+
+export type Pursuer = ZombieState & {
+    readonly lastSeen?: {
+        readonly playerId: string;
+        readonly position: WorldPosition;
+        readonly remainingTicks: number;
+    };
+};
 
 export const moveZombieToward = ({
     position,

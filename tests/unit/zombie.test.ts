@@ -53,30 +53,22 @@ test('fixed speed is independent of diagonal direction and stops without oversho
     );
 });
 
-test('an acquired target remains behind a wall and the zombie walks around it without clipping', () => {
-    let zombie = step(initialZombie, [player(-2)]);
-    const target = player(2);
-    let hasPassedWall = false;
-    for (let tick = 0; tick < 400; tick++) {
-        const next = step(zombie, [target], [wall]);
-        const resolved = resolveMovement(zombie.position, next.position, [wall]);
-        expect(resolved.xMeters).toBeCloseTo(next.position.xMeters, 10);
-        expect(resolved.yMeters).toBeCloseTo(next.position.yMeters, 10);
-        expect(
-            Math.hypot(
-                next.position.xMeters - zombie.position.xMeters,
-                next.position.yMeters - zombie.position.yMeters,
-            ),
-        ).toBeLessThanOrEqual(0.07500001);
-        if (next.position.xMeters > 0.35) hasPassedWall = true;
-        expect(next.targetPlayerId).toBe('player');
-        zombie = next;
+test('a wall hides movement, search expires, and fresh sight resumes pursuit', () => {
+    const seen = step(initialZombie, [player(-2)]);
+    let zombie = step(seen, [player(2, 2)], [wall]);
+    expect(zombie.targetPlayerId).toBeNull();
+    expect(zombie.position.xMeters).toBeGreaterThan(seen.position.xMeters);
+    expect(zombie).toEqual(step(seen, [player(2, -2)], [wall]));
+    expect(step(zombie, [player(-4)], [wall]).targetPlayerId).toBe('player');
+
+    for (let tick = 1; tick < zombieSettings.searchTicks; tick++) {
+        zombie = step(zombie, [player(2, 2)], [wall]);
     }
-    expect(hasPassedWall).toBe(true);
-    expect(Math.hypot(zombie.position.xMeters - 2, zombie.position.yMeters)).toBeCloseTo(
-        zombieSettings.stopRangeMeters,
-        8,
-    );
+
+    expect(zombie.position.xMeters).toBeCloseTo(-2 - zombieSettings.stopRangeMeters);
+    expect(zombie.lastSeen?.remainingTicks).toBe(0);
+    expect(step(zombie, [player(2)], [wall]).lastSeen).toBeUndefined();
+    expect(step(seen, []).lastSeen).toBeUndefined();
 });
 
 test('no local route stops safely; disconnected or distant targets are released', () => {
@@ -93,7 +85,7 @@ test('overlapping obstacle corners remain impassable and a multi-wall route is s
         wall,
         { id: 'crate', minXMeters: -2, maxXMeters: 1, minYMeters: 2.5, maxYMeters: 4 },
     ];
-    let zombie: ZombieState = { ...initialZombie, targetPlayerId: 'player' };
+    let zombie = step({ ...initialZombie, targetPlayerId: 'player' }, [player(3)]);
     for (let tick = 0; tick < 450; tick++) {
         const next = step(zombie, [player(3)], obstacles);
         const resolved = resolveMovement(zombie.position, next.position, obstacles);

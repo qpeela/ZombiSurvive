@@ -85,12 +85,17 @@ test('a server-owned zombie pursues around ruins and is cleared/restored on reco
         });
         await clickWorld(page, 3, 0);
         await clickWorld(page, 3, 4);
+        // Keep the pursuer in sight until it has rounded the corner.
+        await expect
+            .poll(async () => (await readZombies(page))[0]?.position.yMeters, { timeout: 15000 })
+            .toBeGreaterThan(3);
         await clickWorld(page, 8, 4);
-        await clickWorld(page, 8, 0);
+
         // The zombie must cross the east wall's x interval through a clear end.
         await expect
             .poll(async () => (await readZombies(page))[0]?.position.xMeters, { timeout: 20000 })
             .toBeGreaterThan(6.5);
+        await clickWorld(page, 8, 0);
         const obstacles = loadWorldChunks({
             positions: [{ xMeters: 0, yMeters: 0 }],
             previousChunks: [],

@@ -66,3 +66,4 @@ export {
 export { stepWorldClock } from './world-clock.ts';
 export { stepZombie } from './zombie.ts';
 export { stepZombieAttack } from './zombie-attack.ts';
+export type { Pursuer } from './zombie-movement.ts';
