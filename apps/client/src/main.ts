@@ -3,7 +3,7 @@ import './style.css';
 import {
     clubDurability,
     clubMaxDurability,
-    groceryCrate,
+    fridge,
     itemDefinitions,
     itemDisplayName,
     meleeWeapons,
@@ -12,6 +12,7 @@ import {
     rainBarrel,
     restSettings,
     sleepingBag,
+    storageName,
     workbench,
     workshopBench,
     workshopCrate,
@@ -558,6 +559,8 @@ const storageReason = (crate: StorageLoot): string | null => {
     if (lifeState !== 'alive' || position === null) return 'Ящик недоступен.';
     if (!isWithinPickupRange(position, crate.position)) return 'Подойдите ближе.';
     if (!canReachLoot(position, crate.position)) return 'Путь к ящику перекрыт.';
+    if (crate.storageId === fridge.id)
+        return crate.items.length >= fridge.capacity ? 'Холодильник заполнен.' : null;
     if (crate.items.length >= workshopCrate.capacity) return 'Ящик заполнен.';
 
     return null;
@@ -565,14 +568,16 @@ const storageReason = (crate: StorageLoot): string | null => {
 const getContextActions = (item: InventoryItem): readonly InventoryContextAction[] => {
     const actions = getItemActions(item);
     const crate = storage;
-    if (crate === null || crate.storageId !== workshopCrate.id || !scene.canSee(crate.position))
-        return actions;
+    if (crate === null || !scene.canSee(crate.position)) return actions;
+    const isFridge = crate.storageId === fridge.id;
+    if (!isFridge && crate.storageId !== workshopCrate.id) return actions;
+    if (isFridge && item.kind !== 'apple' && item.kind !== 'ration') return actions;
 
     return [
         ...actions,
         {
             id: 'store',
-            label: 'Положить в ящик',
+            label: isFridge ? 'Положить в холодильник' : 'Положить в ящик',
             unavailable: storageReason(crate),
             run: () => {
                 if (lifeState === 'alive')
@@ -749,6 +754,7 @@ const updatePickup = (): void => {
     updateNearby({
         ground,
         corpses: corpses.filter(corpse => scene.canSee(corpse.position)),
+        worldTimeMs: confirmedWorldTimeMs,
         storage: storage !== null && scene.canSee(storage.position) ? storage : null,
         position: confirmedPosition,
         inventory: inventoryItems,
@@ -792,8 +798,7 @@ const worldContext = createWorldContext({
                 kind: 'storage',
                 id: storage.storageId,
                 position: storage.position,
-                label:
-                    storage.storageId === groceryCrate.id ? groceryCrate.name : workshopCrate.name,
+                label: storageName(storage.storageId),
                 item: null,
             });
         }
@@ -941,12 +946,12 @@ const worldHud = createWorldHud({
 const updateWorldTime = (worldTimeMs?: number): void => {
     const previous = confirmedWorldTimeMs;
     confirmedWorldTimeMs = worldTimeMs ?? 0;
-    const apple = inventoryItems.find(item => item.kind === 'apple');
-    if (
-        apple !== undefined &&
-        isAppleSpoiled(apple, previous) !== isAppleSpoiled(apple, confirmedWorldTimeMs)
-    )
-        inventoryUi.update(inventoryItems, lifeState === 'alive');
+    const expired = inventoryItems.some(
+        item =>
+            item.kind === 'apple' &&
+            isAppleSpoiled(item, previous) !== isAppleSpoiled(item, confirmedWorldTimeMs),
+    );
+    if (expired) inventoryUi.update(inventoryItems, lifeState === 'alive');
 
     const state =
         worldTimeMs === undefined

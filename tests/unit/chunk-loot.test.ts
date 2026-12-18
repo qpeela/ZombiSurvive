@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
     collisionSettings,
+    fridge,
     groceryApple,
     groceryCrate,
     groceryStore,
@@ -29,6 +30,7 @@ import {
 } from '@zombi-survive/worldgen';
 import { afterEach, expect, test } from 'vitest';
 
+import { initialChunkLootLocation } from '../../apps/server/src/saved-chunk-loot.ts';
 import { SoloWorldStore } from '../../apps/server/src/solo-world-store.ts';
 
 const cleanups: (() => void)[] = [];
@@ -170,7 +172,7 @@ test('v12 migration preserves the complete old world and adds a registry without
     expect(loaded.initialItemLocations).toEqual(original);
     loaded.close();
     const migrated = new DatabaseSync(path);
-    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(35);
+    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(36);
     expect(migrated.prepare('SELECT loot_chunks FROM solo_world').get()?.['loot_chunks']).toBe(
         '[]',
     );
@@ -469,7 +471,7 @@ test('generated pistol metadata survives death and respawn; expiry removes only 
     };
     const locations: readonly ItemLocation[] = [
         ...store.initialItemLocations,
-        ...groundFor(-1, 1),
+        ...lootFor(-1, 1).map(initialChunkLootLocation),
     ].map(location => {
         if (location.item.itemId === 'chunk-loot-v1:-1:1:weapon')
             return {
@@ -598,4 +600,42 @@ test('v28 starts the apple once on migration and an unvisited shop ages while th
     const item = apples[0]?.item;
     if (item?.kind !== 'apple') throw new Error('Missing apple');
     expect(isAppleSpoiled(item, loaded.initialWorldTimeMs)).toBe(true);
+});
+
+test('v35 keeps visited street loot and starts a single cold apple at migration', () => {
+    const { path, store } = create();
+    const old = [
+        ...store.initialItemLocations,
+        ...groundFor(-1, 1).filter(({ item }) => item.itemId !== fridge.stock.itemId),
+    ];
+    store.close();
+    const db = new DatabaseSync(path);
+    try {
+        db.prepare('UPDATE solo_world SET loot_chunks=?,item_location=?,world_time_ms=?').run(
+            '["-1,1"]',
+            JSON.stringify(old),
+            17000,
+        );
+        db.exec('PRAGMA user_version=35');
+    } finally {
+        db.close();
+    }
+
+    const migrated = open(path);
+    const expected = [
+        ...old,
+        {
+            type: 'storage',
+            storageId: fridge.id,
+            item: {
+                kind: 'apple',
+                itemId: fridge.stock.itemId,
+                harvestedAtWorldMs: 17000,
+                chilledAtWorldMs: 17000,
+            },
+        },
+    ];
+    expect(migrated.initialItemLocations).toEqual(expected);
+    migrated.close();
+    expect(open(path).initialItemLocations).toEqual(expected);
 });

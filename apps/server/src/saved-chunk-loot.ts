@@ -1,4 +1,5 @@
 import {
+    fridge,
     groceryApple,
     groceryCrate,
     isGroceryStock,
@@ -46,6 +47,18 @@ export const chunkLootForKey = (key: string): readonly GroundItem[] => {
 export const initialChunkLootLocation = (item: GroundItem): ItemLocation => initialLootAt(item, 0);
 
 export const initialLootAt = (item: GroundItem, worldTimeMs: number): ItemLocation => {
+    if (item.itemId === fridge.stock.itemId && item.kind === 'apple')
+        return {
+            type: 'storage',
+            storageId: fridge.id,
+            item: {
+                itemId: item.itemId,
+                kind: item.kind,
+                harvestedAtWorldMs: worldTimeMs,
+                chilledAtWorldMs: worldTimeMs,
+            },
+        };
+
     if (item.kind === 'apple')
         return { type: 'ground', item: { ...item, harvestedAtWorldMs: worldTimeMs } };
 
@@ -65,6 +78,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     const isSurvivalSupply =
         itemId === workbench.kit.itemId ||
         itemId === workbench.spare.itemId ||
+        itemId === fridge.stock.itemId ||
         itemId === groceryApple.itemId ||
         isGroceryStock(itemId) ||
         itemId === workshopWater.item.itemId ||

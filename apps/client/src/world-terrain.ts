@@ -1,4 +1,5 @@
 import {
+    fridge,
     groceryCrate,
     groceryStore,
     medicalOutpost,
@@ -353,6 +354,21 @@ export class WorldTerrain {
                     .fillRect(tapX - 9, tapY - 9, 11, 3)
                     .fillStyle(0x88e0fb)
                     .fillRect(tapX + 4, tapY + 5, 3, 4);
+            }
+
+            if (landmark.id === 'west-home') {
+                const left = 480 + fridge.position.xMeters * pixelsPerMeter - 15;
+                const top = 270 + fridge.position.yMeters * pixelsPerMeter - 20;
+                graphics
+                    .fillStyle(0x263839)
+                    .fillRect(left - 3, top - 2, 36, 46)
+                    .fillStyle(0xc0ccc3)
+                    .fillRect(left, top, 30, 40)
+                    .fillStyle(0x4c6768)
+                    .fillRect(left, top + 14, 30, 3)
+                    .fillRect(left + 4, top + 22, 3, 13)
+                    .fillStyle(0x63cbd7)
+                    .fillRect(left + 20, top + 4, 6, 6);
             }
 
             if (landmark.id === 'repair-workshop' || landmark.id === groceryStore.id) {

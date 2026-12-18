@@ -32,6 +32,7 @@ export {
     advanceWetness,
     drinkWater,
     eatRation,
+    effectiveHarvestMs,
     initialPlayerNeeds,
     isAppleSpoiled,
     staminaEffectsFromNeeds,

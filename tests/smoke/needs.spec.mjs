@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import {
     coldSettings,
     fatigueSettings,
+    fridge,
     groceryApple,
     hungerSettings,
     movementSettings,
@@ -1021,6 +1022,55 @@ test('workbench repair can be cancelled, then restores one broken club across a 
         await expect
             .poll(async () => Number(await canvas.getAttribute('data-weapon-attack-tick')))
             .toBeGreaterThan(0);
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('kitchen fridge keeps a returned apple fresh through a restart and an unloaded day', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-fridge-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    store.savePosition(fridge.position);
+    store.close();
+    let host = startHost(path);
+    const open = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
+    };
+    const kitchen = page.getByRole('region', { name: fridge.name });
+    const take = kitchen.getByRole('button', { name: 'Взять: Яблоко' });
+    const apple = page.getByRole('button', { name: /^Переместить: Яблоко/ });
+    try {
+        await open();
+        await expect(kitchen).toContainText('Охлаждение');
+        await take.click();
+        await openInventory(page);
+        await apple.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Положить в холодильник' }).click();
+        await expect(take).toBeVisible();
+        await host.stop('SIGKILL');
+        const away = new SoloWorldStore(path);
+        away.savePosition({ xMeters: 128, yMeters: -128 }, away.initialWorldTimeMs + 24 * 3600000);
+        away.close();
+        host = startHost(path);
+        await open();
+        await expect(kitchen).toHaveCount(0);
+        await host.stop('SIGTERM');
+        const back = new SoloWorldStore(path);
+        back.savePosition(fridge.position, back.initialWorldTimeMs);
+        back.close();
+        host = startHost(path);
+        await open();
+        await expect(kitchen).toContainText('Яблоко · свежее');
+        await take.click();
+        await openInventory(page);
+        await apple.focus();
+        await expect(page.locator('#item-details')).toContainText('Свежее');
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

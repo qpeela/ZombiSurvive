@@ -2,6 +2,7 @@ import {
     ammoSettings,
     chunkLootSettings,
     collisionSettings,
+    fridge,
     groceryApple,
     groceryCrate,
     groceryStore,
@@ -9,6 +10,7 @@ import {
     militaryWarehouse,
     pistolSettings,
     rationLoot,
+    residentialStreet,
     weaponLootSites,
     workbench,
     workshopCrate,
@@ -124,6 +126,9 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
             workbench.spare,
             workshopCrate.cloth,
         );
+
+    const [kitchen] = residentialStreet;
+    if (key.chunkX === kitchen.chunkX && key.chunkY === kitchen.chunkY) loot.push(fridge.stock);
 
     if (key.chunkX === groceryStore.chunkX && key.chunkY === groceryStore.chunkY)
         loot.push(...groceryCrate.stock, groceryApple);

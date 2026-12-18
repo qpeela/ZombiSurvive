@@ -1,6 +1,7 @@
 import {
     ammoSettings,
     clubMaxDurability,
+    fridge,
     groceryCrate,
     initialGroundItem,
     isGroceryStock,
@@ -139,7 +140,16 @@ const readKnownItem = (
             harvestedAtWorldMs >= 0;
         if (!isKnown || !isTime) return invalidItem();
 
-        return { itemId, kind, harvestedAtWorldMs };
+        const chilledAtWorldMs = item['chilledAtWorldMs'];
+        if (chilledAtWorldMs === undefined) return { itemId, kind, harvestedAtWorldMs };
+        if (
+            typeof chilledAtWorldMs !== 'number' ||
+            !Number.isSafeInteger(chilledAtWorldMs) ||
+            chilledAtWorldMs < harvestedAtWorldMs
+        )
+            return invalidItem();
+
+        return { itemId, kind, harvestedAtWorldMs, chilledAtWorldMs };
     }
 
     if (kind === 'cloth' || kind === 'ration' || kind === 'repairKit' || kind === 'waterTablet') {
@@ -265,11 +275,15 @@ export const readSavedItems = (
     const ids = new Set<string>();
     let items: readonly InventoryItem[] = [];
     let hasHands = false;
+    let itemsInFridge = 0;
     let itemsInCrate = 0;
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
         const item = readKnownItem(rawItem, playerId, worldItems);
+        const inFridge = entry['type'] === 'storage' && entry['storageId'] === fridge.id;
+        const isChilled = rawItem['chilledAtWorldMs'] !== undefined;
+        if (isChilled !== (inFridge && item.kind === 'apple')) return invalidItem();
         if (item.kind === 'ammo9mm') {
             const isConsumed = entry['type'] === 'consumed';
             if (isConsumed !== (item.quantity === 0)) return invalidItem();
@@ -314,13 +328,20 @@ export const readSavedItems = (
             const storageId = entry['storageId'];
             const isWorkshop =
                 storageId === workshopCrate.id && worldItems.has(workshopCrate.stock.itemId);
+            const isFridge = storageId === fridge.id && worldItems.has(fridge.stock.itemId);
+            if (isFridge) {
+                if (item.kind !== 'apple' && item.kind !== 'ration') return invalidItem();
+                itemsInFridge++;
+                if (itemsInFridge > fridge.capacity) return invalidItem();
+            }
+
             const isGrocery = storageId === groceryCrate.id && isGroceryStock(item.itemId);
             const isUnowned =
                 entry['playerId'] === undefined &&
                 entry['cell'] === undefined &&
                 entry['corpseId'] === undefined &&
                 rawItem['position'] === undefined;
-            if (!isUnowned || (!isWorkshop && !isGrocery)) return invalidItem();
+            if (!isUnowned || (!isWorkshop && !isGrocery && !isFridge)) return invalidItem();
 
             if (isWorkshop) {
                 itemsInCrate += 1;
@@ -342,7 +363,9 @@ export const readSavedItems = (
             const position = rawItem['position'];
             const isUnowned = entry['playerId'] === undefined && entry['cell'] === undefined;
             const isCrateStock =
-                item.itemId === workshopCrate.stock.itemId || isGroceryStock(item.itemId);
+                item.itemId === fridge.stock.itemId ||
+                item.itemId === workshopCrate.stock.itemId ||
+                isGroceryStock(item.itemId);
             if (
                 spawn === undefined ||
                 spawn.kind !== item.kind ||

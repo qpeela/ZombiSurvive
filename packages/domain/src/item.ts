@@ -31,6 +31,7 @@ export type AppleItem = {
     readonly itemId: string;
     readonly kind: 'apple';
     readonly harvestedAtWorldMs: number;
+    readonly chilledAtWorldMs?: number;
 };
 export type ClubItem = {
     readonly itemId: string;
@@ -58,7 +59,14 @@ export const copyItem = (item: Item): Item => {
     if (item.kind === 'club' && item.durability !== undefined)
         return { itemId: item.itemId, kind: item.kind, durability: item.durability };
     if (item.kind === 'apple')
-        return { ...base, kind: item.kind, harvestedAtWorldMs: item.harvestedAtWorldMs };
+        return {
+            ...base,
+            kind: item.kind,
+            harvestedAtWorldMs: item.harvestedAtWorldMs,
+            ...(item.chilledAtWorldMs === undefined
+                ? {}
+                : { chilledAtWorldMs: item.chilledAtWorldMs }),
+        };
 
     if (item.kind === 'waterBottle')
         return {

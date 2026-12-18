@@ -169,8 +169,9 @@ export const createInventoryGrid = ({
         ],
     });
     const update = (next: readonly InventoryItem[] | null, enabled = true): void => {
-        const apple = next?.find(item => item.kind === 'apple');
-        const isSpoiled = apple !== undefined && isAppleSpoiled(apple, worldTime());
+        const isSpoiled = next?.map(
+            item => item.kind === 'apple' && isAppleSpoiled(item, worldTime()),
+        );
         const state = JSON.stringify([next, enabled, isSpoiled]);
 
         if (state === lastState) {
