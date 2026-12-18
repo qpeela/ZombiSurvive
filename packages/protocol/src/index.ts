@@ -39,9 +39,11 @@ export {
     protocolVersion,
 } from './movement.ts';
 export {
+    type AppleCommand,
     type DrinkWaterCommand,
     type EatRationCommand,
     type FillBottleCommand,
+    isAppleCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
     isFillBottleCommand,

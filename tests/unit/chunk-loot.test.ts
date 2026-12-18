@@ -5,14 +5,17 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
     collisionSettings,
+    groceryApple,
     groceryCrate,
     groceryStore,
+    hungerSettings,
     isGroceryStock,
     militaryWarehouse,
     worldGenerationSettings,
 } from '@zombi-survive/content';
 import { copyItem, isWeaponId, type ItemLocation, type ZombieState } from '@zombi-survive/domain';
 import {
+    isAppleSpoiled,
     movementStepSeconds,
     resolveMovement,
     stepGunshotInvestigation,
@@ -167,7 +170,7 @@ test('v12 migration preserves the complete old world and adds a registry without
     expect(loaded.initialItemLocations).toEqual(original);
     loaded.close();
     const migrated = new DatabaseSync(path);
-    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(28);
+    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(29);
     expect(migrated.prepare('SELECT loot_chunks FROM solo_world').get()?.['loot_chunks']).toBe(
         '[]',
     );
@@ -255,7 +258,9 @@ test('v27 gives an already visited grocery one finite crate and preserves the ra
     const { chunkX, chunkY } = groceryStore;
     const oldItems = [
         ...store.initialItemLocations,
-        ...groundFor(chunkX, chunkY).filter(({ item }) => !isGroceryStock(item.itemId)),
+        ...groundFor(chunkX, chunkY).filter(
+            ({ item }) => !isGroceryStock(item.itemId) && item.kind !== 'apple',
+        ),
     ];
     const { playerId } = store.initialWorld;
     store.close();
@@ -270,19 +275,21 @@ test('v27 gives an already visited grocery one finite crate and preserves the ra
     }
 
     const migrated = open(path);
+    const apple = { type: 'ground' as const, item: groceryApple };
     const stock = groceryCrate.stock.map(item => ({
         type: 'storage',
         storageId: groceryCrate.id,
         item: copyItem(item),
     }));
-    expect(migrated.initialItemLocations).toEqual([...oldItems, ...stock]);
+    expect(migrated.initialItemLocations).toEqual([...oldItems, ...stock, apple]);
     migrated.close();
 
     const loaded = open(path);
-    expect(loaded.initialItemLocations).toEqual([...oldItems, ...stock]);
+    expect(loaded.initialItemLocations).toEqual([...oldItems, ...stock, apple]);
     const [ration, water] = groceryCrate.stock;
     const after: ItemLocation[] = [
         ...oldItems,
+        apple,
         { type: 'consumed', item: { kind: 'ration', itemId: ration.itemId } },
         {
             type: 'container',
@@ -299,6 +306,7 @@ test('v27 gives an already visited grocery one finite crate and preserves the ra
     expect(() => {
         restored.saveItemLocations([
             ...oldItems,
+            apple,
             ...groundFor(chunkX, chunkY).filter(({ item }) => isGroceryStock(item.itemId)),
         ]);
     }).toThrow();
@@ -546,4 +554,48 @@ test('a failed v12 migration rolls back the new column and leaves the entire old
             .some(column => column['name'] === 'loot_chunks'),
     ).toBe(false);
     restored.close();
+});
+
+test('v28 starts the apple once on migration and an unvisited shop ages while the player is away', () => {
+    const { path, store } = create();
+    const clock = 9876543;
+    const old = [
+        ...store.initialItemLocations,
+        ...groundFor(1, 1).filter(
+            ({ item }) => !isGroceryStock(item.itemId) && item.kind !== 'apple',
+        ),
+        ...groceryCrate.stock.map(item => ({
+            type: 'storage',
+            storageId: groceryCrate.id,
+            item: copyItem(item),
+        })),
+    ];
+    store.close();
+    const db = new DatabaseSync(path);
+    try {
+        db.prepare('UPDATE solo_world SET loot_chunks=?,item_location=?,world_time_ms=?').run(
+            '["1,1"]',
+            JSON.stringify(old),
+            clock,
+        );
+        db.exec('PRAGMA user_version=28');
+    } finally {
+        db.close();
+    }
+    const migrated = open(path);
+    expect(migrated.initialItemLocations).toEqual([
+        ...old,
+        { type: 'ground', item: { ...groceryApple, harvestedAtWorldMs: clock } },
+    ]);
+    migrated.savePosition(
+        { xMeters: -256, yMeters: -256 },
+        clock + hungerSettings.appleShelfLifeMs,
+    );
+    migrated.close();
+    const loaded = open(path);
+    const apples = loaded.initialItemLocations.filter(location => location.item.kind === 'apple');
+    expect(apples).toHaveLength(1);
+    const item = apples[0]?.item;
+    if (item?.kind !== 'apple') throw new Error('Missing apple');
+    expect(isAppleSpoiled(item, loaded.initialWorldTimeMs)).toBe(true);
 });

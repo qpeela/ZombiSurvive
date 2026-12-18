@@ -27,7 +27,9 @@ export {
     drinkWater,
     eatRation,
     initialPlayerNeeds,
+    isAppleSpoiled,
     staminaEffectsFromNeeds,
+    useApple,
 } from './needs.ts';
 export { obstacleRayDistance } from './obstacle-ray.ts';
 export { canReachPickupPosition, pickUpItem } from './pickup.ts';

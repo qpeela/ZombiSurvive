@@ -34,6 +34,7 @@ import {
     movementStepSeconds,
     rainStockAt,
     stepWorldClock,
+    useApple,
 } from '@zombi-survive/simulation';
 import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
 
@@ -47,7 +48,7 @@ import { createLocalWorldProfile } from './local-world-profile.ts';
 import { LocalWorldReload } from './local-world-reload.ts';
 import { LocalWorldRest } from './local-world-rest.ts';
 import { LocalWorldZombie } from './local-world-zombie.ts';
-import { initialChunkLootLocation } from './saved-chunk-loot.ts';
+import { initialLootAt } from './saved-chunk-loot.ts';
 import type { SavedCombat } from './saved-combat.ts';
 import type { SoloWorldStore } from './solo-world-store.ts';
 import type { WorldAccess } from './world-access.ts';
@@ -233,6 +234,8 @@ export class LocalWorldRoom extends Room {
         for (const command of [
             'drink-water',
             'eat-ration',
+            'eat-apple',
+            'discard-apple',
             'fill-bottle',
             'collect-rain',
             'prepare-water',
@@ -388,14 +391,17 @@ export class LocalWorldRoom extends Room {
                 input => this.combat.useBandage(input),
                 ({ snapshot, locations, itemId, kind, revision = 0 }) => {
                     if (snapshot.player.playerId !== soloPlayerId) return locations;
-                    const consume = kind === 'drink-water' ? drinkWater : eatRation;
-                    const result = consume({
+                    const input = {
                         needs: this.needs,
                         revision,
                         locations,
                         itemId,
                         playerId: soloPlayerId,
-                    });
+                    };
+                    const result =
+                        kind === 'eat-apple' || kind === 'discard-apple'
+                            ? useApple({ ...input, kind, worldTimeMs: this.worldTimeMs })
+                            : (kind === 'drink-water' ? drinkWater : eatRation)(input);
                     this.needs = result.needs;
                     return result.locations;
                 },
@@ -422,7 +428,7 @@ export class LocalWorldRoom extends Room {
                     if (loot.length > 0)
                         this.pickup.stageLocations([
                             ...locations,
-                            ...loot.map(initialChunkLootLocation),
+                            ...loot.map(item => initialLootAt(item, this.worldTimeMs)),
                         ]);
                     this.visitedLootChunks.add(id);
                 }

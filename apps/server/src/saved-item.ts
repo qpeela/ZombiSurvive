@@ -128,6 +128,18 @@ const readKnownItem = (
     const kind = item['kind'];
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
+    if (kind === 'apple') {
+        const harvestedAtWorldMs = item['harvestedAtWorldMs'];
+        const isKnown = worldLoot.get(itemId)?.kind === kind;
+        const isTime =
+            typeof harvestedAtWorldMs === 'number' &&
+            Number.isSafeInteger(harvestedAtWorldMs) &&
+            harvestedAtWorldMs >= 0;
+        if (!isKnown || !isTime) return invalidItem();
+
+        return { itemId, kind, harvestedAtWorldMs };
+    }
+
     if (kind === 'ration' || kind === 'waterTablet') {
         if (worldLoot.get(itemId)?.kind !== kind) return invalidItem();
         return { itemId, kind };
@@ -254,6 +266,7 @@ export const readSavedItems = (
                 !(
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
+                        item.kind === 'apple' ||
                         item.kind === 'ration' ||
                         item.kind === 'waterTablet') &&
                         worldItems.has(item.itemId))

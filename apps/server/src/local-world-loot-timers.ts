@@ -20,6 +20,7 @@ export class LocalWorldLootTimers {
         for (const point of points) {
             const isFiniteSupply =
                 point.kind === 'waterBottle' ||
+                point.kind === 'apple' ||
                 point.kind === 'ration' ||
                 point.kind === 'waterTablet' ||
                 point.itemId === workshopCrate.stock.itemId;

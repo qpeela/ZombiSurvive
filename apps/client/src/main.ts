@@ -34,6 +34,7 @@ import {
     findInventorySpace,
     getDaylightPhase,
     getWorldWeather,
+    isAppleSpoiled,
     placeInventoryItem,
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
@@ -323,6 +324,7 @@ const healthUi = createHealthPanel({
 const journal = createOutingJournal({ list: journalEvents, empty: journalEmpty });
 const updateRestHud = createRestHud({ chip: restChip, label: restLabel, progress: restProgress });
 let lastHealth: HealthSnapshot | null = null;
+let confirmedWorldTimeMs = 0;
 let inventoryItems: readonly InventoryItem[] = [];
 let hands: Item | null = null;
 let isBleeding = false;
@@ -440,6 +442,31 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         ];
     }
 
+    if (kind === 'apple') {
+        const isSpoiled = isAppleSpoiled(item, confirmedWorldTimeMs);
+        const eat: InventoryContextAction = {
+            id: 'eat',
+            label: 'Съесть',
+            unavailable: isSpoiled ? 'Яблоко испорчено.' : null,
+            run: () => {
+                if (lifeState === 'alive') connection.useApple(itemId, 'eat-apple');
+            },
+        };
+        if (!isSpoiled) return [eat];
+
+        return [
+            eat,
+            {
+                id: 'discard',
+                label: 'Выбросить',
+                unavailable: null,
+                run: () => {
+                    if (lifeState === 'alive') connection.useApple(itemId, 'discard-apple');
+                },
+            },
+        ];
+    }
+
     if (kind === 'ration') {
         return [
             {
@@ -489,6 +516,7 @@ const inventoryUi = createInventoryGrid({
     selector: inventorySelector,
     message: inventoryMessage,
     details: itemDetails,
+    worldTime: () => confirmedWorldTimeMs,
     panel: inventoryPanel,
     contextMenu: inventoryContext,
     contextActions: getContextActions,
@@ -780,6 +808,15 @@ const worldHud = createWorldHud({
     onFocus: input.reset,
 });
 const updateWorldTime = (worldTimeMs?: number): void => {
+    const previous = confirmedWorldTimeMs;
+    confirmedWorldTimeMs = worldTimeMs ?? 0;
+    const apple = inventoryItems.find(item => item.kind === 'apple');
+    if (
+        apple !== undefined &&
+        isAppleSpoiled(apple, previous) !== isAppleSpoiled(apple, confirmedWorldTimeMs)
+    )
+        inventoryUi.update(inventoryItems, lifeState === 'alive');
+
     const state =
         worldTimeMs === undefined
             ? null

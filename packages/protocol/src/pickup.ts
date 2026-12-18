@@ -30,6 +30,9 @@ export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly tabletId: string;
     readonly revision: number;
 };
+export type AppleCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'eat-apple' | 'discard-apple';
+};
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
 };
@@ -99,6 +102,7 @@ const isItem = (value: unknown): value is Item => {
     }
 
     if (!isId(value['itemId'])) return false;
+    if (value['kind'] === 'apple') return isNonNegativeInteger(value['harvestedAtWorldMs']);
     if (value['kind'] === 'waterBottle') {
         const rain = value['isRainwater'];
         if (
@@ -179,6 +183,13 @@ export const isPrepareWaterCommand = (value: unknown): value is PrepareWaterComm
     isId(value['itemId']) &&
     isId(value['tabletId']) &&
     isNonNegativeInteger(value['revision']);
+
+export const isAppleCommand = (value: unknown): value is AppleCommand =>
+    isRecord(value) &&
+    (value['type'] === 'eat-apple' || value['type'] === 'discard-apple') &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']);
 
 export const isEatRationCommand = (value: unknown): value is EatRationCommand =>
     isRecord(value) &&

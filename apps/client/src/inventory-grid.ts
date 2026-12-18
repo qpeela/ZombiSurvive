@@ -5,15 +5,21 @@ import {
     itemWeightGrams,
 } from '@zombi-survive/content';
 import type { InventoryCell, InventoryItem } from '@zombi-survive/domain';
-import { inventoryWeightGrams, placeInventoryItem } from '@zombi-survive/simulation';
+import {
+    inventoryWeightGrams,
+    isAppleSpoiled,
+    placeInventoryItem,
+} from '@zombi-survive/simulation';
 
 import { createInventoryContextMenu, type InventoryContextAction } from './inventory-context-menu';
 import { createInventoryDrag, readInventoryCell } from './inventory-drag';
 
-const describeItem = (item: InventoryItem): string => {
+const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
     const { columns, rows } = itemDefinitions[item.kind];
     const details = [`${String(itemWeightGrams(item))} г`, `${String(columns)} × ${String(rows)}`];
 
+    if (item.kind === 'apple')
+        details.push(isAppleSpoiled(item, worldTimeMs) ? 'Испорчено' : 'Свежее');
     if (item.kind === 'ammo9mm') details.push(`Количество: ${String(item.quantity)}`);
     if (item.kind === 'pistol')
         details.push(`Магазин: ${String(item.rounds)}/${String(item.magazineCapacity)}`);
@@ -27,6 +33,7 @@ export const createInventoryGrid = ({
     itemSelectors,
     message,
     details,
+    worldTime,
     panel,
     contextMenu,
     contextActions,
@@ -36,6 +43,7 @@ export const createInventoryGrid = ({
     readonly selector: HTMLButtonElement;
     readonly itemSelectors: HTMLElement;
     readonly message: HTMLElement;
+    readonly worldTime: () => number;
     readonly details: HTMLElement;
     readonly panel: HTMLElement;
     readonly contextMenu: HTMLElement;
@@ -75,7 +83,7 @@ export const createInventoryGrid = ({
 
         details.hidden = item === undefined;
         detailsName.textContent = item === undefined ? '' : itemDefinitions[item.kind].name;
-        detailsDescription.textContent = item === undefined ? '' : describeItem(item);
+        detailsDescription.textContent = item === undefined ? '' : describeItem(item, worldTime());
     };
     const onPointerChange = (event: PointerEvent): void => {
         pointerTarget = event.type === 'pointerover' ? event.target : event.relatedTarget;
@@ -155,7 +163,9 @@ export const createInventoryGrid = ({
         ],
     });
     const update = (next: readonly InventoryItem[] | null, enabled = true): void => {
-        const state = JSON.stringify([next, enabled]);
+        const apple = next?.find(item => item.kind === 'apple');
+        const isSpoiled = apple !== undefined && isAppleSpoiled(apple, worldTime());
+        const state = JSON.stringify([next, enabled, isSpoiled]);
 
         if (state === lastState) {
             menu.refresh();
@@ -256,7 +266,7 @@ export const createInventoryGrid = ({
                 'aria-description',
                 item === undefined
                     ? 'Свободно'
-                    : `${itemDefinitions[item.kind].name} · ${describeItem(item)}`,
+                    : `${itemDefinitions[item.kind].name} · ${describeItem(item, worldTime())}`,
             );
             button.dataset['occupied'] = String(item !== undefined);
             button.draggable = isEnabled && item !== undefined;

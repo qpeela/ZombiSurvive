@@ -26,7 +26,13 @@ export type WaterBottle = {
 };
 export type WaterTablet = { readonly itemId: string; readonly kind: 'waterTablet' };
 export type RationItem = { readonly itemId: string; readonly kind: 'ration' };
+export type AppleItem = {
+    readonly itemId: string;
+    readonly kind: 'apple';
+    readonly harvestedAtWorldMs: number;
+};
 export type Item =
+    | AppleItem
     | BandageItem
     | RationItem
     | WaterTablet
@@ -39,6 +45,9 @@ export type GroundItem = Item & { readonly position: WorldPosition };
 /** Copy item state without retaining a ground position or inventory cell. */
 export const copyItem = (item: Item): Item => {
     const base = { itemId: item.itemId, kind: item.kind };
+
+    if (item.kind === 'apple')
+        return { ...base, kind: item.kind, harvestedAtWorldMs: item.harvestedAtWorldMs };
 
     if (item.kind === 'waterBottle')
         return {
