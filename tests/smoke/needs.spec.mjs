@@ -13,6 +13,7 @@ import {
     rainBarrel,
     rationLoot,
     restSettings,
+    sleepingBag,
     thirstSettings,
     weatherSettings,
     wetnessSettings,
@@ -898,6 +899,50 @@ test('the inside barricade survives restart and removal spends the only kit', as
         await expect(button(/Установить баррикаду/)).toHaveCount(0);
         await button('Открыть дверь').click();
         await expect(page.locator('canvas')).not.toHaveAttribute('data-obstacles', /workshop-door/);
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('sleep in the workshop restarts from confirmed fatigue and commits only after completion', async ({
+    page,
+}) => {
+    test.setTimeout(60000);
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-sleep-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    store.savePosition(sleepingBag.position, 0, {
+        fatigueMs: 18 * 3600000,
+        thirstMs: 0,
+        hungerMs: 0,
+    });
+    store.close();
+    const host = startHost(path);
+    const start = async () => {
+        await page.goto(origin);
+        await expect(page.locator('#fatigue-status')).toContainText('Максимум выносливости');
+        await aimWorld({ page, position: sleepingBag.position });
+        await page.locator('#game').press('e');
+        await page.getByRole('button', { name: 'Спать', exact: true }).click();
+        await expect(page.getByRole('progressbar', { name: 'Сон' })).toHaveJSProperty(
+            'max',
+            restSettings.sleepDurationWorldMs,
+        );
+    };
+    try {
+        await expect.poll(host.output).toContain('Local world ready');
+        await start();
+        await page.goto('about:blank');
+        await start();
+        await expect(page.locator('#rest-status')).toHaveText('Вы выспались.', { timeout: 35000 });
+        await host.stop('SIGKILL');
+        const restored = new SoloWorldStore(path);
+        expect(restored.initialNeeds.fatigueMs).toBeLessThan(restSettings.restedFatigueMs);
+        expect(restored.initialNeeds.thirstMs).toBeGreaterThanOrEqual(
+            restSettings.sleepDurationWorldMs,
+        );
+        restored.close();
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

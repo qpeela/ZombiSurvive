@@ -1,20 +1,23 @@
-import { pickupSettings, restSettings, workshopBench } from '@zombi-survive/content';
+import { pickupSettings, restSettings, sleepingBag, workshopBench } from '@zombi-survive/content';
 import type { WorldPosition } from '@zombi-survive/domain';
 import type { RestCancellation, RestState } from '@zombi-survive/protocol';
 import { resolveMovement } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 type RestPlayer = { readonly position: WorldPosition; readonly health: number };
-type ActiveRest = RestPlayer & { readonly sessionId: string; readonly startedAtWorldMs: number };
-type RestOutcome =
+type ActiveRest = RestPlayer & { readonly isSleep: boolean } & {
+    readonly sessionId: string;
+    readonly startedAtWorldMs: number;
+};
+type RestOutcome = { readonly sleep?: true } & (
     | { readonly state: 'completed' }
-    | { readonly state: 'cancelled'; readonly reason: RestCancellation };
+    | { readonly state: 'cancelled'; readonly reason: RestCancellation }
+);
 
 const distance = (from: WorldPosition, to: WorldPosition): number =>
     Math.hypot(from.xMeters - to.xMeters, from.yMeters - to.yMeters);
 
-const isBenchReachable = (position: WorldPosition): boolean => {
-    const bench = workshopBench.position;
+const isReachable = (position: WorldPosition, bench: WorldPosition): boolean => {
     if (distance(position, bench) > pickupSettings.rangeMeters) return false;
 
     const obstacles = loadWorldChunks({
@@ -25,17 +28,36 @@ const isBenchReachable = (position: WorldPosition): boolean => {
 };
 
 export class LocalWorldRest {
-    private requestedBy: string | null = null;
+    private requestedBy: { sessionId: string; isSleep: boolean } | null = null;
+    private readonly sleepSequences = new Map<string, number>();
     private active: ActiveRest | null = null;
     private outcome: RestOutcome | null = null;
     private feedbackUntilMs = 0;
 
-    request(sessionId: string): void {
-        if (this.active === null && this.requestedBy === null) this.requestedBy = sessionId;
+    request(sessionId: string, sleepSequence?: number): void {
+        if (sleepSequence !== undefined) {
+            if (sleepSequence <= (this.sleepSequences.get(sessionId) ?? 0)) return;
+
+            this.sleepSequences.set(sessionId, sleepSequence);
+        }
+
+        if (this.active === null && this.requestedBy === null)
+            this.requestedBy = { sessionId, isSleep: sleepSequence !== undefined };
+    }
+
+    leave(sessionId: string, worldTimeMs: number): void {
+        this.sleepSequences.delete(sessionId);
+        this.loseControl(sessionId, worldTimeMs);
+    }
+
+    get restedFatigueMs(): number {
+        return this.outcome?.sleep === true
+            ? restSettings.awakeFatigueMs
+            : restSettings.restedFatigueMs;
     }
 
     loseControl(sessionId: string, worldTimeMs: number): void {
-        if (sessionId === this.requestedBy) this.requestedBy = null;
+        if (sessionId === this.requestedBy?.sessionId) this.requestedBy = null;
         if (sessionId === this.active?.sessionId) this.cancel('control', worldTimeMs);
     }
 
@@ -49,23 +71,39 @@ export class LocalWorldRest {
         worldTimeMs,
         fatigueMs,
         playerFor,
+        isInCombat = false,
+        didBreakDoor = false,
     }: {
+        readonly isInCombat?: boolean;
+        readonly didBreakDoor?: boolean;
         readonly worldTimeMs: number;
         readonly fatigueMs: number;
         readonly playerFor: (sessionId: string) => RestPlayer | undefined;
     }): boolean {
         const active = this.active;
         if (active === null) {
-            const sessionId = this.requestedBy;
+            const pending = this.requestedBy;
             this.requestedBy = null;
-            if (sessionId === null || fatigueMs <= restSettings.restedFatigueMs) return false;
+            if (pending === null) return false;
+
+            const { sessionId, isSleep } = pending;
+            const canRest = isSleep
+                ? fatigueMs >= restSettings.sleepThresholdMs
+                : fatigueMs > restSettings.restedFatigueMs;
+            if (!canRest || (isSleep && (isInCombat || didBreakDoor))) return false;
 
             const player = playerFor(sessionId);
-            if (player === undefined || player.health <= 0 || !isBenchReachable(player.position))
+            const target = isSleep ? sleepingBag : workshopBench;
+            if (
+                player === undefined ||
+                player.health <= 0 ||
+                !isReachable(player.position, target.position)
+            )
                 return false;
 
             this.active = {
                 ...player,
+                isSleep,
                 position: { ...player.position },
                 sessionId,
                 startedAtWorldMs: worldTimeMs,
@@ -87,10 +125,18 @@ export class LocalWorldRest {
             this.cancel('movement', worldTimeMs);
             return false;
         }
-        if (worldTimeMs - active.startedAtWorldMs < restSettings.durationWorldMs) return false;
+        if (active.isSleep && (didBreakDoor || isInCombat)) {
+            this.cancel(didBreakDoor ? 'breach' : 'combat', worldTimeMs);
+            return false;
+        }
+
+        const duration = active.isSleep
+            ? restSettings.sleepDurationWorldMs
+            : restSettings.durationWorldMs;
+        if (worldTimeMs - active.startedAtWorldMs < duration) return false;
 
         this.active = null;
-        this.outcome = { state: 'completed' };
+        this.outcome = { state: 'completed', ...(active.isSleep ? { sleep: true } : {}) };
         this.feedbackUntilMs = worldTimeMs + restSettings.feedbackWorldMs;
         return true;
     }
@@ -100,7 +146,10 @@ export class LocalWorldRest {
             return {
                 state: 'resting',
                 elapsedWorldMs: worldTimeMs - this.active.startedAtWorldMs,
-                durationWorldMs: restSettings.durationWorldMs,
+                durationWorldMs: this.active.isSleep
+                    ? restSettings.sleepDurationWorldMs
+                    : restSettings.durationWorldMs,
+                ...(this.active.isSleep ? { sleep: true } : {}),
             };
         return this.outcome !== null && worldTimeMs < this.feedbackUntilMs
             ? this.outcome
@@ -108,8 +157,12 @@ export class LocalWorldRest {
     }
 
     private cancel(reason: RestCancellation, worldTimeMs: number): void {
+        this.outcome = {
+            state: 'cancelled',
+            reason,
+            ...(this.active?.isSleep === true ? { sleep: true } : {}),
+        };
         this.active = null;
-        this.outcome = { state: 'cancelled', reason };
         this.feedbackUntilMs = worldTimeMs + restSettings.feedbackWorldMs;
     }
 }

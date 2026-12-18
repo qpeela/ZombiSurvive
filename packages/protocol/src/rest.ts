@@ -1,20 +1,23 @@
 import { protocolVersion } from './movement.ts';
 
 export type RestCommand = {
-    readonly type: 'rest-at-bench' | 'cancel-rest';
     readonly protocolVersion: typeof protocolVersion;
-};
+} & (
+    | { readonly type: 'rest-at-bench' | 'cancel-rest' }
+    | { readonly type: 'sleep'; readonly sequence: number }
+);
 
-export type RestCancellation = 'movement' | 'damage' | 'control';
+export type RestCancellation = 'movement' | 'damage' | 'control' | 'breach' | 'combat';
 
-export type RestState =
+export type RestState = { readonly sleep?: true } & (
     | { readonly state: 'idle' | 'completed' }
     | {
           readonly state: 'resting';
           readonly elapsedWorldMs: number;
           readonly durationWorldMs: number;
       }
-    | { readonly state: 'cancelled'; readonly reason: RestCancellation };
+    | { readonly state: 'cancelled'; readonly reason: RestCancellation }
+);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -22,15 +25,27 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const isRestCommand = (value: unknown): value is RestCommand =>
     isRecord(value) &&
     value['protocolVersion'] === protocolVersion &&
-    (value['type'] === 'rest-at-bench' || value['type'] === 'cancel-rest');
+    (value['type'] === 'rest-at-bench' ||
+        value['type'] === 'cancel-rest' ||
+        (value['type'] === 'sleep' &&
+            typeof value['sequence'] === 'number' &&
+            Number.isSafeInteger(value['sequence']) &&
+            value['sequence'] > 0));
 
 export const isRestState = (value: unknown): value is RestState => {
     if (!isRecord(value)) return false;
+    if ('sleep' in value && value['sleep'] !== true) return false;
     const state = value['state'];
     if (state === 'idle' || state === 'completed') return true;
     if (state === 'cancelled') {
         const reason = value['reason'];
-        return reason === 'movement' || reason === 'damage' || reason === 'control';
+        return (
+            reason === 'movement' ||
+            reason === 'damage' ||
+            reason === 'control' ||
+            reason === 'breach' ||
+            reason === 'combat'
+        );
     }
     if (state !== 'resting') return false;
 

@@ -3,6 +3,7 @@ import {
     groceryStore,
     medicalOutpost,
     rainBarrel,
+    sleepingBag,
     workshopBench,
     workshopCanopy,
     workshopCrate,
@@ -282,6 +283,18 @@ export class WorldTerrain {
                     .lineStyle(2, 0x759b94)
                     .strokeRect(canopyX, canopyY, canopyWidth, canopyHeight)
                     .lineBetween(canopyX, canopyY + 7, canopyX + canopyWidth, canopyY + 7);
+                const bedX = 480 + sleepingBag.position.xMeters * pixelsPerMeter;
+                const bedY = 270 + sleepingBag.position.yMeters * pixelsPerMeter;
+                graphics
+                    .fillStyle(0x252c22)
+                    .fillRoundedRect(bedX - 12, bedY - 23, 24, 46, 6)
+                    .fillStyle(0x78844d)
+                    .fillRoundedRect(bedX - 10, bedY - 21, 20, 42, 5)
+                    .fillStyle(0xd0c399)
+                    .fillRect(bedX - 8, bedY - 18, 16, 8)
+                    .lineStyle(2, 0x535f3c);
+                for (let fold = -6; fold < 20; fold += 6)
+                    graphics.lineBetween(bedX - 9, bedY + fold, bedX + 9, bedY + fold);
                 const benchX = 480 + workshopBench.position.xMeters * pixelsPerMeter;
                 const benchY = 270 + workshopBench.position.yMeters * pixelsPerMeter;
                 graphics
