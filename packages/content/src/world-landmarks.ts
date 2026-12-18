@@ -22,6 +22,7 @@ export const militaryWarehouse = Object.freeze({
 });
 
 export const workshopTap = Object.freeze({
+    supplyDurationMs: 24 * 60 * 60 * 1000,
     position: Object.freeze({ xMeters: -64, yMeters: -2 }),
 });
 

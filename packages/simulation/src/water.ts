@@ -1,7 +1,16 @@
+import { workshopTap } from '@zombi-survive/content';
 import type { ItemLocation } from '@zombi-survive/domain';
 
 import { playerInventory } from './equipment.ts';
 import { placeInventoryItem } from './inventory.ts';
+
+export const isTapRunning = ({
+    worldTimeMs,
+    connectedAtMs,
+}: {
+    readonly worldTimeMs: number;
+    readonly connectedAtMs: number;
+}): boolean => worldTimeMs - connectedAtMs < workshopTap.supplyDurationMs;
 
 export const fillBottle = ({
     locations,

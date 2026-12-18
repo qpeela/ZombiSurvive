@@ -339,6 +339,8 @@ const tapReason = (item: InventoryItem): string | null => {
     if (position === null || !isWithinPickupRange(position, target))
         return 'Подойдите к крану в мастерской.';
     if (!canReachLoot(position, target)) return 'Путь к крану перекрыт.';
+    if (isTapRunning !== true) return 'Водопровод отключён.';
+
     const filled = { ...item, servings: 1 as const };
     if (placeInventoryItem({ items: inventoryItems, item: filled, cell: item.cell }) === null)
         return 'Слишком большой вес.';
@@ -547,6 +549,7 @@ const onFlashlight = (): void => {
     updateFlashlight();
 };
 let corpses: readonly CorpseLoot[] = [];
+let isTapRunning: boolean | undefined;
 let storage: StorageLoot | null = null;
 const canReachLoot = (from: WorldPosition, to: WorldPosition): boolean =>
     scene.canReachLoot(from, to);
@@ -891,6 +894,7 @@ const connection = createWorldConnection(
         receivedGroundItem = null;
         corpses = [];
         scene.setCorpses([]);
+        isTapRunning = undefined;
         storage = null;
         scene.setStorage(null);
         confirmedPosition = null;
@@ -942,6 +946,7 @@ const connection = createWorldConnection(
         hasPickupSnapshot = true;
         corpses = snapshot.corpses ?? [];
         scene.setCorpses(corpses);
+        isTapRunning = snapshot.isTapRunning;
         storage = snapshot.storage ?? null;
         scene.setStorage(storage);
         receivedGroundItem = snapshot.groundItem;

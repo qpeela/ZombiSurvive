@@ -29,6 +29,7 @@ import {
     getDaylightPhase,
     getWorldWeather,
     initialPlayerNeeds,
+    isTapRunning,
     movementStepSeconds,
     stepWorldClock,
 } from '@zombi-survive/simulation';
@@ -83,6 +84,10 @@ export class LocalWorldRoom extends Room {
 
         const now = options.now ?? Date.now;
         this.worldTimeMs = options.soloStore?.initialWorldTimeMs ?? 0;
+        const connectedAtMs = options.soloStore?.waterConnectedAtMs;
+        const tapAt = (worldTimeMs: number): boolean =>
+            connectedAtMs !== undefined && isTapRunning({ worldTimeMs, connectedAtMs });
+        let isPublishedTapRunning = tapAt(this.worldTimeMs);
         this.lootTimers = new LocalWorldLootTimers(
             options.soloStore?.lootPoints(),
             options.soloStore?.initialLootRestocks,
@@ -173,6 +178,7 @@ export class LocalWorldRoom extends Room {
         this.onMessage(initialStateRequest, client => worldSnapshot(client.sessionId));
         const pickupSnapshot = (snapshot: MovementSnapshot): PickupSnapshot => ({
             ...this.pickup.snapshot(snapshot),
+            ...(connectedAtMs === undefined ? {} : { isTapRunning: isPublishedTapRunning }),
             restocks: this.lootTimers.snapshot(snapshot.player.position),
         });
         this.onMessage(pickupStateRequest, client =>
@@ -355,6 +361,8 @@ export class LocalWorldRoom extends Room {
                 const offline = movement.disconnectedSoloSnapshot();
                 if (offline !== null) snapshots.set('offline:solo', offline);
             }
+            const isWaterAvailable = tapAt(this.worldTimeMs);
+            const didShutOff = isPublishedTapRunning && !isWaterAvailable;
             this.pickup.step(
                 snapshots,
                 snapshot => this.combat.snapshot(snapshot).health,
@@ -372,6 +380,7 @@ export class LocalWorldRoom extends Room {
                     this.needs = result.needs;
                     return result.locations;
                 },
+                { isTapRunning: isWaterAvailable },
             );
             if (options.soloStore !== undefined) {
                 for (const { player } of snapshots.values()) {
@@ -533,6 +542,7 @@ export class LocalWorldRoom extends Room {
                 this.lootTimers.confirmSave();
             }
             const publish = (): void => {
+                isPublishedTapRunning = isWaterAvailable;
                 for (const shot of this.firearm.acceptedShots()) this.zombie.hearShot(shot);
                 for (const client of this.clients) {
                     const snapshot = snapshots.get(client.sessionId);
@@ -577,6 +587,7 @@ export class LocalWorldRoom extends Room {
             if (
                 store === undefined ||
                 (!didRest &&
+                    !didShutOff &&
                     !isCombatChanged &&
                     itemSave === null &&
                     zombieSave === null &&
@@ -594,6 +605,7 @@ export class LocalWorldRoom extends Room {
                 try {
                     if (
                         didRest ||
+                        didShutOff ||
                         isDying ||
                         expiredCorpses !== null ||
                         zombieSave !== null ||

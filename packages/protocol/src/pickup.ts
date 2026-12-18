@@ -71,6 +71,7 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly isTapRunning?: boolean;
     readonly storage?: StorageLoot;
     readonly corpses?: readonly (Corpse & { readonly items: readonly Item[] })[];
 };
@@ -290,6 +291,9 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
             ids.push(...loot.map((item: Item) => item.itemId));
         }
     }
+
+    const isTapRunning = value['isTapRunning'];
+    if (isTapRunning !== undefined && typeof isTapRunning !== 'boolean') return false;
 
     const storage = value['storage'];
     if (storage !== undefined) {

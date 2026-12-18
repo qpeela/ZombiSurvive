@@ -60,7 +60,8 @@ const warehouseLootSaveVersion = 20;
 const thirstSaveVersion = 21;
 const hungerSaveVersion = 22;
 const workshopCrateSaveVersion = 23;
-const currentSaveVersion = 24;
+const waterSupplySaveVersion = 25;
+const currentSaveVersion = waterSupplySaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -99,6 +100,7 @@ const validatePosition = (position: WorldPosition): void => {
 export class SoloWorldStore {
     readonly initialWorld: SavedSoloWorld;
     readonly initialWorldTimeMs: number;
+    readonly waterConnectedAtMs: number;
     readonly initialNeeds: PlayerNeeds;
     readonly initialLootRestocks: ReadonlyMap<string, number>;
     readonly initialItemLocations: readonly ItemLocation[];
@@ -184,6 +186,7 @@ export class SoloWorldStore {
                 version !== thirstSaveVersion &&
                 version !== hungerSaveVersion &&
                 version !== workshopCrateSaveVersion &&
+                version !== 24 &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -387,6 +390,28 @@ export class SoloWorldStore {
                     'world_time_ms'
                 ],
             );
+            if (typeof version === 'number' && version < waterSupplySaveVersion) {
+                const hasConnectionTime = this.database
+                    .prepare('PRAGMA table_info(solo_world)')
+                    .all()
+                    .some(column => column['name'] === 'water_connected_ms');
+                if (!hasConnectionTime)
+                    this.database.exec(
+                        'ALTER TABLE solo_world ADD COLUMN water_connected_ms INTEGER NOT NULL DEFAULT 0',
+                    );
+                this.database.exec(
+                    'UPDATE solo_world SET water_connected_ms = world_time_ms WHERE id = 1',
+                );
+            }
+
+            this.waterConnectedAtMs = readSavedWorldTime(
+                this.database
+                    .prepare('SELECT water_connected_ms FROM solo_world WHERE id = 1')
+                    .get()?.['water_connected_ms'],
+            );
+            if (this.waterConnectedAtMs > this.initialWorldTimeMs)
+                throw new Error('Invalid water connection time.');
+
             if (typeof version === 'number' && version < thirstSaveVersion) {
                 const hasNeeds = this.database
                     .prepare('PRAGMA table_info(solo_world)')

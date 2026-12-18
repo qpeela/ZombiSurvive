@@ -1,11 +1,22 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
 import { workshopTap, workshopWater } from '@zombi-survive/content';
 import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import { inventoryVersion, protocolVersion } from '@zombi-survive/protocol';
-import { drinkWater, fillBottle, initialPlayerNeeds } from '@zombi-survive/simulation';
+import {
+    drinkWater,
+    fillBottle,
+    initialPlayerNeeds,
+    isTapRunning,
+} from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
 import { createMovementSnapshot } from '../../apps/server/src/movement-contract.ts';
+import { SoloWorldStore } from '../../apps/server/src/solo-world-store.ts';
 
 const playerId = 'solo';
 const { itemId } = workshopWater.item;
@@ -45,10 +56,13 @@ const sessions = (position: WorldPosition) =>
 test('tap checks position at execution, life, ownership and current contents before committing once', () => {
     const pickup = new LocalWorldPickup([empty]);
     const near = sessions(workshopTap.position);
+    const step = (players: ReturnType<typeof sessions>, health = 100) => {
+        pickup.step(players, () => health, undefined, undefined, { isTapRunning: true });
+    };
     pickup.receiveSupplyUse('session', command);
-    pickup.step(sessions({ xMeters: -64, yMeters: 0 }));
+    step(sessions({ xMeters: -64, yMeters: 0 }));
     pickup.receiveSupplyUse('session', command);
-    pickup.step(near, () => 0);
+    step(near, 0);
     for (const invalid of [
         { itemId: 'gone' },
         { revision: 1 },
@@ -56,19 +70,19 @@ test('tap checks position at execution, life, ownership and current contents bef
         { inventoryVersion: -1 },
     ]) {
         pickup.receiveSupplyUse('session', { ...command, ...invalid });
-        pickup.step(near);
+        step(near);
     }
     expect(pickup.takePendingSave()).toBeNull();
 
     pickup.receiveSupplyUse('session', command);
-    pickup.step(near);
+    step(near);
     expect(pickup.takePendingSave()).toEqual([
         { ...empty, item: { ...empty.item, servings: 1, revision: 1 } },
     ]);
     pickup.confirmSave();
     for (const revision of [0, 1]) {
         pickup.receiveSupplyUse('session', { ...command, revision });
-        pickup.step(near);
+        step(near);
         expect(pickup.takePendingSave()).toBeNull();
     }
 });
@@ -109,4 +123,77 @@ test('water cannot push the backpack over its weight limit', () => {
         },
     ];
     expect(fillBottle({ locations, itemId, playerId, revision: 0 })).toBe(locations);
+});
+
+test('the last instant before shutoff permits a refill but the boundary rejects it', () => {
+    const connectedAtMs = 9 * workshopTap.supplyDurationMs;
+    const cutoff = connectedAtMs + workshopTap.supplyDurationMs;
+    const attempt = (worldTimeMs: number) => {
+        const pickup = new LocalWorldPickup([empty]);
+        pickup.receiveSupplyUse('session', command);
+        pickup.step(sessions(workshopTap.position), undefined, undefined, undefined, {
+            isTapRunning: isTapRunning({ worldTimeMs, connectedAtMs }),
+        });
+
+        return pickup.takePendingSave();
+    };
+
+    expect(attempt(cutoff - 1)?.[0]?.item).toMatchObject({ servings: 1 });
+    expect(attempt(cutoff)).toBeNull();
+    expect(attempt(cutoff + 1)).toBeNull();
+});
+
+test('a v24 world gets its own full day of supply exactly once and stays dry on restart', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-water-clock-'));
+    const path = join(directory, 'world.sqlite');
+    const connectedAtMs = 7 * workshopTap.supplyDurationMs;
+    const stores: SoloWorldStore[] = [];
+    const open = () => {
+        const store = new SoloWorldStore(path);
+        stores.push(store);
+
+        return store;
+    };
+
+    try {
+        const original = open();
+        original.savePosition(workshopTap.position, connectedAtMs);
+        original.close();
+        const db = new DatabaseSync(path);
+        try {
+            db.exec(
+                'ALTER TABLE solo_world DROP COLUMN water_connected_ms; PRAGMA user_version=24',
+            );
+        } finally {
+            db.close();
+        }
+
+        const migrated = open();
+        expect(migrated.waterConnectedAtMs).toBe(connectedAtMs);
+        const cutoff = connectedAtMs + workshopTap.supplyDurationMs;
+        migrated.savePosition(workshopTap.position, cutoff - 1);
+        migrated.close();
+
+        const before = open();
+        expect(
+            isTapRunning({
+                worldTimeMs: before.initialWorldTimeMs,
+                connectedAtMs: before.waterConnectedAtMs,
+            }),
+        ).toBe(true);
+        before.savePosition(workshopTap.position, cutoff);
+        before.close();
+
+        const after = open();
+        expect(after.waterConnectedAtMs).toBe(connectedAtMs);
+        expect(
+            isTapRunning({
+                worldTimeMs: after.initialWorldTimeMs,
+                connectedAtMs: after.waterConnectedAtMs,
+            }),
+        ).toBe(false);
+    } finally {
+        for (const store of stores) store.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
