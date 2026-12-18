@@ -15,11 +15,13 @@ import {
     type WorldPosition,
 } from '@zombi-survive/domain';
 import {
+    type AppleCommand,
     type DrinkWaterCommand,
     type EatRationCommand,
     type FillBottleCommand,
     type InventoryMoveCommand,
     inventoryVersion,
+    isAppleCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
     isFillBottleCommand,
@@ -96,6 +98,7 @@ type ItemCommand =
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
+    | AppleCommand
     | EatRationCommand
     | Exclude<MeleeCommand, { type: 'melee-attack' }>;
 
@@ -196,6 +199,7 @@ export class LocalWorldPickup {
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
             isDrinkWaterCommand(value) ||
+            isAppleCommand(value) ||
             isEatRationCommand(value) ||
             isFillBottleCommand(value) ||
             isPrepareWaterCommand(value)
@@ -246,7 +250,8 @@ export class LocalWorldPickup {
         consume: (
             input: Parameters<UseItem>[0] & {
                 readonly revision?: number;
-                readonly kind: DrinkWaterCommand['type'] | EatRationCommand['type'];
+                readonly kind:
+                    DrinkWaterCommand['type'] | EatRationCommand['type'] | AppleCommand['type'];
             },
         ) => readonly ItemLocation[] = input => input.locations,
         water: { readonly isTapRunning: boolean; rainStockMs?: number } = { isTapRunning: false },
@@ -301,7 +306,12 @@ export class LocalWorldPickup {
                 continue;
             }
 
-            if (command.type === 'drink-water' || command.type === 'eat-ration') {
+            if (
+                command.type === 'drink-water' ||
+                command.type === 'eat-ration' ||
+                command.type === 'eat-apple' ||
+                command.type === 'discard-apple'
+            ) {
                 next = consume({
                     snapshot,
                     locations: next,

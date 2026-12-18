@@ -3,10 +3,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { corpseSettings, workshopCrate } from '@zombi-survive/content';
+import {
+    corpseSettings,
+    groceryApple,
+    hungerSettings,
+    workshopCrate,
+} from '@zombi-survive/content';
 import { copyItem, type ItemLocation, type WorldPosition } from '@zombi-survive/domain';
 import { inventoryVersion, protocolVersion } from '@zombi-survive/protocol';
-import { findInventorySpace, playerInventory } from '@zombi-survive/simulation';
+import {
+    findInventorySpace,
+    isAppleSpoiled,
+    playerInventory,
+    useApple,
+} from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
@@ -14,6 +24,7 @@ import { createMovementSnapshot } from '../../apps/server/src/movement-contract.
 import {
     chunkLootForKey,
     initialChunkLootLocation,
+    initialLootAt,
 } from '../../apps/server/src/saved-chunk-loot.ts';
 import { SoloWorldStore } from '../../apps/server/src/solo-world-store.ts';
 
@@ -307,3 +318,63 @@ test.each([false, true])(
         }
     },
 );
+
+test('one harvest ages across ground, backpack, crate and an unloaded workshop', () => {
+    const harvestedAtWorldMs = 345000;
+    const initial = initialLootAt(groceryApple, harvestedAtWorldMs);
+    const pickup = new LocalWorldPickup([stock, initial]);
+    const { itemId, position } = groceryApple;
+    const take = (from: WorldPosition) => {
+        pickup.receive('session', { type: 'pickup-item', protocolVersion, itemId });
+        pickup.step(new Map([['session', movement(from)]]));
+        expect(pickup.takePendingSave()?.[1]).toMatchObject({
+            type: 'container',
+            item: { itemId, harvestedAtWorldMs },
+        });
+        pickup.confirmSave();
+    };
+    take(position);
+    pickup.receiveStoreItem('session', {
+        type: 'store-item',
+        itemId,
+        protocolVersion,
+        inventoryVersion,
+        storageId: workshopCrate.id,
+    });
+    pickup.step(new Map([['session', movement(near)]]));
+    const stored = pickup.takePendingSave();
+    expect(stored?.[1]).toEqual({
+        type: 'storage',
+        storageId: workshopCrate.id,
+        item: { kind: 'apple', itemId, harvestedAtWorldMs },
+    });
+    pickup.confirmSave();
+
+    const needs = { hungerMs: 9_000_000, thirstMs: 0, wetnessMs: 0, coldMs: 0, fatigueMs: 0 };
+    const expiry = harvestedAtWorldMs + hungerSettings.appleShelfLifeMs;
+    const input = {
+        kind: 'eat-apple' as const,
+        itemId,
+        playerId,
+        needs,
+        worldTimeMs: expiry - 1,
+        locations: pickup.stagedLocations(),
+    };
+    expect(useApple(input).locations).toBe(input.locations);
+    take(near);
+    const fresh = { ...input, locations: pickup.stagedLocations() };
+    expect(useApple({ ...fresh, kind: 'discard-apple' }).locations).toBe(fresh.locations);
+    expect(useApple({ ...fresh, playerId: 'other' }).locations).toBe(fresh.locations);
+    const eaten = useApple(fresh);
+    expect(eaten.needs.hungerMs).toBe(1_800_000);
+    expect(useApple({ ...fresh, ...eaten })).toEqual(eaten);
+
+    const expired = { ...fresh, worldTimeMs: expiry };
+    expect(isAppleSpoiled({ harvestedAtWorldMs }, expiry)).toBe(true);
+    expect(useApple(expired).locations).toBe(fresh.locations);
+    const discard = { ...expired, kind: 'discard-apple' as const };
+    const discarded = useApple(discard);
+    expect(discarded.needs).toBe(needs);
+    expect(discarded.locations[1]?.type).toBe('consumed');
+    expect(useApple({ ...discard, ...discarded }).locations).toBe(discarded.locations);
+});

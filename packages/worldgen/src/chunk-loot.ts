@@ -2,6 +2,7 @@ import {
     ammoSettings,
     chunkLootSettings,
     collisionSettings,
+    groceryApple,
     groceryCrate,
     groceryStore,
     medicalOutpost,
@@ -118,7 +119,7 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
         loot.push(workshopCrate.stock, workshopCrate.tablet);
 
     if (key.chunkX === groceryStore.chunkX && key.chunkY === groceryStore.chunkY)
-        loot.push(...groceryCrate.stock);
+        loot.push(...groceryCrate.stock, groceryApple);
 
     if (key.chunkX === rationLoot.chunkX && key.chunkY === rationLoot.chunkY)
         loot.push(rationLoot.item);

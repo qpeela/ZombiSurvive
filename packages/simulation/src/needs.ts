@@ -145,3 +145,38 @@ export const eatRation = ({ needs, locations, itemId, playerId }: ConsumeSupply)
         ),
     };
 };
+
+export const isAppleSpoiled = (
+    item: { readonly harvestedAtWorldMs: number },
+    worldTimeMs: number,
+): boolean => worldTimeMs - item.harvestedAtWorldMs >= hungerSettings.appleShelfLifeMs;
+
+export const useApple = ({
+    needs,
+    locations,
+    itemId,
+    playerId,
+    worldTimeMs,
+    kind,
+}: ConsumeSupply & {
+    readonly worldTimeMs: number;
+    readonly kind: 'eat-apple' | 'discard-apple';
+}): Consumption => {
+    const apple = locations.find(location => location.item.itemId === itemId);
+    if (apple?.type !== 'container' || apple.playerId !== playerId) return { needs, locations };
+
+    const { item } = apple;
+    if (item.kind !== 'apple') return { needs, locations };
+
+    const isDiscard = kind === 'discard-apple';
+    if (isAppleSpoiled(item, worldTimeMs) !== isDiscard) return { needs, locations };
+
+    return {
+        needs: isDiscard
+            ? needs
+            : { ...needs, hungerMs: Math.max(0, needs.hungerMs - hungerSettings.appleReliefMs) },
+        locations: locations.map(location =>
+            location === apple ? { type: 'consumed', item } : location,
+        ),
+    };
+};

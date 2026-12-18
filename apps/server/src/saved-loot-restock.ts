@@ -17,6 +17,7 @@ export const readSavedRestocks = (
             .filter(
                 point =>
                     point.kind !== 'waterBottle' &&
+                    point.kind !== 'apple' &&
                     point.kind !== 'ration' &&
                     point.kind !== 'waterTablet' &&
                     point.itemId !== workshopCrate.stock.itemId,

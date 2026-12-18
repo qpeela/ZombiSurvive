@@ -88,6 +88,13 @@ export const groceryCrate = Object.freeze({
 export const isGroceryStock = (itemId: string): boolean =>
     groceryCrate.stock.some(item => item.itemId === itemId);
 
+export const groceryApple = Object.freeze({
+    itemId: 'chunk-loot-v1:1:1:grocery-apple',
+    kind: 'apple',
+    harvestedAtWorldMs: 0,
+    position: Object.freeze({ xMeters: 65, yMeters: 65.5 }),
+} satisfies GroundItem);
+
 export const groceryStore = Object.freeze({
     id: 'grocery-store',
     name: 'Продуктовый магазин',

@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import {
     coldSettings,
     fatigueSettings,
+    groceryApple,
     hungerSettings,
     movementSettings,
     rainBarrel,
@@ -606,3 +607,70 @@ test('cold slows confirmed walking and daylight removes the penalty while the co
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+for (const spoiled of [false, true]) {
+    test(`an apple can only be ${spoiled ? 'discarded after expiry' : 'eaten while fresh'} and stays gone on restart`, async ({
+        page,
+    }) => {
+        const directory = mkdtempSync(join(tmpdir(), 'zombi-apple-'));
+        const path = join(directory, 'world.sqlite');
+        const store = new SoloWorldStore(path);
+        store.savePosition(groceryApple.position, 0, {
+            thirstMs: 0,
+            hungerMs: 4 * 3_600_000,
+            fatigueMs: 0,
+        });
+        store.close();
+        let host = startHost(path);
+        const load = async () => {
+            await expect.poll(host.output).toContain('Local world ready');
+            await page.goto(origin);
+            await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+        };
+        try {
+            await load();
+            const take = page.getByRole('button', { name: 'Взять: Яблоко', exact: true });
+            await take.click();
+            await openInventory(page);
+            const apple = page.getByRole('button', { name: /^Переместить: Яблоко/ });
+            await apple.focus();
+            await expect(page.locator('#item-details')).toContainText('Свежее');
+            if (spoiled) {
+                await host.stop('SIGKILL');
+                const saved = new SoloWorldStore(path);
+                saved.savePosition(
+                    groceryApple.position,
+                    saved.initialWorldTimeMs + hungerSettings.appleShelfLifeMs,
+                );
+                saved.close();
+                host = startHost(path);
+                await load();
+                await openInventory(page);
+                await apple.focus();
+                await expect(page.locator('#item-details')).toContainText('Испорчено');
+            }
+            await apple.press('Shift+F10');
+            const eat = page.getByRole('menuitem', { name: 'Съесть', exact: true });
+            const discard = page.getByRole('menuitem', { name: 'Выбросить', exact: true });
+            if (spoiled) {
+                await expect(eat).toBeDisabled();
+                await discard.click();
+            } else {
+                await expect(discard).toHaveCount(0);
+                await eat.click();
+            }
+            await expect(apple).toHaveCount(0);
+            await host.stop('SIGKILL');
+            host = startHost(path);
+            await load();
+            await openInventory(page);
+            await expect(page.locator('#inventory')).toHaveText('Контейнер: предметов 4');
+            await expect(apple).toHaveCount(0);
+            await expect(take).toHaveCount(0);
+            await expect(page.locator('#hunger-status')).toBeVisible({ visible: spoiled });
+        } finally {
+            await host.stop('SIGTERM');
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+}

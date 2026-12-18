@@ -39,7 +39,7 @@ import {
 import {
     chunkLootForKey,
     chunkLootKeyFromItemId,
-    initialChunkLootLocation,
+    initialLootAt,
     isWarehouseLootId,
     readSavedLootChunks,
 } from './saved-chunk-loot.ts';
@@ -71,7 +71,7 @@ const waterSupplySaveVersion = 25;
 const rainCollectorSaveVersion = 26;
 const tabletSaveVersion = 27;
 const grocerySaveVersion = 28;
-const currentSaveVersion = grocerySaveVersion;
+const currentSaveVersion = 29;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -209,6 +209,7 @@ export class SoloWorldStore {
                 version !== waterSupplySaveVersion &&
                 version !== rainCollectorSaveVersion &&
                 version !== tabletSaveVersion &&
+                version !== grocerySaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -291,9 +292,11 @@ export class SoloWorldStore {
                         const isNewTablet =
                             version < tabletSaveVersion &&
                             item.itemId === workshopCrate.tablet.itemId;
+                        const isNewApple = version < 29 && item.kind === 'apple';
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            isNewApple ||
                             isNewGrocery ||
                             isNewTablet ||
                             isNewBandage ||
@@ -419,6 +422,11 @@ export class SoloWorldStore {
                     'world_time_ms'
                 ],
             );
+            for (const { item } of this.initialItemLocations) {
+                if (item.kind === 'apple' && item.harvestedAtWorldMs > this.initialWorldTimeMs)
+                    throw new Error('Solo save contains a future harvest.');
+            }
+
             if (typeof version === 'number' && version < waterSupplySaveVersion) {
                 const hasConnectionTime = this.database
                     .prepare('PRAGMA table_info(solo_world)')
@@ -576,7 +584,7 @@ export class SoloWorldStore {
                     ...chunkLootAdditions.map((item): ItemLocation =>
                         isCrateFull && item.itemId === workshopCrate.tablet.itemId
                             ? { type: 'ground', item }
-                            : initialChunkLootLocation(item),
+                            : initialLootAt(item, this.initialWorldTimeMs),
                     ),
                 ];
                 this.database

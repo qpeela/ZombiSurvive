@@ -15,6 +15,7 @@ export const itemDefinitions = Object.freeze({
     pistol: Object.freeze({ name: 'Пистолет 9 мм', columns: 2, rows: 1, weightGrams: 800 }),
     waterTablet: Object.freeze({ name: 'Таблетка для воды', columns: 1, rows: 1, weightGrams: 10 }),
     waterBottle: Object.freeze({ name: 'Бутылка воды', columns: 1, rows: 1, weightGrams: 100 }),
+    apple: Object.freeze({ name: 'Яблоко', columns: 1, rows: 1, weightGrams: 100 }),
     ration: Object.freeze({ name: 'Готовый паёк', columns: 1, rows: 1, weightGrams: 80 }),
     bandage: Object.freeze({ name: 'Бинт', columns: 2, rows: 1, weightGrams: 100 }),
     club: Object.freeze({ name: 'Дубинка', columns: 1, rows: 1, weightGrams: 400 }),

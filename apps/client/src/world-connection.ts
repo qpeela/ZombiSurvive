@@ -104,6 +104,7 @@ export const createWorldConnection = (
     fillBottle: (itemId: string, revision: number) => void;
     prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
     collectRain: (itemId: string, revision: number) => void;
+    useApple: (itemId: string, type: 'eat-apple' | 'discard-apple') => void;
     eatRation: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendRest: (type: RestCommand['type']) => void;
@@ -612,7 +613,10 @@ export const createWorldConnection = (
                   readonly itemId: string;
                   readonly revision: number;
               }
-            | { readonly type: 'eat-ration' | 'use-bandage'; readonly itemId: string }
+            | {
+                  readonly type: 'eat-apple' | 'discard-apple' | 'eat-ration' | 'use-bandage';
+                  readonly itemId: string;
+              }
             | Omit<PrepareWaterCommand, 'protocolVersion' | 'inventoryVersion'>,
     ): void => {
         if (!isReady || activeRoom === null) return;
@@ -752,6 +756,9 @@ export const createWorldConnection = (
         },
         drinkWater: (itemId, revision) => {
             useInventoryItem({ type: 'drink-water', itemId, revision });
+        },
+        useApple: (itemId, type) => {
+            useInventoryItem({ type, itemId });
         },
         eatRation: itemId => {
             useInventoryItem({ type: 'eat-ration', itemId });
