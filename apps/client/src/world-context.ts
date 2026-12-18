@@ -1,12 +1,17 @@
+import type { WorkshopAction } from '@zombi-survive/domain';
+
 import type { LootSource } from './loot-highlight';
 
-export type WorldContextSource = LootSource | { readonly kind: 'bench'; readonly id: string };
+export type WorldContextSource =
+    LootSource | { readonly kind: 'bench' | WorkshopAction['action']; readonly id: string };
 
 const actionLabels = {
     ground: 'Взять',
     corpse: 'Открыть вещи',
     storage: 'Открыть ящик',
     bench: 'Передохнуть',
+    'open-door': 'Открыть дверь',
+    'close-door': 'Закрыть дверь',
 };
 
 type Target = WorldContextSource & {
@@ -75,7 +80,7 @@ export const createWorldContext = ({
         const target = readSelected();
         if (target === undefined || target.reason !== null) return;
 
-        close();
+        if (target.kind !== 'close-door') close();
         onAction(target);
     };
     const onOutsidePointer = (event: PointerEvent): void => {

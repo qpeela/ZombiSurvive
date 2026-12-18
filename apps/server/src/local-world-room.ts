@@ -5,16 +5,19 @@ import {
     combatSettings,
     corpseSettings,
     movementSettings,
+    pickupSettings,
     rainBarrel,
     restSettings,
+    workshopDoor,
     worldGenerationSettings,
 } from '@zombi-survive/content';
-import type { Corpse } from '@zombi-survive/domain';
+import type { Corpse, WorkshopAction } from '@zombi-survive/domain';
 import {
     initialStateRequest,
     isCurrentLifeCommand,
     isRespawnCommand,
     isRestCommand,
+    isWorkshopCommand,
     localWorldRoomId,
     type MovementSnapshot,
     type PickupSnapshot,
@@ -24,12 +27,14 @@ import {
     advanceCold,
     advanceNeeds,
     advanceWetness,
+    changeDoor,
     drinkWater,
     eatRation,
     findRespawnPosition,
     getDaylightPhase,
     getWorldWeather,
     initialPlayerNeeds,
+    isDoorOccupied,
     isTapRunning,
     movementStepSeconds,
     rainStockAt,
@@ -67,6 +72,8 @@ export class LocalWorldRoom extends Room {
     private access: WorldAccess | null = null;
     private saveTimer: ReturnType<typeof setInterval> | undefined;
     private isStopping = false;
+    private workshopInput: { readonly sessionId: string; readonly command: WorkshopAction } | null =
+        null;
     private worldTimeMs = 0;
     private needs = initialPlayerNeeds;
     private offlineVulnerabilityTicks = 0;
@@ -178,11 +185,36 @@ export class LocalWorldRoom extends Room {
             this.saveTimer = setInterval(this.save, 1000);
         }
 
-        const worldSnapshot = (sessionId: string): MovementSnapshot => ({
-            ...movement.snapshot(sessionId),
+        let workshop = options.soloStore?.initialWorkshop;
+        const worldSnapshot = (snapshot: MovementSnapshot): MovementSnapshot => ({
+            ...snapshot,
             worldTimeMs: this.worldTimeMs,
+            ...(workshop === undefined
+                ? {}
+                : {
+                      workshop,
+                      doorOccupied:
+                          workshop.doorOpen &&
+                          Math.abs(
+                              snapshot.player.position.xMeters - workshopDoor.position.xMeters,
+                          ) <= pickupSettings.rangeMeters &&
+                          isDoorOccupied(snapshot.player.position, this.zombie.spawnBlockers()),
+                  }),
         });
-        this.onMessage(initialStateRequest, client => worldSnapshot(client.sessionId));
+        this.onMessage(initialStateRequest, client => {
+            this.pendingStep?.();
+            return worldSnapshot(movement.snapshot(client.sessionId));
+        });
+        this.onMessage<unknown>('workshop-action', (client, value) => {
+            if (
+                workshop === undefined ||
+                client.auth !== soloPlayerId ||
+                this.combat.health(soloPlayerId) <= 0
+            )
+                return;
+            if (isCurrentLifeCommand(value, lifeRevision) && isWorkshopCommand(value))
+                this.workshopInput = { sessionId: client.sessionId, command: value };
+        });
         const pickupSnapshot = (snapshot: MovementSnapshot): PickupSnapshot => ({
             ...this.pickup.snapshot(snapshot),
             ...(connectedAtMs === undefined
@@ -194,7 +226,7 @@ export class LocalWorldRoom extends Room {
             restocks: this.lootTimers.snapshot(snapshot.player.position),
         });
         this.onMessage(pickupStateRequest, client =>
-            pickupSnapshot(movement.snapshot(client.sessionId)),
+            pickupSnapshot(worldSnapshot(movement.snapshot(client.sessionId))),
         );
         for (const type of ['equip-weapon', 'unequip-weapon']) {
             this.onMessage<unknown>(type, (client, value) => {
@@ -287,6 +319,8 @@ export class LocalWorldRoom extends Room {
             const previousWorldTimeMs = this.worldTimeMs;
             this.worldTimeMs = stepWorldClock(this.worldTimeMs, movementStepSeconds);
             const nowMs = now();
+            const workshopInput = this.workshopInput;
+            this.workshopInput = null;
             const expectedLife = pendingRespawn;
             pendingRespawn = null;
             const storeForRespawn = options.soloStore;
@@ -368,14 +402,35 @@ export class LocalWorldRoom extends Room {
                 movement.setNeedsEffects(soloPlayerId, this.needs);
             }
 
+            let nextWorkshop = workshop;
+            if (
+                workshop !== undefined &&
+                workshopInput !== null &&
+                this.combat.health(soloPlayerId) > 0
+            ) {
+                nextWorkshop = changeDoor({
+                    workshop,
+                    command: workshopInput.command,
+                    player: movement.soloPosition(),
+                    zombies: this.zombie.spawnBlockers(),
+                });
+            }
+            const didChangeWorkshop = nextWorkshop !== workshop;
             const expiredCorpses = this.pickup.stageExpiry(nowMs);
             movement.step(
                 playerId => this.combat.health(playerId),
                 playerId => this.pickup.weightGrams(playerId),
+                nextWorkshop,
             );
 
             const snapshots = new Map(
-                this.clients.map(client => [client.sessionId, worldSnapshot(client.sessionId)]),
+                this.clients.map(client => [
+                    client.sessionId,
+                    {
+                        ...movement.snapshot(client.sessionId),
+                        ...(nextWorkshop === undefined ? {} : { workshop: nextWorkshop }),
+                    },
+                ]),
             );
             if (this.offlineVulnerabilityTicks > 0) {
                 const offline = movement.disconnectedSoloSnapshot();
@@ -436,6 +491,7 @@ export class LocalWorldRoom extends Room {
             const zombie = this.zombie.step(
                 snapshots,
                 playerId => this.combat.health(playerId) > 0,
+                nextWorkshop,
             );
             this.melee.step({
                 ...zombie,
@@ -551,6 +607,9 @@ export class LocalWorldRoom extends Room {
             this.lootTimers.stage(this.pickup.stagedLocations(), this.worldTimeMs);
             const timerSave = this.lootTimers.pendingSave();
             const worldProgress = {
+                ...(didChangeWorkshop && nextWorkshop !== undefined
+                    ? { workshop: nextWorkshop }
+                    : {}),
                 needs: this.needs,
                 worldTimeMs: this.worldTimeMs,
                 ...(didDrawRain ? { rainStockMs: water.rainStockMs } : {}),
@@ -569,6 +628,7 @@ export class LocalWorldRoom extends Room {
                 this.lootTimers.confirmSave();
             }
             const publish = (): void => {
+                workshop = nextWorkshop;
                 if (didDrawRain)
                     collector = {
                         worldTimeMs: worldProgress.worldTimeMs,
@@ -582,7 +642,7 @@ export class LocalWorldRoom extends Room {
                     const meleeState = meleeStates.get(client.sessionId);
 
                     if (snapshot !== undefined && meleeState !== undefined) {
-                        client.send('movement-snapshot', snapshot);
+                        client.send('movement-snapshot', worldSnapshot(snapshot));
                         client.send('pickup-state', pickupSnapshot(snapshot));
                         client.send('zombie-state', this.zombie.snapshot(snapshot));
                         client.send('health-state', {
@@ -619,7 +679,8 @@ export class LocalWorldRoom extends Room {
 
             if (
                 store === undefined ||
-                (!didRest &&
+                (!didChangeWorkshop &&
+                    !didRest &&
                     !didShutOff &&
                     !didDrawRain &&
                     !isCombatChanged &&
@@ -638,6 +699,7 @@ export class LocalWorldRoom extends Room {
                 this.pendingStep = null;
                 try {
                     if (
+                        didChangeWorkshop ||
                         didRest ||
                         didShutOff ||
                         didDrawRain ||
@@ -651,7 +713,7 @@ export class LocalWorldRoom extends Room {
                         store.saveCombat(
                             nextCombat,
                             itemSave ?? undefined,
-                            deathPosition,
+                            didChangeWorkshop ? movement.soloPosition() : deathPosition,
                             isDying || expiredCorpses !== null ? nextCorpses : undefined,
                             zombieSave ?? undefined,
                             positionSave ?? undefined,
@@ -716,6 +778,7 @@ export class LocalWorldRoom extends Room {
     }
 
     override onLeave(client: Client): void {
+        if (this.workshopInput?.sessionId === client.sessionId) this.workshopInput = null;
         this.rest.loseControl(client.sessionId, this.worldTimeMs);
         this.movement?.leave(client.sessionId);
         this.pickup.leave(client.sessionId);

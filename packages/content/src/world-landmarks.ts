@@ -121,3 +121,14 @@ export const worldLandmarks = Object.freeze([
         }),
     }),
 ] as const);
+
+export const workshopDoor = Object.freeze({
+    position: Object.freeze({ xMeters: -65, yMeters: -4 }),
+    obstacle: Object.freeze({
+        id: 'workshop-door',
+        minXMeters: -66.5,
+        maxXMeters: -63.5,
+        minYMeters: -4.2,
+        maxYMeters: -3.8,
+    }),
+});

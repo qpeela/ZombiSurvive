@@ -19,6 +19,7 @@ import {
     staminaEffectsFromNeeds,
     stepPlayerMovement,
     stepPlayerToward,
+    worldObstacles,
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
@@ -213,6 +214,7 @@ export class LocalWorldMovement {
     step(
         health: (playerId: string) => number = () => 100,
         carriedWeight?: (playerId: string) => number,
+        workshop?: MovementSnapshot['workshop'],
     ): void {
         this.tick++;
         const pending = [...this.sessions.entries()]
@@ -267,7 +269,7 @@ export class LocalWorldMovement {
             positions: [...this.players.values()].map(input => input.player.position),
             previousChunks: this.chunks,
         });
-        const obstacles = this.chunks.flatMap(chunk => chunk.obstacles);
+        const obstacles = worldObstacles(this.chunks, workshop);
 
         for (const player of this.players.values()) {
             if (carriedWeight !== undefined)

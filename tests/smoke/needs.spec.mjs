@@ -19,6 +19,7 @@ import {
     workshopBench,
     workshopCanopy,
     workshopCrate,
+    workshopDoor,
     workshopTap,
     workshopWater,
 } from '@zombi-survive/content';
@@ -28,7 +29,7 @@ import {
     initialChunkLootLocation,
 } from '../../apps/server/dist/saved-chunk-loot.js';
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
-import { movePlayerTo } from '../fixtures/game-controls.mjs';
+import { aimWorld, clickWorld, movePlayerTo } from '../fixtures/game-controls.mjs';
 import { openInventory } from '../fixtures/game-panels.mjs';
 
 const origin = 'http://127.0.0.1:3159';
@@ -674,3 +675,58 @@ for (const spoiled of [false, true]) {
         }
     });
 }
+
+test('workshop door refuses an occupied threshold and blocks a walk and sight until reopened after restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-door-'));
+    const path = join(directory, 'world.sqlite');
+    const door = workshopDoor.position;
+    const outside = { ...door, yMeters: door.yMeters - 1.25 };
+    const inside = { ...door, yMeters: door.yMeters + 1 };
+    const store = new SoloWorldStore(path);
+    store.savePosition(door);
+    store.close();
+    let host = startHost(path);
+    const canvas = page.locator('canvas');
+    const load = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(canvas).toHaveAttribute('data-player-visible', 'true');
+    };
+    const menu = async () => {
+        await aimWorld({ page, position: door });
+        await page.locator('#game').press('e');
+    };
+    const close = page.getByRole('button', { name: 'Закрыть дверь', exact: true });
+    const wall = /workshop-door/;
+    const water = page.getByRole('button', { name: 'Взять: Бутылка воды', exact: true });
+    try {
+        await load();
+        await menu();
+        await expect(close).toBeDisabled();
+        await expect(page.locator('#world-context')).toContainText('Проём занят');
+        await page.keyboard.press('Escape');
+        await movePlayerTo({ page, position: outside });
+        await expect(water).toBeVisible();
+        await menu();
+        await close.click();
+        await expect(canvas).toHaveAttribute('data-obstacles', wall);
+        await expect(water).toHaveCount(0);
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await load();
+        await expect(canvas).toHaveAttribute('data-obstacles', wall);
+        await clickWorld({ page, position: inside });
+        const y = async () => Number(await page.getByRole('status').getAttribute('data-y-meters'));
+        await expect.poll(y).toBeCloseTo(-4.55, 2);
+        await menu();
+        await page.getByRole('button', { name: 'Открыть дверь', exact: true }).click();
+        await expect(canvas).not.toHaveAttribute('data-obstacles', wall);
+        await movePlayerTo({ page, position: inside });
+        await expect(water).toBeEnabled();
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

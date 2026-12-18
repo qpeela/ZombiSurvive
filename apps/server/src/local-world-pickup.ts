@@ -54,18 +54,20 @@ import {
     playerInventory,
     prepareWater,
     transferWeapon,
+    worldObstacles,
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 import { copyItemLocation } from './saved-item.ts';
 
-const canReachSource = (from: WorldPosition, to: WorldPosition): boolean => {
+const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): boolean => {
+    const from = snapshot.player.position;
     const chunks = loadWorldChunks({ positions: [from, to], previousChunks: [] });
 
     return canReachPickupPosition({
         from,
         to,
-        obstacles: chunks.flatMap(chunk => chunk.obstacles),
+        obstacles: worldObstacles(chunks, snapshot.workshop),
     });
 };
 
@@ -289,8 +291,7 @@ export class LocalWorldPickup {
                     ? stockMs >= rainBarrel.rainMsPerServing
                     : water.isTapRunning;
                 const source = isRainwater ? rainBarrel : workshopTap;
-                if (!available || !canReachSource(snapshot.player.position, source.position))
-                    continue;
+                if (!available || !canReachSource(snapshot, source.position)) continue;
 
                 const filled = fillBottle({
                     locations: next,
@@ -390,10 +391,13 @@ export class LocalWorldPickup {
                 location,
                 player: snapshot.player,
                 itemId: command.itemId,
-                obstacles: loadWorldChunks({
-                    positions: [snapshot.player.position, sourcePosition],
-                    previousChunks: [],
-                }).flatMap(chunk => chunk.obstacles),
+                obstacles: worldObstacles(
+                    loadWorldChunks({
+                        positions: [snapshot.player.position, sourcePosition],
+                        previousChunks: [],
+                    }),
+                    snapshot.workshop,
+                ),
                 items,
             });
 
@@ -435,7 +439,7 @@ export class LocalWorldPickup {
         if (locations.filter(inStorage(workshopCrate.id)).length >= workshopCrate.capacity)
             return locations;
 
-        if (!canReachSource(snapshot.player.position, workshopCrate.position)) return locations;
+        if (!canReachSource(snapshot, workshopCrate.position)) return locations;
 
         return locations.map(candidate =>
             candidate === location
@@ -484,7 +488,8 @@ export class LocalWorldPickup {
         return hands !== null && isWeaponId(hands.kind) ? hands.kind : null;
     }
 
-    private visibleStorage(position: WorldPosition): StorageLoot | undefined {
+    private visibleStorage(snapshot: MovementSnapshot): StorageLoot | undefined {
+        const position = snapshot.player.position;
         // The visibility radii of these two landmarks cannot overlap.
         const crate = crates.find(
             candidate =>
@@ -503,7 +508,7 @@ export class LocalWorldPickup {
             observer: position,
             target: crate.position,
             phase: null,
-            obstacles: chunks.flatMap(chunk => chunk.obstacles),
+            obstacles: worldObstacles(chunks, snapshot.workshop),
         });
         if (!isVisible) return;
 
@@ -531,7 +536,7 @@ export class LocalWorldPickup {
             .filter(location => distance(location.item) <= worldLootSettings.visibilityMeters)
             .sort((first, second) => distance(first.item) - distance(second.item))[0];
         const playerId = movement.player.playerId;
-        const storage = this.visibleStorage(position);
+        const storage = this.visibleStorage(movement);
 
         return {
             ...(storage === undefined ? {} : { storage }),

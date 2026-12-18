@@ -5,6 +5,7 @@ import {
     isMeleeWeaponId,
     type PlayerMovementState,
     type WeaponId,
+    type WorkshopState,
     type WorldPosition,
     type ZombieState,
 } from '@zombi-survive/domain';
@@ -18,6 +19,7 @@ import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
 import { meleeEffectDurationMs, MeleeFeedback } from './melee-feedback';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
+import type { WorldContextSource } from './world-context';
 import { WorldLighting } from './world-lighting';
 import { WorldTerrain } from './world-terrain';
 import { WorldWeatherVisual } from './world-weather';
@@ -56,6 +58,7 @@ export class BootScene extends Scene {
     private readonly otherMarkers = new Map<string, CharacterVisual>();
     private zombies: readonly ZombieState[] = [];
     private readonly zombieMarkers = new Map<string, CharacterVisual>();
+    workshop: WorkshopState | undefined;
     private terrain: WorldTerrain | null = null;
 
     private corpses: readonly Corpse[] = [];
@@ -266,9 +269,10 @@ export class BootScene extends Scene {
 
     getContextScreenPoint(
         position: WorldPosition,
-        kind: LootSource['kind'] | 'bench',
+        kind: WorldContextSource['kind'],
     ): { x: number; y: number; pointerDistance: number } | null {
-        if (this.terrain === null || !this.canSee(position)) return null;
+        const isDoor = kind === 'open-door' || kind === 'close-door';
+        if (this.terrain === null || (!isDoor && !this.canSee(position))) return null;
 
         const camera = this.cameras.main;
         const target = {
@@ -281,7 +285,7 @@ export class BootScene extends Scene {
         const y = target.y - camera.scrollY;
         const pointer = this.input.activePointer;
         const bounds =
-            kind === 'bench'
+            kind === 'bench' || isDoor
                 ? { left: -16, top: -10, width: 32, height: 20 }
                 : lootOutlineSizes[kind];
         const dx = pointer.x - x;
@@ -818,7 +822,7 @@ export class BootScene extends Scene {
             return;
         }
 
-        this.terrain?.update(player?.position ?? null);
+        this.terrain?.update(player?.position ?? null, this.workshop);
         this.marker.setVisible(player !== null && this.isAlive);
         this.game.canvas.dataset['playerVisible'] = String(player !== null && this.isAlive);
 

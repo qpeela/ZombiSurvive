@@ -1,9 +1,12 @@
 import type {
     MovementDirection,
     PlayerMovementState,
+    WorkshopAction,
+    WorkshopState,
     WorldId,
     WorldPosition,
 } from '@zombi-survive/domain';
+import { isWorkshopState } from '@zombi-survive/domain';
 
 export const protocolVersion = 5;
 export const maxWorldPlayers = 8;
@@ -59,6 +62,8 @@ export const isMovementTargetCommand = (value: unknown): value is MovementTarget
 
 export type MovementSnapshot = {
     readonly type: 'movement-snapshot';
+    readonly workshop?: WorkshopState;
+    readonly doorOccupied?: boolean;
     readonly worldTimeMs?: number;
     readonly protocolVersion: typeof protocolVersion;
     readonly worldId: WorldId;
@@ -215,6 +220,9 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     const isValidWorldId = isId(value['worldId']);
     const sequence = value['lastProcessedInputSequence'];
     const isValidAcknowledgement = sequence === null || isSequence(sequence);
+    if (value['workshop'] !== undefined && !isWorkshopState(value['workshop'])) return false;
+    if (value['doorOccupied'] !== undefined && typeof value['doorOccupied'] !== 'boolean')
+        return false;
     const worldTime = value['worldTimeMs'];
     const isValidWorldTime =
         worldTime === undefined ||
@@ -283,3 +291,23 @@ export const copyMovementPlayer = (player: PlayerMovementState): PlayerMovementS
     noiseRadiusMeters: player.noiseRadiusMeters,
     position: { xMeters: player.position.xMeters, yMeters: player.position.yMeters },
 });
+
+export const isWorkshopCommand = (
+    value: unknown,
+): value is WorkshopAction & {
+    readonly type: 'workshop-action';
+    readonly protocolVersion: typeof protocolVersion;
+} => {
+    if (
+        !isRecord(value) ||
+        value['type'] !== 'workshop-action' ||
+        value['protocolVersion'] !== protocolVersion
+    )
+        return false;
+    const isAction = value['action'] === 'open-door' || value['action'] === 'close-door';
+    const revision = value['revision'];
+
+    return (
+        isAction && typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+    );
+};

@@ -38,6 +38,7 @@ export {
     type MovementTargetCommand,
     protocolVersion,
 } from './movement.ts';
+export { isWorkshopCommand } from './movement.ts';
 export {
     type AppleCommand,
     type DrinkWaterCommand,

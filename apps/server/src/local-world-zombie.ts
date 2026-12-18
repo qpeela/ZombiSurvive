@@ -14,6 +14,7 @@ import {
     movementStepSeconds,
     stepGunshotInvestigation,
     stepZombie,
+    worldObstacles,
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
@@ -122,6 +123,7 @@ export class LocalWorldZombie {
     step(
         snapshots: ReadonlyMap<string, MovementSnapshot>,
         isLiving: (playerId: string) => boolean = () => true,
+        workshop?: MovementSnapshot['workshop'],
     ): {
         zombies: readonly ZombieState[];
         obstacles: readonly WorldObstacle[];
@@ -167,7 +169,7 @@ export class LocalWorldZombie {
             }
         }
         const living = players.filter(player => isLiving(player.playerId));
-        const obstacles = this.chunks.flatMap(chunk => chunk.obstacles);
+        const obstacles = worldObstacles(this.chunks, workshop);
         const activeZombies: ZombieState[] = [];
         for (const [id, zombie] of this.zombies) {
             if (!this.isLoaded(zombie.position)) {
