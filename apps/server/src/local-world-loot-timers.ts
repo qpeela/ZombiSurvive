@@ -21,6 +21,7 @@ export class LocalWorldLootTimers {
             const isFiniteSupply =
                 point.kind === 'waterBottle' ||
                 point.kind === 'ration' ||
+                point.kind === 'waterTablet' ||
                 point.itemId === workshopCrate.stock.itemId;
             if (isFiniteSupply) continue;
             if (!this.points.has(point.itemId))

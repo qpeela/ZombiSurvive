@@ -391,6 +391,22 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         const stockLabel = isNearBarrel
             ? ` · ${String(rainServings)}/${String(rainBarrel.capacity)}`
             : '';
+        const tablet = inventoryItems.find(candidate => candidate.kind === 'waterTablet');
+        const treatment: InventoryContextAction[] = [];
+        if (item.isRainwater === true && item.revision !== undefined) {
+            const { revision } = item;
+            treatment.push({
+                id: `prepare-${String(revision)}`,
+                label: 'Подготовить воду',
+                confirmation: 'Потратить одну таблетку',
+                unavailable: tablet === undefined ? 'Нужна таблетка для воды.' : null,
+                run: () => {
+                    if (lifeState === 'alive' && tablet !== undefined)
+                        connection.prepareWater({ itemId, tabletId: tablet.itemId, revision });
+                },
+            });
+        }
+
         const drinkReason = item.servings > 0 ? null : 'Бутылка пуста.';
 
         return [
@@ -403,6 +419,7 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                     if (lifeState === 'alive') connection.drinkWater(itemId, item.revision ?? 0);
                 },
             },
+            ...treatment,
             {
                 id: 'fill',
                 label: 'Наполнить из крана',

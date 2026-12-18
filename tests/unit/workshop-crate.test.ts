@@ -88,7 +88,7 @@ test('an already visited workshop gains one crate supply on migration and retain
         const oldLocations = [
             ...store.initialItemLocations,
             ...chunkLootForKey('-1,0')
-                .filter(item => item.itemId !== stock.item.itemId)
+                .filter(item => item.kind !== 'waterTablet' && item.itemId !== stock.item.itemId)
                 .map(initialChunkLootLocation),
         ];
         store.close();
@@ -263,3 +263,47 @@ test('a stored pistol keeps its instance and magazine through death, restart and
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test.each([false, true])(
+    'v26 workshop gains only one tablet and preserves all deposits (full %s)',
+    isFull => {
+        const directory = mkdtempSync(join(tmpdir(), 'zombi-tablet-'));
+        const path = join(directory, 'world.sqlite');
+        let store = new SoloWorldStore(path);
+        try {
+            const oldWorkshop = chunkLootForKey('-1,0')
+                .filter(item => item.kind !== 'waterTablet')
+                .map(initialChunkLootLocation);
+            const oldBackpack = store.initialItemLocations.map((location): ItemLocation => {
+                if (!isFull || location.type !== 'container' || location.item.kind === 'axe')
+                    return location;
+
+                return { type: 'storage', storageId: workshopCrate.id, item: location.item };
+            });
+            const before = [...oldBackpack, ...oldWorkshop];
+            store.close();
+            const db = new DatabaseSync(path);
+            try {
+                db.prepare('UPDATE solo_world SET loot_chunks=?,item_location=? WHERE id=1').run(
+                    JSON.stringify(['-1,0']),
+                    JSON.stringify(before),
+                );
+                db.exec('PRAGMA user_version=26');
+            } finally {
+                db.close();
+            }
+
+            const added = isFull
+                ? { type: 'ground', item: workshopCrate.tablet }
+                : initialChunkLootLocation(workshopCrate.tablet);
+            for (let index = 0; index < 2; index++) {
+                store = new SoloWorldStore(path);
+                expect(store.initialItemLocations).toEqual([...before, added]);
+                store.close();
+            }
+        } finally {
+            store.close();
+            rmSync(directory, { recursive: true, force: true });
+        }
+    },
+);

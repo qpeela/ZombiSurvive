@@ -53,6 +53,11 @@ export const workshopCrate = Object.freeze({
     chunkX: -1,
     chunkY: 0,
     position: workshopCratePosition,
+    tablet: Object.freeze({
+        itemId: 'chunk-loot-v1:-1:0:water-tablet',
+        kind: 'waterTablet',
+        position: workshopCratePosition,
+    } satisfies GroundItem),
     stock: Object.freeze({
         itemId: 'chunk-loot-v1:-1:0:crate-bandage',
         kind: 'bandage',

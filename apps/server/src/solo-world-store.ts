@@ -68,7 +68,8 @@ const hungerSaveVersion = 22;
 const workshopCrateSaveVersion = 23;
 const waterSupplySaveVersion = 25;
 const rainCollectorSaveVersion = 26;
-const currentSaveVersion = rainCollectorSaveVersion;
+const tabletSaveVersion = 27;
+const currentSaveVersion = tabletSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -204,6 +205,7 @@ export class SoloWorldStore {
                 version !== workshopCrateSaveVersion &&
                 version !== 24 &&
                 version !== waterSupplySaveVersion &&
+                version !== rainCollectorSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -283,7 +285,11 @@ export class SoloWorldStore {
                         const isNewCrateStock =
                             version < workshopCrateSaveVersion &&
                             item.itemId === workshopCrate.stock.itemId;
+                        const isNewTablet =
+                            version < tabletSaveVersion &&
+                            item.itemId === workshopCrate.tablet.itemId;
                         const isNewLoot =
+                            isNewTablet ||
                             isNewBandage ||
                             isNewWarehouseLoot ||
                             isNewWater ||
@@ -552,10 +558,20 @@ export class SoloWorldStore {
                 this.lootPoints(),
             );
             if (chunkLootAdditions.length > 0) {
+                // A full pre-v27 crate keeps all four deposits. Its new tablet sits on the lid.
+                const isCrateFull =
+                    this.initialItemLocations.filter(
+                        location =>
+                            location.type === 'storage' && location.storageId === workshopCrate.id,
+                    ).length >= workshopCrate.capacity;
                 this.worldLoot = [...this.worldLoot, ...chunkLootAdditions];
                 this.initialItemLocations = [
                     ...this.initialItemLocations,
-                    ...chunkLootAdditions.map(initialChunkLootLocation),
+                    ...chunkLootAdditions.map((item): ItemLocation =>
+                        isCrateFull && item.itemId === workshopCrate.tablet.itemId
+                            ? { type: 'ground', item }
+                            : initialChunkLootLocation(item),
+                    ),
                 ];
                 this.database
                     .prepare('UPDATE solo_world SET item_location = ? WHERE id = 1')

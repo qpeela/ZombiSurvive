@@ -17,10 +17,15 @@ import {
     wetnessSettings,
     workshopBench,
     workshopCanopy,
+    workshopCrate,
     workshopTap,
     workshopWater,
 } from '@zombi-survive/content';
 
+import {
+    chunkLootForKey,
+    initialChunkLootLocation,
+} from '../../apps/server/dist/saved-chunk-loot.js';
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
 import { movePlayerTo } from '../fixtures/game-controls.mjs';
 import { openInventory } from '../fixtures/game-panels.mjs';
@@ -180,6 +185,79 @@ test('the barrel spends one rain serving with the bottle and rejects drinking af
         await expect(page.getByRole('menuitem', { name: 'Набрать из бочки · 3/4' })).toBeDisabled();
         await expect(drink).toBeDisabled();
         await expect(drink).toHaveAccessibleDescription('Дождевую воду нужно подготовить.');
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('a water tablet stays on cancellation and treats one rain bottle across a hard restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-tablet-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    const workshop = chunkLootForKey('-1,0').map(item => {
+        if (item.kind !== 'waterBottle') return initialChunkLootLocation(item);
+
+        return {
+            type: 'container',
+            playerId: store.initialWorld.playerId,
+            cell: { column: 0, row: 0 },
+            item: {
+                kind: item.kind,
+                itemId: item.itemId,
+                servings: 1,
+                isRainwater: true,
+                revision: 1,
+            },
+        };
+    });
+    store.saveItemLocations([...store.initialItemLocations, ...workshop]);
+    store.savePosition({ xMeters: workshopCrate.position.xMeters - 0.8, yMeters: 0 });
+    store.close();
+    let host = startHost(path);
+    try {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await openInventory(page);
+        const rain = page.getByRole('button', { name: /^Переместить: Дождевая вода/ });
+        const prepare = page.getByRole('menuitem', { name: 'Подготовить воду' });
+        const confirm = page.getByRole('menuitem', { name: 'Потратить одну таблетку' });
+        const tablet = page.getByRole('button', { name: /^Переместить: Таблетка для воды/ });
+        const take = page.getByRole('button', { name: 'Взять: Таблетка для воды', exact: true });
+        await rain.press('Shift+F10');
+        await expect(prepare).toBeDisabled();
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: /^Переместить: Лом/ }).press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Взять в руки' }).click();
+        await take.click();
+        await expect(tablet).toBeVisible();
+
+        await rain.press('Shift+F10');
+        await prepare.click();
+        await expect(confirm).toBeVisible();
+        await page.getByRole('menuitem', { name: 'Отмена' }).click();
+        await expect(tablet).toBeVisible();
+        await rain.press('Shift+F10');
+        await prepare.click();
+        await confirm.click();
+        const clean = page.getByRole('button', { name: /^Переместить: Бутылка воды/ });
+        await expect(clean).toBeVisible();
+        await expect(tablet).toHaveCount(0);
+
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await openInventory(page);
+        await clean.press('Shift+F10');
+        await expect(tablet).toHaveCount(0);
+        await expect(take).toHaveCount(0);
+        await page.getByRole('menuitem', { name: 'Пить', exact: true }).click();
+        await expect(
+            page.getByRole('button', { name: /^Переместить: Пустая бутылка/ }),
+        ).toBeVisible();
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

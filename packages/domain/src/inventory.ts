@@ -1,4 +1,4 @@
-import type { AmmoStack, BandageItem, GroundItem, Item, RationItem } from './item.ts';
+import type { AmmoStack, BandageItem, GroundItem, Item, RationItem, WaterTablet } from './item.ts';
 import type { PlayerId } from './movement.ts';
 
 export type InventoryCell = { readonly column: number; readonly row: number };
@@ -10,7 +10,10 @@ export type InventorySettings = {
 };
 
 export type ItemLocation =
-    | { readonly type: 'consumed'; readonly item: AmmoStack | BandageItem | RationItem }
+    | {
+          readonly type: 'consumed';
+          readonly item: AmmoStack | BandageItem | RationItem | WaterTablet;
+      }
     | { readonly type: 'expired'; readonly item: Item }
     | { readonly type: 'storage'; readonly item: Item; readonly storageId: string }
     | { readonly type: 'corpse'; readonly item: Item; readonly corpseId: string }

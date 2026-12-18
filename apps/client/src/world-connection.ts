@@ -31,6 +31,7 @@ import {
     type MovementSnapshot,
     type MovementTargetCommand,
     type PickupSnapshot,
+    type PrepareWaterCommand,
     type ProfileResult,
     type ProfileSnapshot,
     profileVersion,
@@ -101,6 +102,7 @@ export const createWorldConnection = (
     storeItem: (target: Pick<StoreItemCommand, 'itemId' | 'storageId'>) => void;
     drinkWater: (itemId: string, revision: number) => void;
     fillBottle: (itemId: string, revision: number) => void;
+    prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
     collectRain: (itemId: string, revision: number) => void;
     eatRation: (itemId: string) => void;
     useBandage: (itemId: string) => void;
@@ -604,20 +606,23 @@ export const createWorldConnection = (
     };
 
     const useInventoryItem = (
-        type: 'drink-water' | 'eat-ration' | 'use-bandage' | 'fill-bottle' | 'collect-rain',
-        itemId: string,
-        revision?: number,
+        command:
+            | {
+                  readonly type: 'drink-water' | 'fill-bottle' | 'collect-rain';
+                  readonly itemId: string;
+                  readonly revision: number;
+              }
+            | { readonly type: 'eat-ration' | 'use-bandage'; readonly itemId: string }
+            | Omit<PrepareWaterCommand, 'protocolVersion' | 'inventoryVersion'>,
     ): void => {
         if (!isReady || activeRoom === null) return;
 
         try {
-            activeRoom.send(type, {
-                type,
+            activeRoom.send(command.type, {
+                ...command,
                 protocolVersion,
                 inventoryVersion,
                 ...lifeFields(),
-                itemId,
-                ...(revision === undefined ? {} : { revision }),
             });
         } catch {
             closeRoom();
@@ -736,20 +741,23 @@ export const createWorldConnection = (
         pickUp,
         moveItem,
         storeItem,
+        prepareWater: target => {
+            useInventoryItem({ type: 'prepare-water', ...target });
+        },
         collectRain: (itemId, revision) => {
-            useInventoryItem('collect-rain', itemId, revision);
+            useInventoryItem({ type: 'collect-rain', itemId, revision });
         },
         fillBottle: (itemId, revision) => {
-            useInventoryItem('fill-bottle', itemId, revision);
+            useInventoryItem({ type: 'fill-bottle', itemId, revision });
         },
         drinkWater: (itemId, revision) => {
-            useInventoryItem('drink-water', itemId, revision);
+            useInventoryItem({ type: 'drink-water', itemId, revision });
         },
         eatRation: itemId => {
-            useInventoryItem('eat-ration', itemId);
+            useInventoryItem({ type: 'eat-ration', itemId });
         },
         useBandage: itemId => {
-            useInventoryItem('use-bandage', itemId);
+            useInventoryItem({ type: 'use-bandage', itemId });
         },
         sendRest,
         respawn,

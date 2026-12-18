@@ -126,7 +126,7 @@ const readKnownItem = (
     const kind = item['kind'];
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
-    if (kind === 'ration') {
+    if (kind === 'ration' || kind === 'waterTablet') {
         if (worldLoot.get(itemId)?.kind !== kind) return invalidItem();
         return { itemId, kind };
     }
@@ -251,7 +251,9 @@ export const readSavedItems = (
             if (
                 !(
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
-                    ((item.kind === 'bandage' || item.kind === 'ration') &&
+                    ((item.kind === 'bandage' ||
+                        item.kind === 'ration' ||
+                        item.kind === 'waterTablet') &&
                         worldItems.has(item.itemId))
                 ) ||
                 entry['playerId'] !== undefined ||

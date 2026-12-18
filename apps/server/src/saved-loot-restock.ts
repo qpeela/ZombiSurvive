@@ -18,6 +18,7 @@ export const readSavedRestocks = (
                 point =>
                     point.kind !== 'waterBottle' &&
                     point.kind !== 'ration' &&
+                    point.kind !== 'waterTablet' &&
                     point.itemId !== workshopCrate.stock.itemId,
             )
             .map(point => point.itemId),
