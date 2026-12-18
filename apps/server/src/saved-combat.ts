@@ -63,7 +63,20 @@ export const readSavedCombat = (value: unknown, isLegacy = false): SavedCombat =
     if (wounds !== undefined && !validWounds(wounds, bleedingTicks))
         throw new Error('Invalid saved wounds.');
 
-    const injuries = wounds === undefined ? {} : { wounds };
+    const infectionMs = 'infectionMs' in state ? state.infectionMs : undefined;
+    if (
+        infectionMs !== undefined &&
+        (typeof infectionMs !== 'number' ||
+            !Number.isSafeInteger(infectionMs) ||
+            infectionMs < 0 ||
+            infectionMs > combatSettings.deliriumWorldMs)
+    )
+        throw new Error('Invalid infection clock.');
+
+    const injuries = {
+        ...(wounds === undefined ? {} : { wounds }),
+        ...(infectionMs === undefined ? {} : { infectionMs }),
+    };
     const lifeRevision = 'lifeRevision' in state ? state.lifeRevision : undefined;
     if (lifeRevision === undefined)
         return { health, cooldownTicks, bleedingTicks, ...logoutVulnerabilityTicks, ...injuries };

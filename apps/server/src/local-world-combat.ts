@@ -15,6 +15,7 @@ import {
     protocolVersion,
 } from '@zombi-survive/protocol';
 import {
+    advanceInfection,
     playerWounds,
     stepBleeding,
     stepZombieAttack,
@@ -55,10 +56,19 @@ export class LocalWorldCombat {
         return this.players.get(playerId)?.bleedingTicks ?? 0;
     }
 
-    injuries(playerId: string): Pick<BleedingState, 'wounds'> {
-        const wounds = this.players.get(playerId)?.wounds;
+    advanceInfection(playerId: string, elapsedWorldMs: number): void {
+        const player = this.players.get(playerId);
+        if (player !== undefined)
+            this.players.set(playerId, advanceInfection(player, elapsedWorldMs));
+    }
 
-        return wounds === undefined ? {} : { wounds };
+    injuries(playerId: string): Pick<BleedingState, 'wounds' | 'infectionMs'> {
+        const { wounds, infectionMs } = this.players.get(playerId) ?? {};
+
+        return {
+            ...(wounds === undefined ? {} : { wounds }),
+            ...(infectionMs === undefined ? {} : { infectionMs }),
+        };
     }
 
     remainingCombatTicks(playerId: string): number {
@@ -150,10 +160,15 @@ export class LocalWorldCombat {
             if (result.health !== undefined && previous !== undefined) {
                 const next = { ...previous, health: result.health.health };
                 const isHit = next.health < previous.health;
-                this.players.set(
-                    next.playerId,
-                    isHit ? woundFromZombieHit(next, this.roll(), this.roll()) : next,
-                );
+                if (isHit) {
+                    const roll = this.roll();
+                    const areaRoll = this.roll();
+                    const infectionRoll = roll < combatSettings.biteChance ? this.roll() : 1;
+                    this.players.set(
+                        next.playerId,
+                        woundFromZombieHit(next, roll, { areaRoll, infectionRoll }),
+                    );
+                }
                 if (isHit) this.markAttack(next.playerId);
             }
         }
@@ -165,6 +180,7 @@ export class LocalWorldCombat {
 
         return {
             ...(wounds.length === 0 ? {} : { wounds: wounds.map(wound => ({ ...wound })) }),
+            ...(state?.infectionMs === undefined ? {} : { infectionMs: state.infectionMs }),
             type: 'health-state',
             protocolVersion,
             healthVersion,

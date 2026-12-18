@@ -61,6 +61,12 @@ export const isHealthSnapshot = (value: unknown): value is HealthSnapshot => {
         bleedingTicks >= 0;
     if (!isBleeding || ('wounds' in record && !validWounds(record['wounds'], bleedingTicks)))
         return false;
+    const infectionMs = record['infectionMs'];
+    if (
+        infectionMs !== undefined &&
+        (typeof infectionMs !== 'number' || !Number.isSafeInteger(infectionMs) || infectionMs < 0)
+    )
+        return false;
     const treatingId = record['treatingId'];
     if (
         treatingId !== undefined &&

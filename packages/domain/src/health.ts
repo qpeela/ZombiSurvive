@@ -17,6 +17,7 @@ export type ZombieAttackState = {
 
 export type Wound = {
     readonly id: number;
+    readonly bite?: true;
     readonly area: 'arm' | 'leg' | 'torso';
     readonly status: 'bleeding' | 'bruise' | 'bandaged';
 };
@@ -40,6 +41,7 @@ export const validWounds = (value: unknown, bleedingTicks: number): value is rea
         if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= lastId) return false;
         if (area !== 'arm' && area !== 'leg' && area !== 'torso') return false;
         if (status !== 'bleeding' && status !== 'bruise' && status !== 'bandaged') return false;
+        if ('bite' in entry && (entry.bite !== true || status === 'bruise')) return false;
         if (areas.has(area)) return false;
 
         lastId = id;
@@ -47,10 +49,13 @@ export const validWounds = (value: unknown, bleedingTicks: number): value is rea
         if (status === 'bleeding') bleeding = true;
     }
 
-    return bleeding === bleedingTicks > 0;
+    const timerRunning = bleedingTicks > 0;
+
+    return bleeding === timerRunning;
 };
 
 export type BleedingState = {
+    readonly infectionMs?: number;
     readonly wounds?: readonly Wound[];
     /** Zero means no bleeding; positive values are fixed steps until the next HP loss. */
     readonly bleedingTicks: number;

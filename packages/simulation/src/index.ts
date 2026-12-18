@@ -1,5 +1,11 @@
 export { useBandage } from './bandage.ts';
-export { playerWounds, stepBleeding, woundFromZombieHit } from './bleeding.ts';
+export {
+    advanceInfection,
+    infectionStage,
+    playerWounds,
+    stepBleeding,
+    woundFromZombieHit,
+} from './bleeding.ts';
 export { resolveMovement } from './collisions.ts';
 export { expireCorpses } from './corpse-expiry.ts';
 export { getDaylightPhase } from './daylight.ts';

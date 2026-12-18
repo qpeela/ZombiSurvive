@@ -130,6 +130,9 @@ export class LocalWorldRoom extends Room {
             playerId: soloPlayerId,
             health: savedCombat.health,
             bleedingTicks: savedCombat.bleedingTicks,
+            ...(savedCombat.infectionMs === undefined
+                ? {}
+                : { infectionMs: savedCombat.infectionMs }),
             ...(savedCombat.wounds === undefined ? {} : { wounds: savedCombat.wounds }),
         });
         this.melee = new LocalWorldMelee(snapshot => this.pickup.weapon(snapshot), {
@@ -165,6 +168,9 @@ export class LocalWorldRoom extends Room {
                             health: savedCombat.health,
                             cooldownTicks: savedCombat.cooldownTicks,
                             bleedingTicks: savedCombat.bleedingTicks,
+                            ...(savedCombat.infectionMs === undefined
+                                ? {}
+                                : { infectionMs: savedCombat.infectionMs }),
                             ...(savedCombat.wounds === undefined
                                 ? {}
                                 : { wounds: savedCombat.wounds }),
@@ -427,6 +433,7 @@ export class LocalWorldRoom extends Room {
                 this.combat.health(soloPlayerId) > 0
             ) {
                 const elapsedWorldMs = this.worldTimeMs - previousWorldTimeMs;
+                this.combat.advanceInfection(soloPlayerId, elapsedWorldMs);
                 const wetnessMs = advanceWetness({
                     wetnessMs: this.needs.wetnessMs,
                     elapsedWorldMs,
@@ -653,6 +660,7 @@ export class LocalWorldRoom extends Room {
                 nextCombat.cooldownTicks !== savedCombat.cooldownTicks ||
                 nextCombat.bleedingTicks !== savedCombat.bleedingTicks ||
                 nextCombat.wounds !== savedCombat.wounds ||
+                nextCombat.infectionMs !== savedCombat.infectionMs ||
                 nextCombat.logoutVulnerabilityTicks !== savedCombat.logoutVulnerabilityTicks;
             // A committed equipment change becomes active in combat on the next step.
             const meleeStates = new Map(

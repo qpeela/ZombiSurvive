@@ -37,7 +37,10 @@ const hitArea = (roll: number): Wound['area'] => {
 export const woundFromZombieHit = (
     state: WoundedPlayer,
     roll: number,
-    areaRoll = 0,
+    {
+        areaRoll = 0,
+        infectionRoll = 1,
+    }: { readonly areaRoll?: number; readonly infectionRoll?: number } = {},
 ): WoundedPlayer => {
     if (state.health <= 0) return state;
 
@@ -45,15 +48,44 @@ export const woundFromZombieHit = (
     const area = hitArea(areaRoll);
     const previous = wounds.find(wound => wound.area === area);
     const isBleeding = roll < combatSettings.bleedingChance;
-    if (previous?.status === 'bleeding') return state;
+    const bite = roll < combatSettings.biteChance;
+    const infected =
+        bite && infectionRoll < combatSettings.infectionChance && state.infectionMs === undefined;
+    if (previous?.status === 'bleeding' && !bite) return state;
 
     const id = (wounds.at(-1)?.id ?? 0) + 1;
-    const wound: Wound = { id, area, status: isBleeding ? 'bleeding' : 'bruise' };
+    const wound: Wound = {
+        id,
+        area,
+        ...(bite ? { bite: true } : {}),
+        status: isBleeding ? 'bleeding' : 'bruise',
+    };
     const startsBleeding = isBleeding && state.bleedingTicks === 0;
 
     return {
         ...state,
+        ...(infected ? { infectionMs: 0 } : {}),
         wounds: [...wounds.filter(entry => entry.area !== area), wound],
         bleedingTicks: startsBleeding ? combatSettings.bleedingIntervalTicks : state.bleedingTicks,
     };
+};
+
+export const advanceInfection = (player: WoundedPlayer, elapsedWorldMs: number): WoundedPlayer => {
+    if (player.infectionMs === undefined || player.health === 0) return player;
+
+    const infectionMs = Math.min(
+        combatSettings.deliriumWorldMs,
+        player.infectionMs + elapsedWorldMs,
+    );
+
+    return { ...player, infectionMs };
+};
+
+export const infectionStage = (
+    infectionMs: number | undefined,
+): 'chills' | 'fever' | 'delirium' | null => {
+    if (infectionMs === undefined || infectionMs < combatSettings.chillsWorldMs) return null;
+    if (infectionMs < combatSettings.feverWorldMs) return 'chills';
+
+    return infectionMs < combatSettings.deliriumWorldMs ? 'fever' : 'delirium';
 };
