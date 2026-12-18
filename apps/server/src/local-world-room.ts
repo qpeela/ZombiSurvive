@@ -133,6 +133,7 @@ export class LocalWorldRoom extends Room {
             playerId: soloPlayerId,
             health: savedCombat.health,
             bleedingTicks: savedCombat.bleedingTicks,
+            ...(savedCombat.firstAidXp === undefined ? {} : { firstAidXp: savedCombat.firstAidXp }),
             ...(savedCombat.infectionMs === undefined
                 ? {}
                 : { infectionMs: savedCombat.infectionMs }),
@@ -171,6 +172,9 @@ export class LocalWorldRoom extends Room {
                             health: savedCombat.health,
                             cooldownTicks: savedCombat.cooldownTicks,
                             bleedingTicks: savedCombat.bleedingTicks,
+                            ...(savedCombat.firstAidXp === undefined
+                                ? {}
+                                : { firstAidXp: savedCombat.firstAidXp }),
                             ...(savedCombat.infectionMs === undefined
                                 ? {}
                                 : { infectionMs: savedCombat.infectionMs }),
@@ -681,6 +685,7 @@ export class LocalWorldRoom extends Room {
                 nextCombat.cooldownTicks !== savedCombat.cooldownTicks ||
                 nextCombat.bleedingTicks !== savedCombat.bleedingTicks ||
                 nextCombat.wounds !== savedCombat.wounds ||
+                nextCombat.firstAidXp !== savedCombat.firstAidXp ||
                 nextCombat.infectionMs !== savedCombat.infectionMs ||
                 nextCombat.logoutVulnerabilityTicks !== savedCombat.logoutVulnerabilityTicks;
             // A committed equipment change becomes active in combat on the next step.

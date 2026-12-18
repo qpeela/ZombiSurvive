@@ -228,12 +228,15 @@ test.each([0.499, 0.5])(
         });
         combat.advanceInfection('solo', combatSettings.feverWorldMs);
         const treated = combat.snapshot(snapshot);
+        expect(treated.firstAidXp).toBe(1);
+        expect(isHealthSnapshot({ ...treated, firstAidXp: -1 })).toBe(false);
         expect(treated.bleedingTicks).toBe(0);
         expect(treated.wounds?.[0]).toMatchObject({ bite: true, status: 'bandaged' });
         expect(treated.infectionMs).toBe(
             infectionRoll < 0.5 ? combatSettings.feverWorldMs : undefined,
         );
         combat.respawnPlayer('solo');
+        expect(combat.snapshot(snapshot).firstAidXp).toBeUndefined();
         expect(combat.snapshot(snapshot).infectionMs).toBeUndefined();
         expect(combat.snapshot(snapshot).wounds).toBeUndefined();
     },

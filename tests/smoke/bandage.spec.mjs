@@ -253,6 +253,7 @@ test('inventory bandage confirms in both tabs, survives reload/retry and SIGKILL
         const saved = new SoloWorldStore(path);
         expect(saved.initialCombat).toEqual({
             health: confirmed.health,
+            firstAidXp: 1,
             bleedingTicks: 0,
             cooldownTicks: 0,
         });
@@ -469,8 +470,14 @@ test('two body areas persist separately and quick bandage leaves the newer wound
         await open(page);
         const panel = await openHealth(page);
         const rows = panel.locator('#panel-wounds li');
+        await expect(panel.locator('#panel-skills')).toContainText(
+            'Первая помощь · ур. 0 · опыт 0',
+        );
         await expect(rows).toHaveText(['Нога · кровотечение', 'Рука · кровотечение']);
         await panel.getByRole('button', { name: 'Перевязаться' }).click();
+        await expect(panel.locator('#panel-skills')).toContainText(
+            'Первая помощь · ур. 1 · опыт 1',
+        );
         await expect(rows).toHaveText(['Нога · перевязано', 'Рука · кровотечение']);
         await expect(panel.locator('#panel-bleeding')).toHaveText('Кровотечение: есть');
         await stop(running);
@@ -513,7 +520,13 @@ test('a selected newer wound can be cancelled and treated without closing the ol
         await treat.click();
         await panel.getByRole('button', { name: 'Прервать перевязку' }).click();
         await expect(treat).toBeEnabled();
+        await expect(panel.locator('#panel-skills')).toContainText(
+            'Первая помощь · ур. 0 · опыт 0',
+        );
         await treat.click();
+        await expect(panel.locator('#panel-skills')).toContainText(
+            'Первая помощь · ур. 1 · опыт 1',
+        );
         await expect(rows).toHaveText(['Нога · кровотечение', 'Рука · перевязано']);
         running.host.kill('SIGKILL');
         await running.exited;
@@ -521,6 +534,9 @@ test('a selected newer wound can be cancelled and treated without closing the ol
         await expect.poll(running.output).toContain('Local world ready');
         await open(page);
         await openHealth(page);
+        await expect(panel.locator('#panel-skills')).toContainText(
+            'Первая помощь · ур. 1 · опыт 1',
+        );
         await expect(rows).toHaveText(['Нога · кровотечение', 'Рука · перевязано']);
         await expect(panel.locator('#panel-bandage-reason')).toHaveText('В рюкзаке нет бинта.');
     } finally {

@@ -55,6 +55,7 @@ export const validWounds = (value: unknown, bleedingTicks: number): value is rea
 };
 
 export type BleedingState = {
+    readonly firstAidXp?: number;
     readonly infectionMs?: number;
     readonly wounds?: readonly Wound[];
     /** Zero means no bleeding; positive values are fixed steps until the next HP loss. */

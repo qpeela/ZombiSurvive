@@ -89,16 +89,19 @@ export const isHealthSnapshot = (value: unknown): value is HealthSnapshot => {
         (typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0);
 
     const needs = record['needs'];
-    const isNeedTime = (time: unknown): boolean =>
+    const isNonNegativeInteger = (time: unknown): boolean =>
         typeof time === 'number' && Number.isSafeInteger(time) && time >= 0;
+    const firstAidXp = record['firstAidXp'];
+    if (firstAidXp !== undefined && !isNonNegativeInteger(firstAidXp)) return false;
+
     const isNeeds =
         needs === undefined ||
         (isRecord(needs) &&
-            isNeedTime(needs['thirstMs']) &&
-            (needs['hungerMs'] === undefined || isNeedTime(needs['hungerMs'])) &&
-            (needs['fatigueMs'] === undefined || isNeedTime(needs['fatigueMs'])) &&
-            (needs['wetnessMs'] === undefined || isNeedTime(needs['wetnessMs'])) &&
-            (needs['coldMs'] === undefined || isNeedTime(needs['coldMs'])));
+            isNonNegativeInteger(needs['thirstMs']) &&
+            (needs['hungerMs'] === undefined || isNonNegativeInteger(needs['hungerMs'])) &&
+            (needs['fatigueMs'] === undefined || isNonNegativeInteger(needs['fatigueMs'])) &&
+            (needs['wetnessMs'] === undefined || isNonNegativeInteger(needs['wetnessMs'])) &&
+            (needs['coldMs'] === undefined || isNonNegativeInteger(needs['coldMs'])));
 
     const rest = record['rest'];
     const isRest = rest === undefined || isRestState(rest);

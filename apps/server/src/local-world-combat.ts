@@ -62,11 +62,12 @@ export class LocalWorldCombat {
             this.players.set(playerId, advanceInfection(player, elapsedWorldMs));
     }
 
-    injuries(playerId: string): Pick<BleedingState, 'wounds' | 'infectionMs'> {
-        const { wounds, infectionMs } = this.players.get(playerId) ?? {};
+    injuries(playerId: string): Pick<BleedingState, 'wounds' | 'infectionMs' | 'firstAidXp'> {
+        const { wounds, infectionMs, firstAidXp } = this.players.get(playerId) ?? {};
 
         return {
             ...(wounds === undefined ? {} : { wounds }),
+            ...(firstAidXp === undefined ? {} : { firstAidXp }),
             ...(infectionMs === undefined ? {} : { infectionMs }),
         };
     }
@@ -180,6 +181,7 @@ export class LocalWorldCombat {
 
         return {
             ...(wounds.length === 0 ? {} : { wounds: wounds.map(wound => ({ ...wound })) }),
+            ...(state?.firstAidXp === undefined ? {} : { firstAidXp: state.firstAidXp }),
             ...(state?.infectionMs === undefined ? {} : { infectionMs: state.infectionMs }),
             type: 'health-state',
             protocolVersion,

@@ -98,7 +98,7 @@ test('consumption retains a non-playable bandage record, duplicate use cannot re
     );
     const player = { playerId, health: 70, bleedingTicks: 100 };
     const used = useBandage({ locations, player, itemId: point.itemId });
-    expect(used.player).toEqual({ ...player, bleedingTicks: 0 });
+    expect(used.player).toEqual({ ...player, bleedingTicks: 0, firstAidXp: 1 });
     expect(used.locations.find(location => location.item.itemId === point.itemId)).toEqual({
         type: 'consumed',
         item: copyItem(point),

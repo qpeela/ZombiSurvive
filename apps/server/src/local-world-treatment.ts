@@ -1,6 +1,7 @@
 import { combatSettings } from '@zombi-survive/content';
 import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import type { MovementSnapshot, TreatWoundCommand } from '@zombi-survive/protocol';
+import { firstAidLevel } from '@zombi-survive/simulation';
 
 import type { LocalWorldCombat } from './local-world-combat.ts';
 import type { LocalWorldPickup } from './local-world-pickup.ts';
@@ -77,7 +78,11 @@ export class LocalWorldTreatment {
         }
 
         active.ticks++;
-        if (active.ticks < combatSettings.bandageTicks) return;
+        const duration =
+            firstAidLevel(health.firstAidXp) === 1
+                ? combatSettings.trainedBandageTicks
+                : combatSettings.bandageTicks;
+        if (active.ticks < duration) return;
 
         this.active = null;
         const next = combat.useBandage({ snapshot, locations, itemId, woundId });

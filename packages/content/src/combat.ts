@@ -1,6 +1,8 @@
 export const combatSettings = Object.freeze({
     maxHealth: 100,
     bandageTicks: 30,
+    trainedBandageTicks: 20,
+    firstAidLevelXp: 1,
     bleedingChance: 0.25,
     // Bites are a subset of bleeding hits.
     biteChance: 0.1,

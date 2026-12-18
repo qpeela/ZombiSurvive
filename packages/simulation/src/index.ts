@@ -1,4 +1,4 @@
-export { craftBandage, useBandage } from './bandage.ts';
+export { craftBandage, firstAidLevel, useBandage } from './bandage.ts';
 export {
     advanceInfection,
     infectionStage,

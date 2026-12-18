@@ -22,7 +22,7 @@ const player = { playerId: 'solo', health: 1, bleedingTicks: 1 };
 
 test('a concrete bandage stops the last bleeding tick without healing or mutating its inputs', () => {
     const result = useBandage({ locations, player, itemId: 'b1' });
-    expect(stepBleeding(result.player)).toEqual({ ...player, bleedingTicks: 0 });
+    expect(stepBleeding(result.player)).toEqual({ ...player, bleedingTicks: 0, firstAidXp: 1 });
     expect(result.locations).toEqual([locations[1]]);
     expect(locations).toHaveLength(2);
     expect(player.bleedingTicks).toBe(1);
@@ -93,7 +93,9 @@ test('targeting a specific wound never falls back to another wound or consumes t
         bleedingTicks: 1,
         wounds: [{ status: 'bleeding' }, { status: 'bandaged' }],
     });
-    expect(useBandage({ ...treated, itemId: 'b2', woundId: 4 }).locations).toBe(treated.locations);
+    expect(treated.player.firstAidXp).toBe(1);
+    expect(useBandage({ ...treated, itemId: 'b2', woundId: 4 })).toEqual(treated);
+    expect(useBandage({ ...treated, itemId: 'b2', woundId: 2 }).player.firstAidXp).toBe(2);
     expect(useBandage({ ...treated, itemId: 'b2', woundId: 2 }).player.bleedingTicks).toBe(0);
 });
 
