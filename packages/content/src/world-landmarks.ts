@@ -159,6 +159,7 @@ export const fridge = Object.freeze({
     position: fridgePosition,
     capacity: 4,
     agingDivisor: 4,
+    powerDurationMs: 36 * 60 * 60 * 1000,
     stock: Object.freeze({
         itemId: 'chunk-loot-v1:-1:1:fridge-apple',
         kind: 'apple',

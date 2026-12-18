@@ -39,7 +39,9 @@ export const pickUpItem = ({
     corpse,
     storage,
     worldTimeMs = 0,
+    powerCutoffMs,
 }: {
+    readonly powerCutoffMs?: number;
     readonly worldTimeMs?: number;
     readonly corpse?: Corpse;
     readonly storage?: { readonly storageId: string; readonly position: WorldPosition };
@@ -74,7 +76,7 @@ export const pickUpItem = ({
             ? {
                   kind: item.kind,
                   itemId: item.itemId,
-                  harvestedAtWorldMs: effectiveHarvestMs(item, worldTimeMs),
+                  harvestedAtWorldMs: effectiveHarvestMs(item, worldTimeMs, powerCutoffMs),
               }
             : copyItem(item);
 

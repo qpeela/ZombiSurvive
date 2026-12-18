@@ -77,6 +77,7 @@ export type LootRestock = {
 };
 
 export type StorageLoot = {
+    readonly powerCutoffMs?: number;
     readonly storageId: string;
     readonly position: WorldPosition;
     readonly items: readonly Item[];
@@ -398,6 +399,9 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     const storage = value['storage'];
     if (storage !== undefined) {
         if (!isRecord(storage) || !isId(storage['storageId'])) return false;
+        const cutoff = storage['powerCutoffMs'];
+        if (cutoff !== undefined && !isNonNegativeInteger(cutoff)) return false;
+
         const position = storage['position'];
         const loot: unknown = storage['items'];
         if (

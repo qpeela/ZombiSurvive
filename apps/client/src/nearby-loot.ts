@@ -31,6 +31,7 @@ type LootRow = {
 };
 
 type GroupSource = {
+    readonly powerCutoffMs?: number;
     readonly id: string;
     readonly position: WorldPosition;
     readonly items: readonly Item[];
@@ -333,7 +334,9 @@ export const createNearbyLoot = ({
                 if (group.capacity !== null) {
                     const isFridge = source.id === fridge.id;
                     const capacity = isFridge ? fridge.capacity : workshopCrate.capacity;
-                    const prefix = isFridge ? 'Охлаждение · ' : '';
+                    const isPowered = state.worldTimeMs < (source.powerCutoffMs ?? Infinity);
+                    const status = isPowered ? 'Охлаждение · ' : 'Нет питания · ';
+                    const prefix = isFridge ? status : '';
                     group.capacity.hidden = isEmpty && !isFridge;
                     setText(
                         group.capacity,
@@ -360,7 +363,7 @@ export const createNearbyLoot = ({
                     const reason = getPickupReason(state, source.position, item, canReach);
                     let freshness = '';
                     if (item.kind === 'apple')
-                        freshness = isAppleSpoiled(item, state.worldTimeMs)
+                        freshness = isAppleSpoiled(item, state.worldTimeMs, source.powerCutoffMs)
                             ? ' · испорчено'
                             : ' · свежее';
                     setText(row.name, itemDisplayName(item) + freshness);

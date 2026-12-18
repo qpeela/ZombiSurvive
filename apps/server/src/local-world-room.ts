@@ -103,6 +103,7 @@ export class LocalWorldRoom extends Room {
 
         const now = options.now ?? Date.now;
         this.worldTimeMs = options.soloStore?.initialWorldTimeMs ?? 0;
+        const powerCutoffMs = options.soloStore?.powerCutoffMs ?? Infinity;
         const connectedAtMs = options.soloStore?.waterConnectedAtMs;
         const tapAt = (worldTimeMs: number): boolean =>
             connectedAtMs !== undefined && isTapRunning({ worldTimeMs, connectedAtMs });
@@ -143,7 +144,12 @@ export class LocalWorldRoom extends Room {
             ...(savedCombat.wounds === undefined ? {} : { wounds: savedCombat.wounds }),
         });
         let corpses: readonly Corpse[] = options.soloStore?.initialCorpses ?? [];
-        this.pickup = new LocalWorldPickup(options.soloStore?.initialItemLocations, corpses, now);
+        this.pickup = new LocalWorldPickup(
+            options.soloStore?.initialItemLocations,
+            corpses,
+            now,
+            powerCutoffMs,
+        );
         this.melee = new LocalWorldMelee(this.pickup, {
             playerId: soloPlayerId,
             cooldownTicks: savedCombat.cooldownTicks,
@@ -527,7 +533,10 @@ export class LocalWorldRoom extends Room {
                 if (offline !== null) snapshots.set('offline:solo', offline);
             }
             const isWaterAvailable = tapAt(this.worldTimeMs);
-            const didShutOff = isPublishedTapRunning && !isWaterAvailable;
+            const lostPower =
+                previousWorldTimeMs < powerCutoffMs && this.worldTimeMs >= powerCutoffMs;
+            const lostWater = isPublishedTapRunning && !isWaterAvailable;
+            const didShutOff = lostWater || lostPower;
             const stockMs = stockAt(this.worldTimeMs);
             const water = { isTapRunning: isWaterAvailable, rainStockMs: stockMs };
             this.pickup.step(

@@ -85,7 +85,8 @@ const repairSaveVersion = 33;
 const clothSaveVersion = 34;
 const maintenanceSaveVersion = 35;
 const fridgeSaveVersion = 36;
-const currentSaveVersion = fridgeSaveVersion;
+const powerSaveVersion = 37;
+const currentSaveVersion = powerSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -124,6 +125,7 @@ export class SoloWorldStore {
     readonly initialWorkshop: WorkshopState;
     readonly initialWorld: SavedSoloWorld;
     readonly initialWorldTimeMs: number;
+    readonly powerCutoffMs: number;
     readonly waterConnectedAtMs: number;
     readonly initialRainCollector: RainCollector;
     readonly initialNeeds: PlayerNeeds;
@@ -223,6 +225,7 @@ export class SoloWorldStore {
                 version !== repairSaveVersion &&
                 version !== clothSaveVersion &&
                 version !== maintenanceSaveVersion &&
+                version !== fridgeSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -447,6 +450,28 @@ export class SoloWorldStore {
                 )
                     throw new Error('Solo save contains a future harvest.');
             }
+
+            if (typeof version === 'number' && version < powerSaveVersion) {
+                const hasPower = this.database
+                    .prepare('PRAGMA table_info(solo_world)')
+                    .all()
+                    .some(column => column['name'] === 'power_cutoff_ms');
+                if (!hasPower)
+                    this.database.exec(
+                        'ALTER TABLE solo_world ADD COLUMN power_cutoff_ms INTEGER NOT NULL DEFAULT 0',
+                    );
+
+                this.database
+                    .prepare('UPDATE solo_world SET power_cutoff_ms=world_time_ms+? WHERE id=1')
+                    .run(fridge.powerDurationMs);
+            }
+
+            this.powerCutoffMs = readSavedWorldTime(
+                this.database.prepare('SELECT power_cutoff_ms FROM solo_world WHERE id=1').get()?.[
+                    'power_cutoff_ms'
+                ],
+            );
+            if (this.powerCutoffMs === 0) throw new Error('Invalid power cutoff.');
 
             if (typeof version === 'number' && version < waterSupplySaveVersion) {
                 const hasConnectionTime = this.database

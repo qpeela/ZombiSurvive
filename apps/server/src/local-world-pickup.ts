@@ -125,13 +125,16 @@ export class LocalWorldPickup {
     private readonly pending = new Map<string, ItemCommand>();
 
     private corpses: readonly Corpse[] = [];
+    private readonly powerCutoffMs: number;
     private readonly now: () => number;
 
     constructor(
         initialLocations?: readonly ItemLocation[],
         corpses: readonly Corpse[] = [],
         now: () => number = Date.now,
+        powerCutoffMs: number = Infinity,
     ) {
+        this.powerCutoffMs = powerCutoffMs;
         this.now = now;
         this.setCorpses(corpses);
         this.requiresCommit = initialLocations !== undefined;
@@ -408,6 +411,7 @@ export class LocalWorldPickup {
                     ? location.item.position
                     : (corpse?.position ?? storage?.position ?? snapshot.player.position);
             const picked = pickUpItem({
+                powerCutoffMs: this.powerCutoffMs,
                 worldTimeMs: snapshot.worldTimeMs ?? 0,
                 ...(corpse === undefined ? {} : { corpse }),
                 ...(storage === undefined ? {} : { storage }),
@@ -538,6 +542,9 @@ export class LocalWorldPickup {
         if (!isVisible) return;
 
         return {
+            ...(crate.storageId === fridge.id && Number.isFinite(this.powerCutoffMs)
+                ? { powerCutoffMs: this.powerCutoffMs }
+                : {}),
             storageId: crate.storageId,
             position: crate.position,
             items: this.locations

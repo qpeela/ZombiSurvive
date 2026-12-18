@@ -1076,3 +1076,41 @@ test('kitchen fridge keeps a returned apple fresh through a restart and an unloa
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('power cutoff is visible and durable before a fridge apple spoils at ambient speed', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-power-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    store.saveItemLocations([
+        ...store.initialItemLocations,
+        ...chunkLootForKey('-1,1').map(initialChunkLootLocation),
+    ]);
+    const cutoff = store.powerCutoffMs;
+    store.savePosition(fridge.position, cutoff - 4 * 60000);
+    store.close();
+    let host = startHost(path);
+    const kitchen = page.getByRole('region', { name: fridge.name });
+    try {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(kitchen).toContainText('Охлаждение');
+        await expect(kitchen).toContainText('Нет питания', { timeout: 10000 });
+        await expect(kitchen).toContainText('Яблоко · свежее');
+        await host.stop('SIGKILL');
+        const saved = new SoloWorldStore(path);
+        expect(saved.powerCutoffMs).toBe(cutoff);
+        expect(saved.initialWorldTimeMs).toBeGreaterThanOrEqual(cutoff);
+        saved.savePosition(fridge.position, cutoff + 3 * 3600000);
+        saved.close();
+        host = startHost(path);
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(kitchen).toContainText('Нет питания');
+        await expect(kitchen).toContainText('Яблоко · испорчено');
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
