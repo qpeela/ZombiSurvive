@@ -11,7 +11,7 @@ import {
     workshopCrate,
 } from '@zombi-survive/content';
 import { copyItem, type ItemLocation, type WorldPosition } from '@zombi-survive/domain';
-import { inventoryVersion, protocolVersion } from '@zombi-survive/protocol';
+import { inventoryVersion, isCraftBandageCommand, protocolVersion } from '@zombi-survive/protocol';
 import {
     findInventorySpace,
     isAppleSpoiled,
@@ -102,6 +102,7 @@ test('an already visited workshop gains one crate supply on migration and retain
             ...chunkLootForKey('-1,0')
                 .filter(
                     item =>
+                        item.kind !== 'cloth' &&
                         item.kind !== 'repairKit' &&
                         item.kind !== 'waterTablet' &&
                         item.itemId !== stock.item.itemId,
@@ -281,20 +282,26 @@ test('a stored pistol keeps its instance and magazine through death, restart and
     }
 });
 
-test.each([false, true])(
-    'v26 workshop gains only one tablet and preserves all deposits (full %s)',
-    isFull => {
+test.each([0, 2, 3])(
+    'v26 adds one tablet and one cloth without displacing any of %i deposits',
+    deposits => {
         const directory = mkdtempSync(join(tmpdir(), 'zombi-tablet-'));
         const path = join(directory, 'world.sqlite');
         let store = new SoloWorldStore(path);
         try {
             const oldWorkshop = chunkLootForKey('-1,0')
-                .filter(item => item.kind !== 'repairKit' && item.kind !== 'waterTablet')
+                .filter(
+                    item =>
+                        item.kind !== 'cloth' &&
+                        item.kind !== 'repairKit' &&
+                        item.kind !== 'waterTablet',
+                )
                 .map(initialChunkLootLocation);
+            let left = deposits;
             const oldBackpack = store.initialItemLocations.map((location): ItemLocation => {
-                if (!isFull || location.type !== 'container' || location.item.kind === 'axe')
-                    return location;
+                if (left === 0 || location.type !== 'container') return location;
 
+                left--;
                 return { type: 'storage', storageId: workshopCrate.id, item: location.item };
             });
             const before = [...oldBackpack, ...oldWorkshop];
@@ -310,15 +317,19 @@ test.each([false, true])(
                 db.close();
             }
 
-            const added = isFull
-                ? { type: 'ground', item: workshopCrate.tablet }
-                : initialChunkLootLocation(workshopCrate.tablet);
+            const added =
+                deposits === 3
+                    ? { type: 'ground', item: workshopCrate.tablet }
+                    : initialChunkLootLocation(workshopCrate.tablet);
             for (let index = 0; index < 2; index++) {
                 store = new SoloWorldStore(path);
                 expect(store.initialItemLocations).toEqual([
                     ...before,
                     added,
                     { type: 'ground', item: workbench.kit },
+                    deposits >= 2
+                        ? { type: 'ground', item: workshopCrate.cloth }
+                        : initialChunkLootLocation(workshopCrate.cloth),
                 ]);
                 store.close();
             }
@@ -424,5 +435,77 @@ test('a broken starter club survives crate storage and restart independently of 
     } finally {
         store.close();
         rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+const cloth = {
+    type: 'container',
+    playerId,
+    cell: { row: 0, column: 0 },
+    item: copyItem(workshopCrate.cloth),
+} as const;
+const craft = {
+    type: 'craft-bandage',
+    protocolVersion,
+    inventoryVersion,
+    itemId: cloth.item.itemId,
+};
+const sessions = new Map([
+    ['session', movement(near)],
+    ['second', movement(near)],
+]);
+
+test('one craft command replaces the cloth even if its own cell is needed and commits only once', () => {
+    expect(isCraftBandageCommand(craft)).toBe(true);
+    for (const invalid of [
+        { inventoryVersion: 0 },
+        { protocolVersion: 0 },
+        { itemId: '' },
+        { type: 'use-bandage' },
+    ])
+        expect(isCraftBandageCommand({ ...craft, ...invalid })).toBe(false);
+
+    const other: ItemLocation[] = Array.from({ length: 10 }, (_, i) => ({
+        type: 'container',
+        playerId,
+        cell: { row: Math.floor((i + 2) / 4), column: (i + 2) % 4 },
+        item: { itemId: 'ammo-' + String(i), kind: 'ammo9mm', quantity: 1 },
+    }));
+    const pickup = new LocalWorldPickup([cloth, ...other]);
+    pickup.receiveSupplyUse('session', craft);
+    pickup.receiveSupplyUse('second', craft);
+    pickup.step(sessions);
+    const result = { ...cloth, item: { kind: 'bandage', itemId: craft.itemId } };
+    expect(pickup.snapshot(movement(near)).items[0]?.kind).toBe('cloth');
+    expect(pickup.takePendingSave()).toEqual([result, ...other]);
+    pickup.confirmSave();
+    expect(pickup.snapshot(movement(near)).items[0]?.kind).toBe('bandage');
+    pickup.receiveSupplyUse('session', craft);
+    pickup.step(sessions);
+    expect(pickup.takePendingSave()).toBeNull();
+    expect(pickup.stagedLocations()).toEqual([result, ...other]);
+});
+
+test('scattered free cells, a stale ID, loss of ownership, death and leaving preserve the ingredient', () => {
+    const blockers: ItemLocation[] = Array.from({ length: 6 }, (_, i) => ({
+        type: 'container',
+        playerId,
+        cell: { row: Math.floor(i / 2), column: 1 + (i % 2) * 2 },
+        item: { itemId: 'ammo-' + String(i), kind: 'ammo9mm', quantity: 1 },
+    }));
+    for (const input of [
+        { initial: [cloth, ...blockers] },
+        { initial: [cloth], request: { ...craft, itemId: 'unknown' } },
+        { initial: [{ ...cloth, playerId: 'other' }] },
+        { initial: [initialChunkLootLocation(workshopCrate.cloth)] },
+        { initial: [cloth], health: 0 },
+        { initial: [cloth], leave: true },
+    ]) {
+        const pickup = new LocalWorldPickup(input.initial);
+        pickup.receiveSupplyUse('session', input.request ?? craft);
+        if (input.leave === true) pickup.leave('session');
+        pickup.step(sessions, () => input.health ?? 100);
+        expect(pickup.takePendingSave()).toBeNull();
+        expect(pickup.stagedLocations()).toEqual(input.initial);
     }
 });

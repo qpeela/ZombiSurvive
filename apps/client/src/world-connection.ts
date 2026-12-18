@@ -111,6 +111,7 @@ export const createWorldConnection = (
     eatRation: (itemId: string) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
+    craftBandage: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendWorkshop: (command: WorkshopAction) => void;
     sendRest: (type: RestCommand['type']) => void;
@@ -623,7 +624,12 @@ export const createWorldConnection = (
                   readonly revision: number;
               }
             | {
-                  readonly type: 'eat-apple' | 'discard-apple' | 'eat-ration' | 'use-bandage';
+                  readonly type:
+                      | 'eat-apple'
+                      | 'discard-apple'
+                      | 'eat-ration'
+                      | 'use-bandage'
+                      | 'craft-bandage';
                   readonly itemId: string;
               }
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -789,6 +795,9 @@ export const createWorldConnection = (
                 woundId,
                 sequence: ++treatmentSequence,
             });
+        },
+        craftBandage: itemId => {
+            useInventoryItem({ type: 'craft-bandage', itemId });
         },
         useBandage: itemId => {
             useInventoryItem({ type: 'use-bandage', itemId });

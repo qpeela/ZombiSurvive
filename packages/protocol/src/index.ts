@@ -41,10 +41,12 @@ export {
 export { isWorkshopCommand } from './movement.ts';
 export {
     type AppleCommand,
+    type CraftBandageCommand,
     type DrinkWaterCommand,
     type EatRationCommand,
     type FillBottleCommand,
     isAppleCommand,
+    isCraftBandageCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
     isFillBottleCommand,

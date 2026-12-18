@@ -38,6 +38,7 @@ import type {
 } from '@zombi-survive/protocol';
 import {
     barricadeAction,
+    craftBandage,
     equipmentWeightGrams,
     findInventorySpace,
     getDaylightPhase,
@@ -421,6 +422,22 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 },
             },
             ...repairActions(item),
+        ];
+    }
+
+    if (kind === 'cloth') {
+        const result = craftBandage(inventoryItems, itemId);
+        return [
+            {
+                id: 'craft-bandage',
+                label: 'Изготовить бинт',
+                confirmation: 'Сделать один бинт из ткани',
+                unavailable:
+                    result === null ? 'Освободите две соседние ячейки в одном ряду.' : null,
+                run: () => {
+                    if (lifeState === 'alive') connection.craftBandage(itemId);
+                },
+            },
         ];
     }
 

@@ -11,6 +11,11 @@ import {
 import { copyItem, type GroundItem, type ItemLocation } from '@zombi-survive/domain';
 import { generateChunkLoot, warehouseLoot } from '@zombi-survive/worldgen';
 
+const isWorkshopStock = (itemId: string): boolean =>
+    itemId === workshopCrate.cloth.itemId ||
+    itemId === workshopCrate.tablet.itemId ||
+    itemId === workshopCrate.stock.itemId;
+
 const legacyLootKinds = new Set(['weapon', 'ammo', 'bandage']);
 const warehouseLootIds = new Set(warehouseLoot.map(item => item.itemId));
 
@@ -47,10 +52,7 @@ export const initialLootAt = (item: GroundItem, worldTimeMs: number): ItemLocati
     if (isGroceryStock(item.itemId))
         return { type: 'storage', item: copyItem(item), storageId: groceryCrate.id };
 
-    const isWorkshopStock =
-        item.itemId === workshopCrate.stock.itemId || item.itemId === workshopCrate.tablet.itemId;
-
-    return isWorkshopStock
+    return isWorkshopStock(item.itemId)
         ? { type: 'storage', item: copyItem(item), storageId: workshopCrate.id }
         : { type: 'ground', item };
 };
@@ -66,8 +68,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
         isGroceryStock(itemId) ||
         itemId === workshopWater.item.itemId ||
         itemId === rationLoot.item.itemId ||
-        itemId === workshopCrate.stock.itemId ||
-        itemId === workshopCrate.tablet.itemId;
+        isWorkshopStock(itemId);
     if (!isLegacyKind && !isWarehouseLootId(itemId) && !isSurvivalSupply) return invalid();
     const key = `${match[1] ?? ''},${match[2] ?? ''}`;
     if (key !== `${String(Number(match[1]))},${String(Number(match[2]))}`) return invalid();

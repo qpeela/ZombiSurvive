@@ -34,7 +34,7 @@ const route = [
     { xMeters: 60, yMeters: 10 },
     { xMeters: 68, yMeters: 10 },
 ];
-const start = (path, { seededWounds = false } = {}) => {
+const start = (path, { woundSeed } = {}) => {
     const env = {
         ...process.env,
         PORT: '3154',
@@ -42,12 +42,14 @@ const start = (path, { seededWounds = false } = {}) => {
         WORLD_SAVE_PATH: path,
         SOLO_ACCEPTANCE_PORT: '3154',
         SOLO_ACCEPTANCE_CLOCK_OFFSET_MS: '0',
+        SOLO_ACCEPTANCE_WOUND_SEED: String(woundSeed ?? 1),
     };
     delete env.COOP_HOST;
     delete env.COOP_NETWORK;
-    const entrypoint = seededWounds
-        ? 'tests/fixtures/solo-acceptance-host.mjs'
-        : 'apps/server/dist/main.js';
+    const entrypoint =
+        woundSeed !== undefined
+            ? 'tests/fixtures/solo-acceptance-host.mjs'
+            : 'apps/server/dist/main.js';
     const host = spawn(process.execPath, [entrypoint], {
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -76,6 +78,7 @@ const readSave = path => {
         return {
             world: store.initialWorld,
             combat: store.initialCombat,
+            fatigueMs: store.initialNeeds.fatigueMs,
             worldTimeMs: store.initialWorldTimeMs,
             zombieHealth: [...store.initialZombieHealth].sort(),
             zombiePositions: [...store.initialZombiePositions].sort(),
@@ -119,7 +122,8 @@ test('depart at dusk, find the medical bandage by torch at night, survive combat
     const seed = new SoloWorldStore(path);
     seed.savePosition({ xMeters: 0, yMeters: 0 }, 12 * 3_600_000 - 900_000);
     seed.close();
-    let running = start(path);
+    // One infected bite, then bruises. The outpost supplies exactly one bandage.
+    let running = start(path, { woundSeed: 1981 });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     try {
@@ -160,9 +164,8 @@ test('depart at dusk, find the medical bandage by torch at night, survive combat
         const woundedHealth = await health(page);
         expect(woundedHealth).toBeGreaterThan(0);
         const use = page.locator('#use-bandage');
-        if (await use.isEnabled()) {
-            await clickGameAction(page, use);
-        }
+        await expect(use).toBeEnabled();
+        await clickGameAction(page, use);
         await expect(page.locator('#bleeding-label')).toHaveText('Кровотечение: нет');
         expect(await health(page)).toBeLessThanOrEqual(woundedHealth);
         // The return marker is quantized to CSS pixels, as in movePlayerTo.
@@ -183,12 +186,16 @@ test('depart at dusk, find the medical bandage by torch at night, survive combat
         const before = readSave(path);
         expect(before.combat.health).toBe(returned.health);
         expect(before.combat.bleedingTicks).toBe(0);
+        expect(before.combat.infectionMs).toBeGreaterThan(0);
+        expect(before.combat.wounds).toContainEqual(
+            expect.objectContaining({ bite: true, status: 'bandaged' }),
+        );
         expect(before.worldTimeMs).toBeGreaterThanOrEqual(returned.worldTimeMs);
         expect(before.zombieHealth).toContainEqual(['slow-zombie-1', 0]);
         const bandage = before.items.find(
             location => location.item.itemId === medicalOutpost.bandageItemId,
         );
-        expect(['container', 'consumed']).toContain(bandage?.type);
+        expect(bandage?.type).toBe('consumed');
         // Reading a stopped save must not advance any of the four outcomes.
         expect(readSave(path)).toEqual(before);
         running = start(path);
@@ -219,7 +226,15 @@ test('depart at dusk, find the medical bandage by torch at night, survive combat
         await stop(running);
         const after = readSave(path);
         expect(after.world).toEqual(before.world);
-        expect(after.combat).toEqual(before.combat);
+        // The clock runs before reconnect too. On this short route without rest, only
+        // time with a live character advances both fatigue and the bite timer.
+        const presentMs = after.fatigueMs - before.fatigueMs;
+        expect(presentMs).toBeGreaterThan(0);
+        expect(presentMs).toBeLessThanOrEqual(after.worldTimeMs - before.worldTimeMs);
+        expect(after.combat).toEqual({
+            ...before.combat,
+            infectionMs: before.combat.infectionMs + presentMs,
+        });
         expect(after.zombieHealth).toEqual(before.zombieHealth);
         expect(after.zombiePositions).toEqual(before.zombiePositions);
         expect(after.items).toEqual(before.items);
@@ -246,7 +261,7 @@ test('the night outing works through the map, Nearby, health, journal and a relo
     const seed = new SoloWorldStore(path);
     seed.savePosition({ xMeters: 0, yMeters: 0 }, 12 * 3_600_000 - 900_000);
     seed.close();
-    const running = start(path, { seededWounds: true });
+    const running = start(path, { woundSeed: 1 });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     try {

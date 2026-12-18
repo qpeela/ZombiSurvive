@@ -1,3 +1,4 @@
+import { workshopCrate } from '@zombi-survive/content';
 import type { ItemLocation } from '@zombi-survive/domain';
 import { inventoryVersion, isUseBandageCommand, protocolVersion } from '@zombi-survive/protocol';
 import { stepBleeding, useBandage } from '@zombi-survive/simulation';
@@ -95,3 +96,20 @@ test('targeting a specific wound never falls back to another wound or consumes t
     expect(useBandage({ ...treated, itemId: 'b2', woundId: 4 }).locations).toBe(treated.locations);
     expect(useBandage({ ...treated, itemId: 'b2', woundId: 2 }).player.bleedingTicks).toBe(0);
 });
+
+test.each([workshopCrate.stock.itemId, workshopCrate.cloth.itemId])(
+    'using workshop bandage %s leaves a durable spent record',
+    itemId => {
+        const item = { kind: 'bandage', itemId } as const;
+        const result = useBandage({
+            locations: [
+                { type: 'container', playerId: player.playerId, cell: { row: 0, column: 0 }, item },
+            ],
+            itemId,
+            player,
+        });
+        expect(result.locations).toEqual([{ type: 'consumed', item }]);
+        expect(result.player.bleedingTicks).toBe(0);
+        expect(useBandage({ ...result, itemId, player }).locations).toBe(result.locations);
+    },
+);

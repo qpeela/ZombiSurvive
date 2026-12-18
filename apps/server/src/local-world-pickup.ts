@@ -16,12 +16,14 @@ import {
 } from '@zombi-survive/domain';
 import {
     type AppleCommand,
+    type CraftBandageCommand,
     type DrinkWaterCommand,
     type EatRationCommand,
     type FillBottleCommand,
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
+    isCraftBandageCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
     isFillBottleCommand,
@@ -44,6 +46,7 @@ import {
 import {
     addStarterWeapons,
     canReachPickupPosition,
+    craftBandage,
     equipmentWeightGrams,
     expireCorpses,
     fillBottle,
@@ -96,6 +99,7 @@ type ItemCommand =
     | PickupCommand
     | StoreItemCommand
     | InventoryMoveCommand
+    | CraftBandageCommand
     | UseBandageCommand
     | FillBottleCommand
     | PrepareWaterCommand
@@ -200,6 +204,7 @@ export class LocalWorldPickup {
 
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
+            isCraftBandageCommand(value) ||
             isDrinkWaterCommand(value) ||
             isAppleCommand(value) ||
             isEatRationCommand(value) ||
@@ -275,6 +280,21 @@ export class LocalWorldPickup {
             if (command.type === 'use-bandage') {
                 next = useBandage({ snapshot, locations: next, itemId: command.itemId });
 
+                continue;
+            }
+
+            if (command.type === 'craft-bandage') {
+                const result = craftBandage(items, command.itemId);
+                if (result === null) continue;
+
+                const { cell, ...item } = result;
+                next = next.map(location =>
+                    location.type === 'container' &&
+                    location.playerId === playerId &&
+                    location.item.itemId === item.itemId
+                        ? { ...location, item, cell }
+                        : location,
+                );
                 continue;
             }
 

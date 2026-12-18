@@ -42,6 +42,7 @@ export type Item =
     | AppleItem
     | BandageItem
     | RationItem
+    | { readonly kind: 'cloth'; readonly itemId: string }
     | RepairKit
     | WaterTablet
     | WaterBottle

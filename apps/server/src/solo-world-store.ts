@@ -80,7 +80,8 @@ const workshopSaveVersion = 30;
 const windowSaveVersion = 31;
 const durabilitySaveVersion = 32;
 const repairSaveVersion = 33;
-const currentSaveVersion = repairSaveVersion;
+const clothSaveVersion = 34;
+const currentSaveVersion = clothSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -215,6 +216,7 @@ export class SoloWorldStore {
                 version !== workshopSaveVersion &&
                 version !== windowSaveVersion &&
                 version !== durabilitySaveVersion &&
+                version !== repairSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -301,6 +303,7 @@ export class SoloWorldStore {
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            (version < clothSaveVersion && item.kind === 'cloth') ||
                             (version < repairSaveVersion && item.kind === 'repairKit') ||
                             isNewApple ||
                             isNewGrocery ||
@@ -578,20 +581,23 @@ export class SoloWorldStore {
                 this.lootPoints(),
             );
             if (chunkLootAdditions.length > 0) {
-                // A full pre-v27 crate keeps all four deposits. Its new tablet sits on the lid.
-                const isCrateFull =
-                    this.initialItemLocations.filter(
-                        location =>
-                            location.type === 'storage' && location.storageId === workshopCrate.id,
-                    ).length >= workshopCrate.capacity;
+                // Add each new supply in order. Existing deposits stay put, overflow sits on the lid.
+                let crateCount = this.initialItemLocations.filter(
+                    location =>
+                        location.type === 'storage' && location.storageId === workshopCrate.id,
+                ).length;
                 this.worldLoot = [...this.worldLoot, ...chunkLootAdditions];
                 this.initialItemLocations = [
                     ...this.initialItemLocations,
-                    ...chunkLootAdditions.map((item): ItemLocation =>
-                        isCrateFull && item.itemId === workshopCrate.tablet.itemId
-                            ? { type: 'ground', item }
-                            : initialLootAt(item, this.initialWorldTimeMs),
-                    ),
+                    ...chunkLootAdditions.map((item): ItemLocation => {
+                        const location = initialLootAt(item, this.initialWorldTimeMs);
+                        if (location.type !== 'storage' || location.storageId !== workshopCrate.id)
+                            return location;
+                        if (crateCount >= workshopCrate.capacity) return { type: 'ground', item };
+
+                        crateCount++;
+                        return location;
+                    }),
                 ];
                 this.database
                     .prepare('UPDATE solo_world SET item_location = ? WHERE id = 1')
