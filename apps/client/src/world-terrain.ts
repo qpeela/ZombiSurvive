@@ -40,7 +40,7 @@ export class WorldTerrain {
     obstacles: readonly WorldObstacle[] = [];
     private workshop: WorkshopState | undefined;
     private chunks: readonly WorldChunk[] = [];
-    private readonly labels = new Map<string, GameObjects.Text>();
+    private readonly labels = new Map<string, GameObjects.Text[]>();
     private readonly graphics = new Map<string, GameObjects.Graphics>();
     private readonly scene: Scene;
 
@@ -72,7 +72,7 @@ export class WorldTerrain {
             if (!retained.has(id) || (workshopChanged && id === '-1,0')) {
                 graphics.destroy();
                 this.graphics.delete(id);
-                this.labels.get(id)?.destroy();
+                for (const label of this.labels.get(id) ?? []) label.destroy();
                 this.labels.delete(id);
             }
         }
@@ -152,7 +152,7 @@ export class WorldTerrain {
             const isInView = isInsideX && isInsideY;
             // Graphics replays its command buffer every frame, even outside the viewport.
             this.graphics.get(chunkId(chunk))?.setVisible(isInView);
-            this.labels.get(chunkId(chunk))?.setVisible(isInView);
+            for (const label of this.labels.get(chunkId(chunk)) ?? []) label.setVisible(isInView);
         }
 
         this.scene.game.canvas.dataset['visibleWorldChunkCount'] = String(
@@ -180,7 +180,10 @@ export class WorldTerrain {
             })
             .setOrigin(0.5)
             .setDepth(-1);
-        this.labels.set(chunkId(chunk), label);
+        const id = chunkId(chunk);
+        const labels = this.labels.get(id) ?? [];
+        labels.push(label);
+        this.labels.set(id, labels);
     }
 
     private drawChunk(chunk: WorldChunk): GameObjects.Graphics {
@@ -251,14 +254,14 @@ export class WorldTerrain {
             this.drawLabel({ chunk, x: x + 100, y: y - 18, name: 'Заброшенный медпункт' });
         }
 
-        const landmark = worldLandmarks.find(site => {
+        const landmarks = worldLandmarks.filter(site => {
             const isSameColumn = site.chunkX === chunk.chunkX;
             const isSameRow = site.chunkY === chunk.chunkY;
 
             return isSameColumn && isSameRow;
         });
 
-        if (landmark !== undefined) {
+        for (const landmark of landmarks) {
             const { floor, entrance } = landmark;
             const x = 480 + floor.minXMeters * pixelsPerMeter;
             const y = 270 + floor.minYMeters * pixelsPerMeter;

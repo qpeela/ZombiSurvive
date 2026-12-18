@@ -1,4 +1,4 @@
-import { collisionSettings, worldLandmarks } from '@zombi-survive/content';
+import { collisionSettings, residentialStreet, worldLandmarks } from '@zombi-survive/content';
 import type { WorldChunk, WorldChunkKey } from '@zombi-survive/domain';
 import { resolveMovement } from '@zombi-survive/simulation';
 import { generateWorldChunk, initialWorldChunk } from '@zombi-survive/worldgen';
@@ -107,6 +107,23 @@ test('chunks contain complete immutable terrain, bounded non-overlapping obstacl
         }
     }
 });
+
+test.each(['test-seed', 'zombi-survive'])(
+    'both homes have distinct side entrances off the lane for %s',
+    seed => {
+        const { chunkX, chunkY } = residentialStreet[0];
+        const chunk = generateWorldChunk({ ...key, seed, chunkX, chunkY });
+        for (const [xMeters, yMeters] of [
+            [-70, 64],
+            [-60, 66],
+        ] as const) {
+            const lane = { xMeters: -64, yMeters };
+            const interior = { xMeters, yMeters };
+            expect(resolveMovement(lane, interior, chunk.obstacles)).toEqual(interior);
+            expect(resolveMovement(interior, lane, chunk.obstacles)).toEqual(lane);
+        }
+    },
+);
 
 test.each(worldLandmarks)('$name has a north approach through the original ruins', site => {
     const { chunkX, chunkY, entrance, floor } = site;

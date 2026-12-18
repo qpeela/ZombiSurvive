@@ -28,6 +28,7 @@ export {
     isGroceryStock,
     militaryWarehouse,
     rainBarrel,
+    residentialStreet,
     sleepingBag,
     workbench,
     workshopBench,

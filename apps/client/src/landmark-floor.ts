@@ -18,6 +18,81 @@ export const drawLandmarkFloor = ({
     readonly height: number;
     readonly entranceX: number;
 }): void => {
+    if (landmark.id === 'west-home' || landmark.id === 'east-home') {
+        const kitchen = landmark.id === 'west-home';
+        const paint = kitchen ? 0x52847a : 0x995143;
+        const trim = kitchen ? 0xb5c6a2 : 0xe4b67a;
+        const street = x + width;
+        if (kitchen) {
+            graphics
+                .fillStyle(0x696b60)
+                .fillRect(street, y - 96, 96, height + 192)
+                .fillStyle(0x3e4543)
+                .fillRect(street + 14, y - 96, 68, height + 192);
+            for (let offset = -92; offset < height + 80; offset += 32)
+                graphics.fillStyle(0xbeb99a).fillRect(street + 47, y + offset, 3, 14);
+        }
+
+        // Floorboards, contrasting woven rugs and two open thresholds.
+        graphics.fillStyle(0x443329).fillRect(x, y, width, height);
+        for (let row = 0; row < 16; row++) {
+            graphics
+                .fillStyle(row % 3 === 0 ? 0x81624e : 0x735640)
+                .fillRect(x + 3, y + row * 12 + 1, width - 6, 11);
+        }
+
+        const porchY = y + (kitchen ? 96 : 148);
+        const porchX = kitchen ? street - 10 : x - 14;
+        graphics
+            .lineStyle(5, 0x342e29)
+            .strokeRect(x, y, width, height)
+            .fillStyle(paint)
+            .fillRect(x + 42, y + 65, 78, 61)
+            .lineStyle(2, trim)
+            .strokeRect(x + 47, y + 70, 68, 51)
+            .strokeRect(x + 74, y + 89, 14, 14)
+            .fillStyle(0xab8861)
+            .fillRect(entranceX - 19, y - 13, 38, 19)
+            .fillRect(porchX, porchY - 16, 24, 32);
+        const bedX = kitchen ? x + 10 : x + width - 49;
+        graphics
+            .fillStyle(0x332a24)
+            .fillRect(bedX - 3, y + 9, 45, 73)
+            .fillStyle(0xdac6a0)
+            .fillRect(bedX, y + 12, 39, 65)
+            .fillStyle(paint)
+            .fillRect(bedX, y + 32, 39, 45)
+            .fillStyle(trim)
+            .fillRect(bedX, y + 36, 39, 5)
+            .fillStyle(0xf6e6c6)
+            .fillRect(bedX + 5, y + 15, 29, 12);
+        if (kitchen) {
+            graphics
+                .fillStyle(0x39362b)
+                .fillRect(x + 8, y + 146, 95, 36)
+                .fillStyle(0xb9ab8a)
+                .fillRect(x + 9, y + 147, 93, 30)
+                .fillStyle(0x697f82)
+                .fillRect(x + 18, y + 151, 34, 19)
+                .fillStyle(0x343b3c)
+                .fillCircle(x + 69, y + 162, 7)
+                .fillCircle(x + 87, y + 162, 7);
+        } else {
+            for (let i = 0; i < 4; i++) {
+                const potX = x + 92 + i * 18;
+                graphics
+                    .fillStyle(0xbb6d4c)
+                    .fillRect(potX, y + 164, 14, 14)
+                    .fillStyle(0x426542)
+                    .fillCircle(potX + 6, y + 164, 9)
+                    .fillStyle(0xa6bf68)
+                    .fillRect(potX + 3, y + 157, 5, 7);
+            }
+        }
+
+        return;
+    }
+
     if (landmark.id === 'grocery-store') {
         // Faded chequered tiles, a striped shopfront and two short displays.
         graphics.fillStyle(0x536560).fillRect(x, y, width, height);
