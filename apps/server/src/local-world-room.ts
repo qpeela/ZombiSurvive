@@ -17,6 +17,7 @@ import {
     isCurrentLifeCommand,
     isRespawnCommand,
     isRestCommand,
+    isTreatWoundCommand,
     isWorkshopCommand,
     localWorldRoomId,
     type MovementSnapshot,
@@ -55,6 +56,7 @@ import { LocalWorldPickup } from './local-world-pickup.ts';
 import { createLocalWorldProfile } from './local-world-profile.ts';
 import { LocalWorldReload } from './local-world-reload.ts';
 import { LocalWorldRest } from './local-world-rest.ts';
+import { LocalWorldTreatment } from './local-world-treatment.ts';
 import { LocalWorldZombie } from './local-world-zombie.ts';
 import { initialLootAt } from './saved-chunk-loot.ts';
 import type { SavedCombat } from './saved-combat.ts';
@@ -63,6 +65,7 @@ import type { WorldAccess } from './world-access.ts';
 
 export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
+    private readonly treatment = new LocalWorldTreatment();
     private readonly rest = new LocalWorldRest();
     private readonly visitedLootChunks = new Set<string>();
     private readonly firearm = new LocalWorldFirearm();
@@ -284,6 +287,11 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveMove(client.sessionId, value);
         });
+        this.onMessage<unknown>('treat-wound', (client, value) => {
+            if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
+            if (isCurrentLifeCommand(value, lifeRevision) && isTreatWoundCommand(value))
+                this.treatment.request(client.sessionId, value, movement.soloPosition());
+        });
         this.onMessage<unknown>('use-bandage', (client, value) => {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveUseBandage(client.sessionId, value);
@@ -309,7 +317,7 @@ export class LocalWorldRoom extends Room {
                     this.pickup.receiveSupplyUse(client.sessionId, value);
             });
         }
-        for (const type of ['rest-at-bench', 'cancel-rest', 'sleep']) {
+        for (const type of ['rest-at-bench', 'cancel-rest', 'sleep', 'cancel-treatment']) {
             this.onMessage<unknown>(type, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (
@@ -322,7 +330,11 @@ export class LocalWorldRoom extends Room {
                 if (value.type === 'rest-at-bench') this.rest.request(client.sessionId);
                 else if (value.type === 'sleep')
                     this.rest.request(client.sessionId, value.sequence);
-                else this.rest.loseControl(client.sessionId, this.worldTimeMs);
+                else {
+                    if (value.type === 'cancel-rest')
+                        this.rest.loseControl(client.sessionId, this.worldTimeMs);
+                    this.treatment.cancel(client.sessionId);
+                }
             });
         }
         this.onMessage<unknown>('movement-input', (client, value) => {
@@ -380,6 +392,8 @@ export class LocalWorldRoom extends Room {
                             );
                             this.needs = initialPlayerNeeds;
                             this.rest.reset();
+                            for (const client of this.clients)
+                                this.treatment.cancel(client.sessionId);
                             lifeRevision = savedCombat.lifeRevision ?? 0;
                             movement.respawnPlayer(soloPlayerId, position);
                             this.combat.respawnPlayer(soloPlayerId);
@@ -557,7 +571,16 @@ export class LocalWorldRoom extends Room {
                 damage: (id, amount) => this.zombie.damage(id, amount),
             });
             const living = zombie.zombies.filter(state => this.zombie.isAlive(state.zombieId));
+            const previousHealth = this.combat.health(soloPlayerId);
             this.combat.step({ ...zombie, zombies: living, snapshots });
+            this.treatment.step({
+                snapshots,
+                combat: this.combat,
+                pickup: this.pickup,
+                wasHit:
+                    previousHealth - this.combat.health(soloPlayerId) >=
+                    combatSettings.zombieDamage,
+            });
             if (nextWorkshop !== undefined && (!nextWorkshop.doorOpen || doorWindups.size > 0)) {
                 const attacks = stepDoorAttacks({
                     workshop: nextWorkshop,
@@ -711,6 +734,7 @@ export class LocalWorldRoom extends Room {
                                 ? {}
                                 : {
                                       needs: worldProgress.needs,
+                                      ...this.treatment.snapshot(),
                                       rest: this.rest.snapshot(worldProgress.worldTimeMs),
                                   }),
                         });
@@ -838,6 +862,7 @@ export class LocalWorldRoom extends Room {
 
     override onLeave(client: Client): void {
         if (this.workshopInput?.sessionId === client.sessionId) this.workshopInput = null;
+        this.treatment.leave(client.sessionId);
         this.rest.leave(client.sessionId, this.worldTimeMs);
         this.movement?.leave(client.sessionId);
         this.pickup.leave(client.sessionId);

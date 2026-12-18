@@ -41,6 +41,7 @@ import {
     type ShotAction,
     type ShotAim,
     type StoreItemCommand,
+    type TreatWoundCommand,
     type ZombieSnapshot,
 } from '@zombi-survive/protocol';
 import { placeInventoryItem } from '@zombi-survive/simulation';
@@ -107,6 +108,7 @@ export const createWorldConnection = (
     collectRain: (itemId: string, revision: number) => void;
     useApple: (itemId: string, type: 'eat-apple' | 'discard-apple') => void;
     eatRation: (itemId: string) => void;
+    treatWound: (itemId: string, woundId: number) => void;
     useBandage: (itemId: string) => void;
     sendWorkshop: (command: WorkshopAction) => void;
     sendRest: (type: RestCommand['type']) => void;
@@ -120,6 +122,7 @@ export const createWorldConnection = (
     let abortController: AbortController | null = null;
     let sequence = 0;
     let sleepSequence = 0;
+    let treatmentSequence = 0;
     let lifeRevision = 0;
     let heldPistol: PistolItem | null = null;
     let isReloading = false;
@@ -620,6 +623,7 @@ export const createWorldConnection = (
                   readonly type: 'eat-apple' | 'discard-apple' | 'eat-ration' | 'use-bandage';
                   readonly itemId: string;
               }
+            | Omit<TreatWoundCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<PrepareWaterCommand, 'protocolVersion' | 'inventoryVersion'>,
     ): void => {
         if (!isReady || activeRoom === null) return;
@@ -770,6 +774,14 @@ export const createWorldConnection = (
         },
         eatRation: itemId => {
             useInventoryItem({ type: 'eat-ration', itemId });
+        },
+        treatWound: (itemId, woundId) => {
+            useInventoryItem({
+                type: 'treat-wound',
+                itemId,
+                woundId,
+                sequence: ++treatmentSequence,
+            });
         },
         useBandage: itemId => {
             useInventoryItem({ type: 'use-bandage', itemId });

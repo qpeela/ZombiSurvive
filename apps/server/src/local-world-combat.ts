@@ -75,16 +75,23 @@ export class LocalWorldCombat {
         snapshot,
         locations,
         itemId,
+        woundId,
     }: {
         readonly snapshot: MovementSnapshot;
         readonly locations: readonly ItemLocation[];
         readonly itemId: string;
+        readonly woundId?: number;
     }): readonly ItemLocation[] {
         const player = this.players.get(snapshot.player.playerId);
 
         if (player === undefined) return locations;
 
-        const result = useBandage({ locations, player, itemId });
+        const result = useBandage({
+            locations,
+            player,
+            itemId,
+            ...(woundId === undefined ? {} : { woundId }),
+        });
         this.players.set(player.playerId, result.player);
 
         return result.locations;

@@ -12,6 +12,7 @@ type BandageInput = {
     readonly locations: readonly ItemLocation[];
     readonly player: PlayerHealth & BleedingState;
     readonly itemId: string;
+    readonly woundId?: number;
 };
 
 /** A concrete owned item is consumed once; no health is restored. */
@@ -19,6 +20,7 @@ export const useBandage = ({
     locations,
     player,
     itemId,
+    woundId,
 }: BandageInput): {
     readonly locations: readonly ItemLocation[];
     readonly player: PlayerHealth & BleedingState;
@@ -36,9 +38,15 @@ export const useBandage = ({
     }
 
     const wounds = playerWounds(player);
-    const first = wounds.find(wound => wound.status === 'bleeding');
+    const selected = wounds.find(wound => {
+        const isTarget = woundId === undefined || wound.id === woundId;
+
+        return isTarget && wound.status === 'bleeding';
+    });
+    if (selected === undefined) return { player, locations };
+
     const treated = wounds.map(wound =>
-        wound === first ? { ...wound, status: 'bandaged' as const } : wound,
+        wound === selected ? { ...wound, status: 'bandaged' as const } : wound,
     );
     const stillBleeding = treated.some(wound => wound.status === 'bleeding');
 

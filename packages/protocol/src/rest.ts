@@ -3,7 +3,7 @@ import { protocolVersion } from './movement.ts';
 export type RestCommand = {
     readonly protocolVersion: typeof protocolVersion;
 } & (
-    | { readonly type: 'rest-at-bench' | 'cancel-rest' }
+    | { readonly type: 'rest-at-bench' | 'cancel-rest' | 'cancel-treatment' }
     | { readonly type: 'sleep'; readonly sequence: number }
 );
 
@@ -27,6 +27,7 @@ export const isRestCommand = (value: unknown): value is RestCommand =>
     value['protocolVersion'] === protocolVersion &&
     (value['type'] === 'rest-at-bench' ||
         value['type'] === 'cancel-rest' ||
+        value['type'] === 'cancel-treatment' ||
         (value['type'] === 'sleep' &&
             typeof value['sequence'] === 'number' &&
             Number.isSafeInteger(value['sequence']) &&

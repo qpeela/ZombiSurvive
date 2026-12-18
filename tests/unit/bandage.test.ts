@@ -76,3 +76,22 @@ test('bandage command validates concrete ID and both versions at the network bou
         expect(isUseBandageCommand(value)).toBe(false);
     }
 });
+
+test('targeting a specific wound never falls back to another wound or consumes twice', () => {
+    const injured = {
+        ...player,
+        wounds: [
+            { id: 2, area: 'arm', status: 'bleeding' },
+            { id: 4, area: 'leg', status: 'bleeding' },
+        ] as const,
+    };
+    const request = { player: injured, locations, itemId: 'b1', woundId: 4 };
+    expect(useBandage({ ...request, woundId: 3 }).locations).toBe(locations);
+    const treated = useBandage(request);
+    expect(treated.player).toMatchObject({
+        bleedingTicks: 1,
+        wounds: [{ status: 'bleeding' }, { status: 'bandaged' }],
+    });
+    expect(useBandage({ ...treated, itemId: 'b2', woundId: 4 }).locations).toBe(treated.locations);
+    expect(useBandage({ ...treated, itemId: 'b2', woundId: 2 }).player.bleedingTicks).toBe(0);
+});
