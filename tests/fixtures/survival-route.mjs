@@ -1,4 +1,5 @@
 import { fork } from 'node:child_process';
+import { once } from 'node:events';
 
 import { expect } from '@playwright/test';
 
@@ -7,9 +8,11 @@ import { openInventory } from './game-panels.mjs';
 
 export const hour = 3_600_000;
 
-export const startSurvival = async (page, path) => {
+export const startSurvival = async (page, path, { held = false, wound = false } = {}) => {
     const origin = 'http://127.0.0.1:3178';
     const env = { ...process.env, PORT: '3178', CLIENT_ORIGIN: origin, WORLD_SAVE_PATH: path };
+    env.SURVIVAL_HELD = held ? '1' : '0';
+    env.SURVIVAL_WOUND = wound ? '1' : '0';
     delete env.COOP_HOST;
     delete env.COOP_NETWORK;
     const child = fork('tests/fixtures/survival-clock-host.mjs', {
@@ -49,9 +52,20 @@ export const startSurvival = async (page, path) => {
                 { timeout: 180000 },
             )
             .toBeGreaterThanOrEqual(worldTimeMs);
-        await expect(page.locator('#health')).toHaveJSProperty('value', 100);
+        if (!wound) await expect(page.locator('#health')).toHaveJSProperty('value', 100);
+        else
+            await expect
+                .poll(() => page.locator('#health').evaluate(element => element.value))
+                .toBeGreaterThan(0);
     };
-    return { stop, until };
+    const hold = async value => {
+        const response = once(child, 'message', { signal: AbortSignal.timeout(10000) });
+        child.send({ type: 'hold', held: value });
+        const [clock] = await response;
+        expect(clock.type).toBe('clock');
+        return clock;
+    };
+    return { stop, until, hold };
 };
 
 export const walk = async (page, ...waypoints) => {

@@ -6,6 +6,7 @@ const onCreate = LocalWorldRoom.prototype.onCreate;
 LocalWorldRoom.prototype.onCreate = function (options) {
     const setTimestep = this.setTimestep;
     this.setTimestep = (update, interval) => {
+        let held = process.env.SURVIVAL_HELD === '1';
         let untilMs = null;
         const fastForward = () => {
             if (this.isStopping || untilMs === null) return;
@@ -19,6 +20,12 @@ LocalWorldRoom.prototype.onCreate = function (options) {
             setImmediate(fastForward);
         };
         process.on('message', message => {
+            if (message?.type === 'hold') {
+                held = message.held;
+                this.pendingStep?.();
+                process.send({ type: 'clock', worldTimeMs: this.worldTimeMs, needs: this.needs });
+                return;
+            }
             if (
                 message?.type !== 'until' ||
                 !Number.isSafeInteger(message.worldTimeMs) ||
@@ -42,13 +49,16 @@ LocalWorldRoom.prototype.onCreate = function (options) {
         return setTimestep.call(
             this,
             (...args) => {
-                if (untilMs === null) update(...args);
+                if (!held && untilMs === null) update(...args);
             },
             interval,
         );
     };
     try {
-        return onCreate.call(this, options);
+        const result = onCreate.call(this, options);
+        // A reproducible bleeding injury on one area, without a bite or infection.
+        if (process.env.SURVIVAL_WOUND === '1') this.combat.roll = () => 0.2;
+        return result;
     } finally {
         delete this.setTimestep;
     }
