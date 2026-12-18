@@ -113,7 +113,7 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
         loot.push(workshopWater.item);
 
     if (key.chunkX === workshopCrate.chunkX && key.chunkY === workshopCrate.chunkY)
-        loot.push(workshopCrate.stock);
+        loot.push(workshopCrate.stock, workshopCrate.tablet);
 
     if (key.chunkX === rationLoot.chunkX && key.chunkY === rationLoot.chunkY)
         loot.push(rationLoot.item);

@@ -56,3 +56,46 @@ export const fillBottle = ({
         location === bottle ? { ...bottle, item: filled } : location,
     );
 };
+
+export const prepareWater = ({
+    locations,
+    playerId,
+    itemId,
+    tabletId,
+    revision,
+}: {
+    readonly locations: readonly ItemLocation[];
+    readonly playerId: string;
+    readonly itemId: string;
+    readonly tabletId: string;
+    readonly revision: number;
+}): readonly ItemLocation[] => {
+    const bottle = locations.find(location => location.item.itemId === itemId);
+    if (bottle?.type !== 'container' || bottle.playerId !== playerId) return locations;
+
+    const { item } = bottle;
+    if (item.kind !== 'waterBottle' || item.servings !== 1 || item.isRainwater !== true)
+        return locations;
+    if (item.revision !== revision || !Number.isSafeInteger(revision + 1)) return locations;
+
+    const tablet = locations.find(location => location.item.itemId === tabletId);
+    if (
+        tablet?.type !== 'container' ||
+        tablet.playerId !== playerId ||
+        tablet.item.kind !== 'waterTablet'
+    )
+        return locations;
+
+    const consumed = tablet.item;
+
+    return locations.map(location => {
+        if (location === tablet) return { type: 'consumed', item: consumed };
+        if (location === bottle)
+            return {
+                ...bottle,
+                item: { kind: 'waterBottle', itemId, servings: 1, revision: revision + 1 },
+            };
+
+        return location;
+    });
+};

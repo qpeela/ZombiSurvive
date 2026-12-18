@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { rainBarrel, weatherSettings, workshopTap, workshopWater } from '@zombi-survive/content';
+import {
+    rainBarrel,
+    weatherSettings,
+    workshopCrate,
+    workshopTap,
+    workshopWater,
+} from '@zombi-survive/content';
 import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import { inventoryVersion, protocolVersion } from '@zombi-survive/protocol';
 import {
@@ -11,6 +17,7 @@ import {
     fillBottle,
     initialPlayerNeeds,
     isTapRunning,
+    prepareWater,
     rainStockAt,
 } from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
@@ -283,4 +290,53 @@ test('v25 migration starts empty and rain accumulates without visiting the works
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+test('one confirmed tablet treats only the current rain serving in the same backpack', () => {
+    const tablet = {
+        ...empty,
+        cell: { column: 1, row: 0 },
+        item: { kind: 'waterTablet', itemId: workshopCrate.tablet.itemId },
+    } as const;
+    const rain = {
+        ...empty,
+        item: { ...empty.item, servings: 1, isRainwater: true, revision: 1 },
+    } as const;
+    const locations = [tablet, rain];
+    const input = { locations, itemId, tabletId: tablet.item.itemId, revision: 1, playerId };
+    const clean = { ...empty, item: { ...empty.item, servings: 1, revision: 1 } } as const;
+    for (const invalid of [
+        [tablet, empty],
+        [tablet, clean],
+        [rain],
+        [{ ...tablet, playerId: 'other' }, rain],
+        [tablet, { ...rain, playerId: 'other' }],
+    ]) {
+        expect(prepareWater({ ...input, locations: invalid })).toBe(invalid);
+    }
+    expect(prepareWater({ ...input, revision: 0 })).toBe(locations);
+    expect(prepareWater({ ...input, tabletId: 'gone' })).toBe(locations);
+    const prepared = prepareWater(input);
+    expect(prepared).toEqual([
+        { type: 'consumed', item: tablet.item },
+        { ...clean, item: { ...clean.item, revision: 2 } },
+    ]);
+    expect(prepareWater({ ...input, locations: prepared })).toBe(prepared);
+    const needs = { ...initialPlayerNeeds, thirstMs: 7_200_000 };
+    expect(drinkWater({ ...input, locations: prepared, needs }).needs).toBe(needs);
+    expect(drinkWater({ ...input, revision: 2, locations: prepared, needs }).needs.thirstMs).toBe(
+        0,
+    );
+
+    const pickup = new LocalWorldPickup(locations);
+    pickup.receiveSupplyUse('session', {
+        ...command,
+        type: 'prepare-water',
+        revision: 1,
+        tabletId: tablet.item.itemId,
+    });
+    pickup.leave('session');
+    pickup.step(sessions(workshopTap.position));
+    expect(pickup.takePendingSave()).toBeNull();
+    expect(pickup.stagedLocations()).toEqual(locations);
 });

@@ -35,7 +35,7 @@ export const chunkLootForKey = (key: string): readonly GroundItem[] => {
 };
 
 export const initialChunkLootLocation = (item: GroundItem): ItemLocation =>
-    item.itemId === workshopCrate.stock.itemId
+    item.itemId === workshopCrate.stock.itemId || item.itemId === workshopCrate.tablet.itemId
         ? { type: 'storage', item: copyItem(item), storageId: workshopCrate.id }
         : { type: 'ground', item };
 
@@ -47,7 +47,8 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     const isSurvivalSupply =
         itemId === workshopWater.item.itemId ||
         itemId === rationLoot.item.itemId ||
-        itemId === workshopCrate.stock.itemId;
+        itemId === workshopCrate.stock.itemId ||
+        itemId === workshopCrate.tablet.itemId;
     if (!isLegacyKind && !isWarehouseLootId(itemId) && !isSurvivalSupply) return invalid();
     const key = `${match[1] ?? ''},${match[2] ?? ''}`;
     if (key !== `${String(Number(match[1]))},${String(Number(match[2]))}`) return invalid();

@@ -5,6 +5,7 @@ export type InventoryContextAction = {
     readonly id: string;
     readonly label: string;
     readonly unavailable: string | null;
+    readonly confirmation?: string;
     readonly run: () => void;
 };
 
@@ -34,6 +35,7 @@ export const createInventoryContextMenu = ({
     menu.setAttribute('aria-labelledby', heading.id);
     element.append(heading, menu);
     let open: { readonly itemId: string; readonly trigger: HTMLButtonElement } | null = null;
+    let pendingId: string | null = null;
     const views = new Map<string, ActionView>();
 
     const close = (restoreFocus: boolean): void => {
@@ -41,6 +43,7 @@ export const createInventoryContextMenu = ({
         if (previous === null) return;
 
         open = null;
+        pendingId = null;
         previous.trigger.removeAttribute('aria-expanded');
         element.hidden = true;
         menu.replaceChildren();
@@ -51,6 +54,26 @@ export const createInventoryContextMenu = ({
         const focus = matchesItem ? previous.trigger : panel;
         focus.focus({ preventScroll: true });
     };
+    const visibleActions = (item: InventoryItem): readonly InventoryContextAction[] => {
+        const actions = getActions(item);
+        if (pendingId === null) return actions;
+
+        const action = actions.find(candidate => candidate.id === pendingId);
+        if (action?.confirmation === undefined || action.unavailable !== null) return [];
+
+        return [
+            { id: action.id, label: action.confirmation, unavailable: null, run: action.run },
+            {
+                id: 'cancel',
+                label: 'Отмена',
+                unavailable: null,
+                run: () => {
+                    close(true);
+                },
+            },
+        ];
+    };
+
     const refresh = (): void => {
         if (open === null) return;
 
@@ -66,7 +89,13 @@ export const createInventoryContextMenu = ({
         const title = `${itemDisplayName(item)} · ячейка ${String(column + 1)}, ${String(row + 1)}`;
         if (heading.textContent !== title) heading.textContent = title;
 
-        const actions = getActions(item);
+        const actions = visibleActions(item);
+        if (actions.length === 0) {
+            close(true);
+
+            return;
+        }
+
         const ids = new Set(actions.map(action => action.id));
         for (const [id, view] of views) {
             if (ids.has(id)) continue;
@@ -160,8 +189,14 @@ export const createInventoryContextMenu = ({
         const action =
             item === undefined
                 ? undefined
-                : getActions(item).find(candidate => candidate.id === target.dataset['action']);
+                : visibleActions(item).find(candidate => candidate.id === target.dataset['action']);
         if (action === undefined || action.unavailable !== null) return;
+
+        if (action.confirmation !== undefined) {
+            pendingId = action.id;
+            refresh();
+            return;
+        }
 
         close(true);
         action.run();

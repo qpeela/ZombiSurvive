@@ -25,12 +25,14 @@ import {
     isInventoryMoveCommand,
     isMeleeCommand,
     isPickupCommand,
+    isPrepareWaterCommand,
     isStoreItemCommand,
     isUseBandageCommand,
     type MeleeCommand,
     type MovementSnapshot,
     type PickupCommand,
     type PickupSnapshot,
+    type PrepareWaterCommand,
     protocolVersion,
     type StorageLoot,
     type StoreItemCommand,
@@ -47,6 +49,7 @@ import {
     placeInventoryItem,
     playerHands,
     playerInventory,
+    prepareWater,
     transferWeapon,
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
@@ -77,6 +80,7 @@ type ItemCommand =
     | InventoryMoveCommand
     | UseBandageCommand
     | FillBottleCommand
+    | PrepareWaterCommand
     | DrinkWaterCommand
     | EatRationCommand
     | Exclude<MeleeCommand, { type: 'melee-attack' }>;
@@ -176,7 +180,12 @@ export class LocalWorldPickup {
     }
 
     receiveSupplyUse(sessionId: string, value: unknown): void {
-        if (isDrinkWaterCommand(value) || isEatRationCommand(value) || isFillBottleCommand(value))
+        if (
+            isDrinkWaterCommand(value) ||
+            isEatRationCommand(value) ||
+            isFillBottleCommand(value) ||
+            isPrepareWaterCommand(value)
+        )
             this.pending.set(sessionId, value);
     }
 
@@ -244,6 +253,12 @@ export class LocalWorldPickup {
 
             if (command.type === 'use-bandage') {
                 next = useBandage({ snapshot, locations: next, itemId: command.itemId });
+
+                continue;
+            }
+
+            if (command.type === 'prepare-water') {
+                next = prepareWater({ ...command, locations: next, playerId });
 
                 continue;
             }

@@ -25,6 +25,11 @@ export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'fill-bottle' | 'collect-rain';
     readonly revision: number;
 };
+export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'prepare-water';
+    readonly tabletId: string;
+    readonly revision: number;
+};
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
 };
@@ -132,7 +137,12 @@ const isItem = (value: unknown): value is Item => {
         const isRounds = typeof rounds === 'number' && Number.isSafeInteger(rounds) && rounds >= 0;
         return isRevision && isCapacity && isRounds && rounds <= capacity;
     }
-    return value['kind'] === 'bandage' || value['kind'] === 'ration' || isWeaponId(value['kind']);
+    return (
+        value['kind'] === 'waterTablet' ||
+        value['kind'] === 'bandage' ||
+        value['kind'] === 'ration' ||
+        isWeaponId(value['kind'])
+    );
 };
 
 export const isUseBandageCommand = (value: unknown): value is UseBandageCommand => {
@@ -160,6 +170,15 @@ export const isFillBottleCommand = (value: unknown): value is FillBottleCommand 
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isPrepareWaterCommand = (value: unknown): value is PrepareWaterCommand =>
+    isRecord(value) &&
+    value['type'] === 'prepare-water' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isId(value['tabletId']) &&
+    isNonNegativeInteger(value['revision']);
 
 export const isEatRationCommand = (value: unknown): value is EatRationCommand =>
     isRecord(value) &&

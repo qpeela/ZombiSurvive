@@ -35,7 +35,13 @@ export { spendPistolRound, tracePistolShot } from './pistol.ts';
 export { reloadPistol } from './reload.ts';
 export { findRespawnPosition } from './respawn.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';
-export { fillBottle, isTapRunning, type RainCollector, rainStockAt } from './water.ts';
+export {
+    fillBottle,
+    isTapRunning,
+    prepareWater,
+    type RainCollector,
+    rainStockAt,
+} from './water.ts';
 export { getWorldWeather } from './weather.ts';
 export { stepWorldClock } from './world-clock.ts';
 export { stepZombie } from './zombie.ts';

@@ -21,13 +21,15 @@ export type WaterBottle = {
     readonly kind: 'waterBottle';
     readonly servings: 0 | 1;
     readonly isRainwater?: true;
-    /** Number of refills. Original bottles predate this field. */
+    /** Content revision for refills and treatment. Original bottles predate this field. */
     readonly revision?: number;
 };
+export type WaterTablet = { readonly itemId: string; readonly kind: 'waterTablet' };
 export type RationItem = { readonly itemId: string; readonly kind: 'ration' };
 export type Item =
     | BandageItem
     | RationItem
+    | WaterTablet
     | WaterBottle
     | { readonly itemId: string; readonly kind: MeleeWeaponId }
     | PistolItem

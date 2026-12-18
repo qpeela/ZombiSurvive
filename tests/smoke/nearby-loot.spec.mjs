@@ -371,7 +371,7 @@ test('E selects a visible source near the pointer or the nearest source and keep
 });
 
 for (const method of ['mouse', 'keyboard']) {
-    test(`workshop crate opens and transfers supplies with ${method} and stays empty after restart`, async ({
+    test(`workshop crate opens and transfers supplies with ${method} and keeps only the tablet after restart`, async ({
         page,
     }) => {
         const directory = mkdtempSync(join(tmpdir(), 'zombi-crate-'));
@@ -404,7 +404,10 @@ for (const method of ['mouse', 'keyboard']) {
             } else {
                 await take.click();
             }
-            await expect(crate).toContainText('Ящик пуст.');
+            await expect(take).toHaveCount(0);
+            await expect(
+                crate.getByRole('button', { name: 'Взять: Таблетка для воды' }),
+            ).toBeVisible();
             await expect(page.locator('#inventory')).toHaveText('Контейнер: предметов 5');
 
             running.host.kill('SIGKILL');
@@ -412,7 +415,10 @@ for (const method of ['mouse', 'keyboard']) {
             running = start({ path, now });
             await expect.poll(running.output).toContain('Local world ready');
             await page.goto(origin);
-            await expect(crate).toContainText('Ящик пуст.');
+            await expect(take).toHaveCount(0);
+            await expect(
+                crate.getByRole('button', { name: 'Взять: Таблетка для воды' }),
+            ).toBeVisible();
             await expect(page.locator('#inventory')).toHaveText('Контейнер: предметов 5');
         } finally {
             if (running.host.exitCode === null && running.host.signalCode === null)
@@ -464,13 +470,13 @@ test('the workshop crate accepts inventory items, refuses another at capacity an
         await expect(takeBandage).toBeEnabled();
         await openInventory(page);
         await takeBandage.click();
-        await expect(crate.getByText('Ящик пуст.', { exact: true })).toBeVisible();
+        await expect(crate).toContainText('Занято 1 из 4');
         await putInCrate('Бинт');
         await takeBandage.click();
         await expect(inventoryItem('Бинт')).toBeEnabled();
         await putInCrate('Бинт');
 
-        for (const name of ['Дубинка', 'Нож', 'Лом']) await putInCrate(name);
+        for (const name of ['Дубинка', 'Нож']) await putInCrate(name);
         await expect(crate).toContainText(`Занято ${capacity} из ${capacity}`);
         const full = await showStoreAction('Топор');
         await expect(full).toHaveAttribute('aria-disabled', 'true');

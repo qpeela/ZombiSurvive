@@ -230,7 +230,13 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveUseBandage(client.sessionId, value);
         });
-        for (const command of ['drink-water', 'eat-ration', 'fill-bottle', 'collect-rain']) {
+        for (const command of [
+            'drink-water',
+            'eat-ration',
+            'fill-bottle',
+            'collect-rain',
+            'prepare-water',
+        ]) {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
