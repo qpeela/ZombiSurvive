@@ -1271,7 +1271,24 @@ const onUseBandage = (): void => {
     if (!bandageButton.disabled && bandage !== undefined) useInventoryBandage(bandage.itemId);
 };
 bandageButton.addEventListener('click', onUseBandage);
-panelBandage.addEventListener('click', onUseBandage);
+const onTreatWound = (): void => {
+    if (lastHealth?.treatingId !== undefined) {
+        connection.sendRest('cancel-treatment');
+        return;
+    }
+
+    const selected = panelWounds.querySelector<HTMLInputElement>('input:checked');
+    if (selected === null) {
+        onUseBandage();
+        return;
+    }
+
+    const bandage = inventoryItems.find(item => item.kind === 'bandage');
+    if (bandage !== undefined && !panelBandage.disabled)
+        connection.treatWound(bandage.itemId, Number(selected.value));
+};
+panelWounds.addEventListener('change', updateBandage);
+panelBandage.addEventListener('click', onTreatWound);
 unequip.addEventListener('click', onUnequip);
 const onAttack = (): void => {
     if (!attack.disabled) connection.sendMelee({ type: 'melee-attack' });
@@ -1391,7 +1408,8 @@ if (import.meta.hot) {
         }
         unequip.removeEventListener('click', onUnequip);
         bandageButton.removeEventListener('click', onUseBandage);
-        panelBandage.removeEventListener('click', onUseBandage);
+        panelWounds.removeEventListener('change', updateBandage);
+        panelBandage.removeEventListener('click', onTreatWound);
         attack.removeEventListener('click', onAttack);
         shotButton.removeEventListener('click', onShot);
         reloadButton.removeEventListener('click', onReload);

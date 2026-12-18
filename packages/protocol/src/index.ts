@@ -52,6 +52,7 @@ export {
     isPickupSnapshot,
     isPrepareWaterCommand,
     isStoreItemCommand,
+    isTreatWoundCommand,
     isUseBandageCommand,
     type LootRestock,
     type PickupCommand,
@@ -60,6 +61,7 @@ export {
     type PrepareWaterCommand,
     type StorageLoot,
     type StoreItemCommand,
+    type TreatWoundCommand,
     type UseBandageCommand,
 } from './pickup.ts';
 export { type InventoryMoveCommand, inventoryVersion, isInventoryMoveCommand } from './pickup.ts';

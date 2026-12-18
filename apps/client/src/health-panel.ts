@@ -2,7 +2,7 @@ import type { HealthSnapshot } from '@zombi-survive/protocol';
 
 export type HealthStatus = Pick<
     HealthSnapshot,
-    'wounds' | 'health' | 'maxHealth' | 'bleedingTicks' | 'lifeState'
+    'treatingId' | 'wounds' | 'health' | 'maxHealth' | 'bleedingTicks' | 'lifeState'
 >;
 type Treatment = { readonly state: HealthStatus | null; readonly hasBandage: boolean | null };
 
@@ -33,11 +33,25 @@ export const createHealthPanel = ({
 
         const injuries = state?.wounds ?? [];
         const labels = injuries.map(entry => areas[entry.area] + ' · ' + statuses[entry.status]);
-        if (wounds.textContent !== labels.join('')) {
+        const ids = injuries.map(entry => entry.id).join(',');
+        if (wounds.dataset['ids'] !== ids || wounds.textContent !== labels.join('')) {
+            wounds.dataset['ids'] = ids;
             wounds.replaceChildren(
-                ...labels.map(label => {
+                ...labels.map((label, index) => {
                     const row = document.createElement('li');
-                    row.textContent = label;
+                    const wound = injuries[index];
+                    if (wound?.status !== 'bleeding') {
+                        row.textContent = label;
+                        return row;
+                    }
+
+                    const option = document.createElement('label');
+                    const radio = document.createElement('input');
+                    radio.type = 'radio';
+                    radio.name = 'wound';
+                    radio.value = String(wound.id);
+                    option.append(radio, label);
+                    row.append(option);
 
                     return row;
                 }),
@@ -61,7 +75,23 @@ export const createHealthPanel = ({
         else if (hasBandage === null) message = 'Ожидание данных инвентаря…';
         else if (!hasBandage) message = 'В рюкзаке нет бинта.';
 
-        action.disabled = !isAvailable;
+        const busy = state?.treatingId !== undefined;
+        const selected = wounds.querySelector<HTMLInputElement>('input:checked');
+        for (const radio of wounds.querySelectorAll('input')) {
+            radio.disabled = busy || !isAvailable;
+            if (busy) radio.checked = radio.value === String(state.treatingId);
+        }
+
+        let caption = 'Перевязаться';
+        if (busy) {
+            caption = 'Прервать перевязку';
+            message = 'Перевязка… Оставайтесь на месте.';
+        } else if (selected !== null && isAvailable) {
+            caption = 'Перевязать выбранную рану';
+            message = 'Движение или удар прервут перевязку.';
+        }
+        if (action.textContent !== caption) action.textContent = caption;
+        action.disabled = !busy && !isAvailable;
         if (reason.textContent !== message) reason.textContent = message;
 
         return isAvailable;

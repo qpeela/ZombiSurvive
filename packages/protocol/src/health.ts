@@ -20,6 +20,7 @@ export type HealthSnapshot = PlayerHealth &
         readonly tick: number;
         readonly maxHealth: number;
         readonly lifeState: PlayerLifeState;
+        readonly treatingId?: number;
         readonly combatTicks: number;
         readonly lifeRevision?: number;
         readonly rest?: RestState;
@@ -59,6 +60,12 @@ export const isHealthSnapshot = (value: unknown): value is HealthSnapshot => {
         Number.isSafeInteger(bleedingTicks) &&
         bleedingTicks >= 0;
     if (!isBleeding || ('wounds' in record && !validWounds(record['wounds'], bleedingTicks)))
+        return false;
+    const treatingId = record['treatingId'];
+    if (
+        treatingId !== undefined &&
+        (typeof treatingId !== 'number' || !Number.isSafeInteger(treatingId) || treatingId < 0)
+    )
         return false;
     const maxHealth = record['maxHealth'];
     const isTick = typeof tick === 'number' && Number.isSafeInteger(tick) && tick >= 0;

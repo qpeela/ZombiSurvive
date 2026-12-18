@@ -484,3 +484,46 @@ test('two body areas persist separately and quick bandage leaves the newer wound
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('a selected newer wound can be cancelled and treated without closing the older wound after restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-choice-'));
+    const path = join(directory, 'world.sqlite');
+    seed(path);
+    const store = new SoloWorldStore(path);
+    store.saveCombat({
+        ...store.initialCombat,
+        wounds: [
+            { id: 1, area: 'leg', status: 'bleeding' },
+            { id: 2, area: 'arm', status: 'bleeding' },
+        ],
+    });
+    store.close();
+    let running = start(path);
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        const panel = await openHealth(page);
+        const rows = panel.locator('#panel-wounds li');
+        const target = panel.getByRole('radio', { name: /Рука/ });
+        const treat = panel.getByRole('button', { name: 'Перевязать выбранную рану' });
+        await target.check();
+        await treat.click();
+        await panel.getByRole('button', { name: 'Прервать перевязку' }).click();
+        await expect(treat).toBeEnabled();
+        await treat.click();
+        await expect(rows).toHaveText(['Нога · кровотечение', 'Рука · перевязано']);
+        running.host.kill('SIGKILL');
+        await running.exited;
+        running = start(path);
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        await openHealth(page);
+        await expect(rows).toHaveText(['Нога · кровотечение', 'Рука · перевязано']);
+        await expect(panel.locator('#panel-bandage-reason')).toHaveText('В рюкзаке нет бинта.');
+    } finally {
+        await stop(running);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

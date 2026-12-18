@@ -17,6 +17,11 @@ export type UseBandageCommand = {
     readonly inventoryVersion: typeof inventoryVersion;
     readonly itemId: string;
 };
+export type TreatWoundCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'treat-wound';
+    readonly woundId: number;
+    readonly sequence: number;
+};
 export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'drink-water';
     readonly revision?: number;
@@ -159,6 +164,16 @@ export const isUseBandageCommand = (value: unknown): value is UseBandageCommand 
 
     return isType && isVersion && isId(value['itemId']);
 };
+export const isTreatWoundCommand = (value: unknown): value is TreatWoundCommand =>
+    isRecord(value) &&
+    value['type'] === 'treat-wound' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isNonNegativeInteger(value['woundId']) &&
+    isNonNegativeInteger(value['sequence']) &&
+    value['sequence'] > 0;
+
 export const isDrinkWaterCommand = (value: unknown): value is DrinkWaterCommand =>
     isRecord(value) &&
     value['type'] === 'drink-water' &&

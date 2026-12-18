@@ -244,3 +244,30 @@ test('treatment and equipment commit together without changing the already compu
     expect(saved.locations.some(location => location.item.kind === 'bandage')).toBe(false);
     expect(saved.locations.find(location => location.type === 'hands')?.item.kind).toBe('axe');
 });
+
+test('targeted treatment rejects stale wound IDs, cancellation and repeated sequences before committing', () => {
+    const { dispatch, step, restored, send } = setup({ health: 75, bleedingTicks: 100 });
+    const command = {
+        type: 'treat-wound',
+        protocolVersion: 5,
+        inventoryVersion: 2,
+        itemId: 'starter-bandage',
+        woundId: 0,
+        sequence: 1,
+    };
+    const tick = () => {
+        step();
+        vi.advanceTimersByTime(1);
+    };
+    dispatch(command.type, { ...command, woundId: 9 });
+    tick();
+    dispatch(command.type, { ...command, sequence: 2 });
+    tick();
+    expect(send).toHaveBeenCalledWith('health-state', expect.objectContaining({ treatingId: 0 }));
+    dispatch('cancel-rest', { type: 'cancel-rest', protocolVersion: 5 });
+    dispatch(command.type, { ...command, sequence: 2 });
+    for (let i = 0; i < 32; i++) tick();
+    const saved = restored();
+    expect(saved.combat.bleedingTicks).toBe(66);
+    expect(saved.locations.some(location => location.item.kind === 'bandage')).toBe(true);
+});

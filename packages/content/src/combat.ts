@@ -1,5 +1,6 @@
 export const combatSettings = Object.freeze({
     maxHealth: 100,
+    bandageTicks: 30,
     bleedingChance: 0.25,
     bleedingDamage: 1,
     bleedingIntervalTicks: 100,
