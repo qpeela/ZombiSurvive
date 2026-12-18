@@ -193,7 +193,12 @@ test('a zombie hit later in the same step can open a new wound after successful 
     step();
     vi.advanceTimersByTime(1);
     const saved = restored();
-    expect(saved.combat).toEqual({ health: 40, cooldownTicks: 0, bleedingTicks: 100 });
+    expect(saved.combat).toEqual({
+        health: 40,
+        cooldownTicks: 0,
+        bleedingTicks: 100,
+        wounds: [{ id: 1, area: 'arm', status: 'bleeding' }],
+    });
     expect(saved.locations.some(location => location.item.kind === 'bandage')).toBe(false);
 });
 

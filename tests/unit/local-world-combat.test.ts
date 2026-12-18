@@ -123,11 +123,11 @@ test('only actual zombie hits roll a wound; tabs share one interval, even when d
         combat.step({ zombies: [zombie], snapshots, obstacles: [] });
     expect(rolls).toBe(0);
     combat.step({ zombies: [zombie], snapshots, obstacles: [] });
-    expect(rolls).toBe(1);
+    expect(rolls).toBe(2);
     expect(combat.snapshot(movement.snapshot('first')).bleedingTicks).toBe(100);
     for (let tick = 0; tick < 20; tick++)
         combat.step({ zombies: [zombie], snapshots, obstacles: [] });
-    expect(rolls).toBe(2);
+    expect(rolls).toBe(4);
     expect(combat.bleedingTicks('solo')).toBe(80);
     for (let tick = 0; tick < 80; tick++)
         combat.step({ zombies: [], snapshots: new Map(), obstacles: [] });
@@ -158,4 +158,47 @@ test('bleeding is processed before a same-step zombie hit, and zero HP cannot be
         combat.step({ zombies: [zombie], snapshots, obstacles: [] });
     expect(combat.health('solo')).toBe(0);
     expect(combat.bleedingTicks('solo')).toBe(100);
+});
+
+test('two rolled areas share the original timer and quick treatment selects the oldest open wound', () => {
+    const { movement, zombie, snapshots } = setup();
+    const rolls = [0.1, 0.5, 0.2, 0.2];
+    const combat = new LocalWorldCombat(undefined, () => rolls.shift() ?? 0.9);
+    for (let i = 0; i < 40; i++) combat.step({ zombies: [zombie], snapshots, obstacles: [] });
+    const snapshot = movement.snapshot('first');
+    const wounded = combat.snapshot(snapshot);
+    expect(wounded).toMatchObject({
+        health: 80,
+        bleedingTicks: 80,
+        wounds: [
+            { id: 1, area: 'leg', status: 'bleeding' },
+            { id: 2, area: 'arm', status: 'bleeding' },
+        ],
+    });
+    expect(isHealthSnapshot(wounded)).toBe(true);
+    expect(isHealthSnapshot({ ...wounded, bleedingTicks: 0 })).toBe(false);
+    expect(
+        isHealthSnapshot({ ...wounded, wounds: [wounded.wounds?.[0], wounded.wounds?.[0]] }),
+    ).toBe(false);
+    combat.useBandage({
+        snapshot,
+        itemId: 'b',
+        locations: [
+            {
+                type: 'container',
+                playerId: 'solo',
+                cell: { row: 0, column: 0 },
+                item: { kind: 'bandage', itemId: 'b' },
+            },
+        ],
+    });
+    expect(combat.snapshot(snapshot)).toMatchObject({
+        bleedingTicks: 80,
+        wounds: [
+            { area: 'leg', status: 'bandaged' },
+            { area: 'arm', status: 'bleeding' },
+        ],
+    });
+    for (let i = 0; i < 80; i++) combat.step({ zombies: [], snapshots, obstacles: [] });
+    expect(combat.health('solo')).toBe(79);
 });

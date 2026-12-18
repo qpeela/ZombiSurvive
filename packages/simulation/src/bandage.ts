@@ -6,6 +6,8 @@ import {
     restockPointId,
 } from '@zombi-survive/domain';
 
+import { playerWounds } from './bleeding.ts';
+
 type BandageInput = {
     readonly locations: readonly ItemLocation[];
     readonly player: PlayerHealth & BleedingState;
@@ -33,6 +35,13 @@ export const useBandage = ({
         return { locations, player };
     }
 
+    const wounds = playerWounds(player);
+    const first = wounds.find(wound => wound.status === 'bleeding');
+    const treated = wounds.map(wound =>
+        wound === first ? { ...wound, status: 'bandaged' as const } : wound,
+    );
+    const stillBleeding = treated.some(wound => wound.status === 'bleeding');
+
     return {
         locations: locations.flatMap(location => {
             if (location !== bandage) return [location];
@@ -43,6 +52,10 @@ export const useBandage = ({
                 ? [{ type: 'consumed' as const, item: { itemId, kind: 'bandage' as const } }]
                 : [];
         }),
-        player: { ...player, bleedingTicks: 0 },
+        player: {
+            ...player,
+            ...(player.wounds === undefined ? {} : { wounds: treated }),
+            bleedingTicks: stillBleeding ? player.bleedingTicks : 0,
+        },
     };
 };

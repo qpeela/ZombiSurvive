@@ -15,7 +15,43 @@ export type ZombieAttackState = {
     readonly ticksUntilHit: number;
 };
 
+export type Wound = {
+    readonly id: number;
+    readonly area: 'arm' | 'leg' | 'torso';
+    readonly status: 'bleeding' | 'bruise' | 'bandaged';
+};
+
+export const validWounds = (value: unknown, bleedingTicks: number): value is readonly Wound[] => {
+    if (!Array.isArray(value) || value.length > 3) return false;
+
+    const areas = new Set<string>();
+    let lastId = -1;
+    let bleeding = false;
+    for (const entry of value as unknown[]) {
+        if (
+            typeof entry !== 'object' ||
+            entry === null ||
+            !('id' in entry) ||
+            !('area' in entry) ||
+            !('status' in entry)
+        )
+            return false;
+        const { id, area, status } = entry;
+        if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= lastId) return false;
+        if (area !== 'arm' && area !== 'leg' && area !== 'torso') return false;
+        if (status !== 'bleeding' && status !== 'bruise' && status !== 'bandaged') return false;
+        if (areas.has(area)) return false;
+
+        lastId = id;
+        areas.add(area);
+        if (status === 'bleeding') bleeding = true;
+    }
+
+    return bleeding === bleedingTicks > 0;
+};
+
 export type BleedingState = {
-    /** Zero means no wound; positive values are fixed steps until the next HP loss. */
+    readonly wounds?: readonly Wound[];
+    /** Zero means no bleeding; positive values are fixed steps until the next HP loss. */
     readonly bleedingTicks: number;
 };

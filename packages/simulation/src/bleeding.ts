@@ -1,5 +1,5 @@
 import { combatSettings } from '@zombi-survive/content';
-import type { BleedingState, PlayerHealth } from '@zombi-survive/domain';
+import type { BleedingState, PlayerHealth, Wound } from '@zombi-survive/domain';
 
 type WoundedPlayer = PlayerHealth & BleedingState;
 
@@ -20,11 +20,40 @@ export const stepBleeding = (state: WoundedPlayer): WoundedPlayer => {
     };
 };
 
-/** Only a confirmed damaging zombie hit may call this; the server supplies a roll in [0, 1). */
-export const woundFromZombieHit = (state: WoundedPlayer, roll: number): WoundedPlayer => {
-    if (state.health <= 0 || state.bleedingTicks > 0 || roll >= combatSettings.bleedingChance) {
-        return state;
-    }
+/** Legacy combat JSON contained a single shared timer and no body area. */
+export const playerWounds = (player: BleedingState): readonly Wound[] => {
+    if (player.wounds !== undefined) return player.wounds;
 
-    return { ...state, bleedingTicks: combatSettings.bleedingIntervalTicks };
+    return player.bleedingTicks > 0 ? [{ id: 0, area: 'torso', status: 'bleeding' }] : [];
+};
+
+const hitArea = (roll: number): Wound['area'] => {
+    if (roll < 1 / 3) return 'arm';
+
+    return roll < 2 / 3 ? 'leg' : 'torso';
+};
+
+/** One active injury per area. All open wounds share the existing damage clock. */
+export const woundFromZombieHit = (
+    state: WoundedPlayer,
+    roll: number,
+    areaRoll = 0,
+): WoundedPlayer => {
+    if (state.health <= 0) return state;
+
+    const wounds = playerWounds(state);
+    const area = hitArea(areaRoll);
+    const previous = wounds.find(wound => wound.area === area);
+    const isBleeding = roll < combatSettings.bleedingChance;
+    if (previous?.status === 'bleeding') return state;
+
+    const id = (wounds.at(-1)?.id ?? 0) + 1;
+    const wound: Wound = { id, area, status: isBleeding ? 'bleeding' : 'bruise' };
+    const startsBleeding = isBleeding && state.bleedingTicks === 0;
+
+    return {
+        ...state,
+        wounds: [...wounds.filter(entry => entry.area !== area), wound],
+        bleedingTicks: startsBleeding ? combatSettings.bleedingIntervalTicks : state.bleedingTicks,
+    };
 };

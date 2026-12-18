@@ -127,6 +127,7 @@ export class LocalWorldRoom extends Room {
             playerId: soloPlayerId,
             health: savedCombat.health,
             bleedingTicks: savedCombat.bleedingTicks,
+            ...(savedCombat.wounds === undefined ? {} : { wounds: savedCombat.wounds }),
         });
         this.melee = new LocalWorldMelee(snapshot => this.pickup.weapon(snapshot), {
             playerId: soloPlayerId,
@@ -161,6 +162,9 @@ export class LocalWorldRoom extends Room {
                             health: savedCombat.health,
                             cooldownTicks: savedCombat.cooldownTicks,
                             bleedingTicks: savedCombat.bleedingTicks,
+                            ...(savedCombat.wounds === undefined
+                                ? {}
+                                : { wounds: savedCombat.wounds }),
                             ...(savedCombat.lifeRevision === undefined
                                 ? {}
                                 : { lifeRevision: savedCombat.lifeRevision }),
@@ -616,6 +620,7 @@ export class LocalWorldRoom extends Room {
                 health: this.combat.health(soloPlayerId),
                 cooldownTicks: this.melee.remainingCooldown(soloPlayerId),
                 bleedingTicks: this.combat.bleedingTicks(soloPlayerId),
+                ...this.combat.injuries(soloPlayerId),
                 ...(nextLogoutVulnerabilityTicks > 0
                     ? { logoutVulnerabilityTicks: nextLogoutVulnerabilityTicks }
                     : {}),
@@ -624,6 +629,7 @@ export class LocalWorldRoom extends Room {
                 nextCombat.health !== savedCombat.health ||
                 nextCombat.cooldownTicks !== savedCombat.cooldownTicks ||
                 nextCombat.bleedingTicks !== savedCombat.bleedingTicks ||
+                nextCombat.wounds !== savedCombat.wounds ||
                 nextCombat.logoutVulnerabilityTicks !== savedCombat.logoutVulnerabilityTicks;
             // A committed equipment change becomes active in combat on the next step.
             const meleeStates = new Map(

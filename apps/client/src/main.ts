@@ -92,6 +92,7 @@ const inventoryToggle = document.querySelector<HTMLButtonElement>('#toggle-inven
 const equipmentToggle = document.querySelector<HTMLButtonElement>('#toggle-equipment');
 const healthPanel = document.querySelector<HTMLElement>('#health-panel');
 const healthToggle = document.querySelector<HTMLButtonElement>('#toggle-health');
+const panelWounds = document.querySelector<HTMLElement>('#panel-wounds');
 const panelHealth = document.querySelector<HTMLElement>('#panel-health');
 const panelBleeding = document.querySelector<HTMLElement>('#panel-bleeding');
 const panelBandage = document.querySelector<HTMLButtonElement>('#panel-bandage');
@@ -199,6 +200,7 @@ if (
     !equipmentToggle ||
     !healthPanel ||
     !healthToggle ||
+    !panelWounds ||
     !panelHealth ||
     !panelBleeding ||
     !panelBandage ||
@@ -321,6 +323,7 @@ const game = new Game({
 });
 
 const healthUi = createHealthPanel({
+    wounds: panelWounds,
     health: panelHealth,
     bleeding: panelBleeding,
     action: panelBandage,

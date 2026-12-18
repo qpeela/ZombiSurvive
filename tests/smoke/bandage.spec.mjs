@@ -149,6 +149,7 @@ test('night HUD shows bleeding and combat together, confirms bandaging and reset
         await expect(panel).toBeFocused();
         await expect(panel.locator('#panel-health')).toHaveText(/^Здоровье: [1-7]\d \/ 100 HP$/);
         await expect(panel.locator('#panel-bleeding')).toHaveText('Кровотечение: есть');
+        await expect(panel.locator('#panel-wounds li')).toHaveText(['Корпус · кровотечение']);
         const treatment = panel.getByRole('button', { name: 'Перевязаться' });
         await expect(treatment).toBeEnabled();
         await expect(treatment).toHaveAccessibleDescription(
@@ -389,6 +390,7 @@ test('Health explains why an injured player without a bandage cannot treat bleed
         await open(page);
         const panel = await openHealth(page);
         await expect(panel.locator('#panel-bleeding')).toHaveText('Кровотечение: есть');
+        await expect(panel.locator('#panel-wounds li')).toHaveText(['Корпус · кровотечение']);
         const action = panel.getByRole('button', { name: 'Перевязаться' });
         await expect(action).toBeDisabled();
         await expect(action).toHaveAccessibleDescription('В рюкзаке нет бинта.');
@@ -440,6 +442,44 @@ test('the outing journal records confirmed loot, damage and treatment once', asy
         await expect(journal).toBeVisible();
     } finally {
         peer?.connection.close();
+        await stop(running);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('two body areas persist separately and quick bandage leaves the newer wound open', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-areas-'));
+    const path = join(directory, 'world.sqlite');
+    seed(path);
+    const store = new SoloWorldStore(path);
+    store.saveCombat({
+        ...store.initialCombat,
+        wounds: [
+            { id: 1, area: 'leg', status: 'bleeding' },
+            { id: 2, area: 'arm', status: 'bleeding' },
+        ],
+    });
+    store.close();
+    const running = start(path);
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        const panel = await openHealth(page);
+        const rows = panel.locator('#panel-wounds li');
+        await expect(rows).toHaveText(['Нога · кровотечение', 'Рука · кровотечение']);
+        await panel.getByRole('button', { name: 'Перевязаться' }).click();
+        await expect(rows).toHaveText(['Нога · перевязано', 'Рука · кровотечение']);
+        await expect(panel.locator('#panel-bleeding')).toHaveText('Кровотечение: есть');
+        await stop(running);
+        const saved = new SoloWorldStore(path);
+        expect(saved.initialCombat.wounds).toEqual([
+            { id: 1, area: 'leg', status: 'bandaged' },
+            { id: 2, area: 'arm', status: 'bleeding' },
+        ]);
+        saved.close();
+    } finally {
         await stop(running);
         rmSync(directory, { recursive: true, force: true });
     }

@@ -113,7 +113,12 @@ test('returning before expiry controls the same wounded character', () => {
     });
     stop(host);
     const restored = new SoloWorldStore(path);
-    expect(restored.initialCombat).toEqual({ health: 80, cooldownTicks: 0, bleedingTicks: 0 });
+    expect(restored.initialCombat).toEqual({
+        health: 80,
+        cooldownTicks: 0,
+        bleedingTicks: 0,
+        wounds: [{ area: 'torso', status: 'bruise', id: 2 }],
+    });
     restored.close();
 });
 

@@ -190,7 +190,12 @@ test('actual zombie damage is committed before any snapshot from its step', () =
     expect(send).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(send).toHaveBeenCalledWith('health-state', expect.objectContaining({ health: 90 }));
-    expect(restored()).toEqual({ health: 90, cooldownTicks: 0, bleedingTicks: 0 });
+    expect(restored()).toEqual({
+        health: 90,
+        cooldownTicks: 0,
+        bleedingTicks: 0,
+        wounds: [{ area: 'torso', status: 'bruise', id: 1 }],
+    });
 });
 
 test('failed combat commit emits no snapshots, stops steps and preserves durable health', () => {
