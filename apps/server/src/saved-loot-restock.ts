@@ -19,6 +19,7 @@ export const readSavedRestocks = (
                     point.kind !== 'waterBottle' &&
                     point.kind !== 'apple' &&
                     point.kind !== 'ration' &&
+                    point.kind !== 'seeds' &&
                     point.kind !== 'cloth' &&
                     point.kind !== 'repairKit' &&
                     point.kind !== 'waterTablet' &&

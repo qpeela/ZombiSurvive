@@ -9,6 +9,7 @@ import {
     coldSettings,
     fatigueSettings,
     fridge,
+    garden,
     groceryApple,
     hungerSettings,
     movementSettings,
@@ -1147,7 +1148,9 @@ test('cooking after power loss cancels safely and commits the meal, empty bottle
 
         return initialChunkLootLocation(item);
     });
-    store.savePosition(burner.position, time, { ...store.initialNeeds, hungerMs: 7 * 3600000 });
+    // Within reach of the burner but outside the western zombie's six-metre sight radius.
+    const cookPosition = { ...burner.position, xMeters: burner.position.xMeters + 1 };
+    store.savePosition(cookPosition, time, { ...store.initialNeeds, hungerMs: 7 * 3600000 });
     store.saveItemLocations([...items, ...supplies]);
     store.close();
     let host = startHost(path);
@@ -1179,6 +1182,7 @@ test('cooking after power loss cancels safely and commits the meal, empty bottle
         await expect(meal).toBeVisible();
         await host.stop('SIGKILL');
         const restored = new SoloWorldStore(path);
+        expect(restored.initialCombat.health).toBe(100);
         expect(restored.initialWorkshop.burnerFuel).toBe(0);
         restored.close();
         host = startHost(path);
@@ -1191,6 +1195,78 @@ test('cooking after power loss cancels safely and commits the meal, empty bottle
         await page.getByRole('menuitem', { name: 'Съесть', exact: true }).click();
         await expect(meal).toHaveCount(0);
         await expect(page.locator('#hunger-status')).toBeHidden();
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('garden planting and rain watering each survive hard restarts without replacing supplies', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-garden-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    const playerId = store.initialWorld.playerId;
+    const items = store.initialItemLocations.map(location =>
+        location.item.kind === 'axe' && location.type === 'container'
+            ? { type: 'hands', item: location.item, playerId }
+            : location,
+    );
+    const supplies = chunkLootForKey('-1,0').map(item => {
+        if (item.itemId === workshopWater.item.itemId)
+            return {
+                type: 'container',
+                playerId,
+                cell: { column: 1, row: 0 },
+                item: {
+                    kind: 'waterBottle',
+                    itemId: item.itemId,
+                    servings: 1,
+                    isRainwater: true,
+                    revision: 2,
+                },
+            };
+
+        return initialChunkLootLocation(item);
+    });
+    store.saveItemLocations([...items, ...supplies]);
+    store.savePosition(garden.position);
+    store.close();
+    let host = startHost(path);
+    const open = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
+        await openInventory(page);
+    };
+    try {
+        await open();
+        const take = page.getByRole('button', { name: 'Взять: Семена томата' });
+        const seeds = page.getByRole('button', { name: /^Переместить: Семена томата/ });
+        const rain = page.getByRole('button', { name: /^Переместить: Дождевая вода/ });
+        const status = page.locator('#garden-status');
+        await take.click();
+        await seeds.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Посадить томат' }).click();
+        await expect(status).toContainText('нужна дождевая вода');
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await open();
+        await expect(status).toContainText('нужна дождевая вода');
+        await expect(seeds).toHaveCount(0);
+        await rain.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Полить грядку' }).click();
+        await expect(status).toContainText('почва влажная');
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await open();
+        await expect(status).toContainText('почва влажная');
+        await expect(take).toHaveCount(0);
+        await expect(rain).toHaveCount(0);
+        await expect(
+            page.getByRole('button', { name: /^Переместить: Пустая бутылка/ }),
+        ).toBeVisible();
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

@@ -175,6 +175,7 @@ const lootDropZone = document.querySelector<HTMLElement>('#loot-drop-zone');
 const lootDropStatus = document.querySelector<HTMLElement>('#loot-drop-status');
 const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
+const plotLabel = document.querySelector<HTMLElement>('#garden-status');
 const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
 const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
 const inventoryMessage = document.querySelector<HTMLElement>('#inventory-message');
@@ -287,6 +288,7 @@ if (
     !lootDropStatus ||
     !inventoryGrid ||
     !inventorySelector ||
+    !plotLabel ||
     !cancelCooking ||
     !cancelRepair ||
     !inventoryMessage ||
@@ -351,6 +353,12 @@ const updateRestHud = createRestHud({ chip: restChip, label: restLabel, progress
 let lastHealth: HealthSnapshot | null = null;
 let confirmedWorldTimeMs = 0;
 let inventoryItems: readonly InventoryItem[] = [];
+const plotLabels = {
+    empty: 'Грядка · посадите семена',
+    dry: 'Грядка · нужна дождевая вода',
+    wet: 'Грядка · почва влажная',
+};
+let plot: keyof typeof plotLabels | undefined;
 let cookingId: string | undefined;
 let repairingClubId: string | undefined;
 let hands: Item | null = null;
@@ -464,6 +472,23 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         ];
     }
 
+    if (kind === 'seeds') {
+        let reason: string | null = null;
+        if (plot === undefined) reason = 'Подойдите к грядке у дома с садом.';
+        else if (plot !== 'empty') reason = 'Грядка уже занята.';
+
+        return [
+            {
+                id: 'plant',
+                label: 'Посадить томат',
+                unavailable: reason,
+                run: () => {
+                    connection.plant(itemId);
+                },
+            },
+        ];
+    }
+
     if (kind === 'cloth') {
         const result = craftBandage(inventoryItems, itemId);
         return [
@@ -504,6 +529,16 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         const treatment: InventoryContextAction[] = [];
         if (item.isRainwater === true && item.revision !== undefined) {
             const { revision } = item;
+            if (plot !== undefined)
+                treatment.push({
+                    id: 'water-garden',
+                    label: 'Полить грядку',
+                    unavailable: plot === 'dry' ? null : 'Полив не требуется.',
+                    run: () => {
+                        connection.waterGarden(itemId, revision);
+                    },
+                });
+
             treatment.push({
                 id: `prepare-${String(revision)}`,
                 label: 'Подготовить воду',
@@ -1164,6 +1199,8 @@ const connection = createWorldConnection(
         delete restockLabel.dataset['readyAtWorldMs'];
         updateNearby(null);
         inventoryItems = [];
+        plot = undefined;
+        plotLabel.hidden = true;
         cookingId = undefined;
         cancelCooking.hidden = true;
         cancelCooking.disabled = true;
@@ -1218,6 +1255,10 @@ const connection = createWorldConnection(
         scene.setGroundItem(receivedGroundItem);
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
+        plot = snapshot.gardenStatus;
+        plotLabel.hidden = plot === undefined;
+        if (plot !== undefined && plotLabel.textContent !== plotLabels[plot])
+            plotLabel.textContent = plotLabels[plot];
         cookingId = snapshot.cookingId;
         cancelCooking.hidden = cookingId === undefined;
         cancelCooking.disabled = cookingId === undefined || lifeState !== 'alive';

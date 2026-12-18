@@ -13,6 +13,7 @@ export const ammoSettings = Object.freeze({ stackQuantity: 8, roundWeightGrams: 
 export const itemDefinitions = Object.freeze({
     ammo9mm: Object.freeze({ name: 'Патроны 9 мм', columns: 1, rows: 1, weightGrams: 12 }),
     pistol: Object.freeze({ name: 'Пистолет 9 мм', columns: 2, rows: 1, weightGrams: 800 }),
+    seeds: Object.freeze({ name: 'Семена томата', columns: 1, rows: 1, weightGrams: 10 }),
     cloth: Object.freeze({ name: 'Ткань', columns: 1, rows: 1, weightGrams: 100 }),
     repairKit: Object.freeze({ name: 'Ремкомплект', columns: 1, rows: 1, weightGrams: 100 }),
     waterTablet: Object.freeze({ name: 'Таблетка для воды', columns: 1, rows: 1, weightGrams: 10 }),

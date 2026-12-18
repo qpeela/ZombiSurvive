@@ -1,5 +1,6 @@
 import {
     fridge,
+    garden,
     groceryApple,
     groceryCrate,
     isGroceryStock,
@@ -78,6 +79,7 @@ export const chunkLootKeyFromItemId = (itemId: string): string | null => {
     const isSurvivalSupply =
         itemId === workbench.kit.itemId ||
         itemId === workbench.spare.itemId ||
+        itemId === garden.seeds.itemId ||
         itemId === fridge.stock.itemId ||
         itemId === groceryApple.itemId ||
         isGroceryStock(itemId) ||

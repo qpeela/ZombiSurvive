@@ -346,6 +346,8 @@ export class LocalWorldRoom extends Room {
             'fill-bottle',
             'collect-rain',
             'prepare-water',
+            'plant-seeds',
+            'water-garden',
             'craft-bandage',
         ]) {
             this.onMessage<unknown>(command, (client, value) => {

@@ -1,7 +1,9 @@
 import {
     fridge,
+    garden,
     groceryCrate,
     initialGroundItem,
+    pickupSettings,
     rainBarrel,
     workshopCrate,
     workshopTap,
@@ -21,6 +23,7 @@ import {
     type DrinkWaterCommand,
     type EatRationCommand,
     type FillBottleCommand,
+    type GardenCommand,
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
@@ -28,6 +31,7 @@ import {
     isDrinkWaterCommand,
     isEatRationCommand,
     isFillBottleCommand,
+    isGardenCommand,
     isInventoryMoveCommand,
     isMeleeCommand,
     isPickupCommand,
@@ -51,13 +55,16 @@ import {
     equipmentWeightGrams,
     expireCorpses,
     fillBottle,
+    gardenStatus,
     isPositionVisible,
     pickUpItem,
     placeInventoryItem,
+    plantSeeds,
     playerHands,
     playerInventory,
     prepareWater,
     transferWeapon,
+    waterGarden,
     worldObstacles,
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
@@ -66,6 +73,12 @@ import { copyItemLocation } from './saved-item.ts';
 
 export const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): boolean => {
     const from = snapshot.player.position;
+    if (
+        Math.hypot(from.xMeters - to.xMeters, from.yMeters - to.yMeters) >
+        pickupSettings.rangeMeters
+    )
+        return false;
+
     const chunks = loadWorldChunks({ positions: [from, to], previousChunks: [] });
 
     return canReachPickupPosition({
@@ -103,6 +116,7 @@ type ItemCommand =
     | InventoryMoveCommand
     | CraftBandageCommand
     | UseBandageCommand
+    | GardenCommand
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
@@ -209,6 +223,7 @@ export class LocalWorldPickup {
 
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
+            isGardenCommand(value) ||
             isCraftBandageCommand(value) ||
             isDrinkWaterCommand(value) ||
             isAppleCommand(value) ||
@@ -300,6 +315,22 @@ export class LocalWorldPickup {
                         ? { ...location, item, cell }
                         : location,
                 );
+                continue;
+            }
+
+            if (command.type === 'plant-seeds' || command.type === 'water-garden') {
+                if (!this.requiresCommit || !canReachSource(snapshot, garden.position)) continue;
+
+                const input = {
+                    locations: next,
+                    playerId,
+                    itemId: command.itemId,
+                    worldTimeMs: snapshot.worldTimeMs ?? 0,
+                };
+                next =
+                    command.type === 'plant-seeds'
+                        ? plantSeeds(input)
+                        : waterGarden({ ...input, revision: command.revision });
                 continue;
             }
 
@@ -497,7 +528,11 @@ export class LocalWorldPickup {
     stageItem(item: Item): void {
         const source = this.pendingSave ?? this.locations;
         const next = source.map(location => {
-            if (location.item.itemId !== item.itemId || location.type === 'consumed')
+            if (
+                location.item.itemId !== item.itemId ||
+                location.type === 'consumed' ||
+                location.type === 'planted'
+            )
                 return location;
             if (location.type === 'ground')
                 return { ...location, item: { ...item, position: { ...location.item.position } } };
@@ -574,6 +609,9 @@ export class LocalWorldPickup {
         const storage = this.visibleStorage(movement);
 
         return {
+            ...(canReachSource(movement, garden.position)
+                ? { gardenStatus: gardenStatus(this.locations) }
+                : {}),
             ...(storage === undefined ? {} : { storage }),
             type: 'pickup-state',
             inventoryVersion,

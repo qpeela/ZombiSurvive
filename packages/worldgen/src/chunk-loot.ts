@@ -3,6 +3,7 @@ import {
     chunkLootSettings,
     collisionSettings,
     fridge,
+    garden,
     groceryApple,
     groceryCrate,
     groceryStore,
@@ -128,7 +129,8 @@ export const generateChunkLoot = (key: WorldChunkKey): readonly GroundItem[] => 
         );
 
     const [kitchen] = residentialStreet;
-    if (key.chunkX === kitchen.chunkX && key.chunkY === kitchen.chunkY) loot.push(fridge.stock);
+    if (key.chunkX === kitchen.chunkX && key.chunkY === kitchen.chunkY)
+        loot.push(fridge.stock, garden.seeds);
 
     if (key.chunkX === groceryStore.chunkX && key.chunkY === groceryStore.chunkY)
         loot.push(...groceryCrate.stock, groceryApple);

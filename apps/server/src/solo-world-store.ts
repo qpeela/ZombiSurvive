@@ -86,7 +86,8 @@ const clothSaveVersion = 34;
 const maintenanceSaveVersion = 35;
 const fridgeSaveVersion = 36;
 const powerSaveVersion = 37;
-const currentSaveVersion = powerSaveVersion;
+const gardenSaveVersion = 38;
+const currentSaveVersion = gardenSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -226,6 +227,7 @@ export class SoloWorldStore {
                 version !== clothSaveVersion &&
                 version !== maintenanceSaveVersion &&
                 version !== fridgeSaveVersion &&
+                version !== powerSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -312,6 +314,7 @@ export class SoloWorldStore {
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            (version < gardenSaveVersion && item.kind === 'seeds') ||
                             (version < fridgeSaveVersion && item.itemId === fridge.stock.itemId) ||
                             (version < maintenanceSaveVersion &&
                                 item.itemId === workbench.spare.itemId) ||
@@ -443,7 +446,15 @@ export class SoloWorldStore {
                     'world_time_ms'
                 ],
             );
-            for (const { item } of this.initialItemLocations) {
+            for (const location of this.initialItemLocations) {
+                if (
+                    location.type === 'planted' &&
+                    (location.wateredAtWorldMs ?? location.plantedAtWorldMs) >
+                        this.initialWorldTimeMs
+                )
+                    throw new Error('Invalid garden clock.');
+
+                const { item } = location;
                 if (
                     (item.kind === 'apple' || item.kind === 'stew') &&
                     (item.chilledAtWorldMs ?? item.harvestedAtWorldMs) > this.initialWorldTimeMs
