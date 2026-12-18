@@ -225,6 +225,7 @@ export class LocalWorldPickup {
                 readonly kind: DrinkWaterCommand['type'] | EatRationCommand['type'];
             },
         ) => readonly ItemLocation[] = input => input.locations,
+        water: { readonly isTapRunning: boolean } = { isTapRunning: false },
     ): void {
         if (this.pendingSave !== null) return;
 
@@ -248,7 +249,7 @@ export class LocalWorldPickup {
 
             if (command.type === 'fill-bottle') {
                 const from = snapshot.player.position;
-                if (canReachSource(from, workshopTap.position)) {
+                if (water.isTapRunning && canReachSource(from, workshopTap.position)) {
                     next = fillBottle({
                         locations: next,
                         playerId,

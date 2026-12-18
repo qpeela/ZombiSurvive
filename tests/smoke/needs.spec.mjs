@@ -16,6 +16,7 @@ import {
     wetnessSettings,
     workshopBench,
     workshopCanopy,
+    workshopTap,
     workshopWater,
 } from '@zombi-survive/content';
 
@@ -102,6 +103,39 @@ test('drinking workshop water from inventory clears the thirst warning and survi
         await expect(refill).toBeDisabled();
         await page.getByRole('menuitem', { name: 'Пить', exact: true }).click();
         await expect(empty).toBeVisible();
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('stored drinking water remains usable after shutoff and the empty bottle explains the refusal after restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-water-shutoff-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    store.savePosition(workshopWater.item.position, workshopTap.supplyDurationMs);
+    store.close();
+    let host = startHost(path);
+    try {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await page.getByRole('button', { name: 'Взять: Бутылка воды', exact: true }).click();
+        await openInventory(page);
+        await page.getByRole('button', { name: /^Переместить: Бутылка воды/ }).press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Пить', exact: true }).click();
+        const empty = page.getByRole('button', { name: /^Переместить: Пустая бутылка/ });
+        await expect(empty).toBeVisible();
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await openInventory(page);
+        await empty.press('Shift+F10');
+        const refill = page.getByRole('menuitem', { name: 'Наполнить из крана' });
+        await expect(refill).toBeDisabled();
+        await expect(refill).toHaveAccessibleDescription('Водопровод отключён.');
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });
