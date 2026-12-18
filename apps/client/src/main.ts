@@ -23,6 +23,7 @@ import {
     type Item,
     type PlayerLifeState,
     type PlayerMovementState,
+    type WorkshopAction,
     type WorldPosition,
 } from '@zombi-survive/domain';
 import type {
@@ -775,6 +776,13 @@ const worldContext = createWorldContext({
             const point = scene.getContextScreenPoint(target, source.kind);
             if (point === null) return [];
 
+            let secondary: WorkshopAction['action'] | undefined;
+            if (workshop !== undefined) {
+                if (isDoor) secondary = barricadeAction(workshop, position);
+                if (isWindow)
+                    secondary = workshop.curtainClosed === true ? 'open-curtain' : 'close-curtain';
+            }
+
             let reason: string | null = null;
             if (item !== null) {
                 reason = getPickupReason(
@@ -800,10 +808,7 @@ const worldContext = createWorldContext({
                 {
                     ...point,
                     ...source,
-                    secondary:
-                        isDoor && workshop !== undefined
-                            ? barricadeAction(workshop, position)
-                            : undefined,
+                    secondary,
                     climb: lastMovement?.climb,
                     distance: Math.hypot(
                         target.xMeters - position.xMeters,

@@ -272,7 +272,8 @@ export class BootScene extends Scene {
         kind: WorldContextSource['kind'],
     ): { x: number; y: number; pointerDistance: number } | null {
         const isDoor = kind === 'open-door' || kind === 'close-door';
-        if (this.terrain === null || (!isDoor && !this.canSee(position))) return null;
+        const isWindow = kind === 'open-window' || kind === 'close-window';
+        if (this.terrain === null || (!isDoor && !isWindow && !this.canSee(position))) return null;
 
         const camera = this.cameras.main;
         const target = {

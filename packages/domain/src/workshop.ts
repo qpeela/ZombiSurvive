@@ -4,6 +4,7 @@ export type WorkshopState = {
     readonly doorHealth: number;
     readonly doorOpen: boolean;
     readonly doorRevision: number;
+    readonly curtainClosed?: boolean;
     readonly windowOpen: boolean;
     readonly windowRevision: number;
 };
@@ -14,6 +15,8 @@ export type WorkshopAction = {
         | 'remove-barricade'
         | 'open-door'
         | 'close-door'
+        | 'open-curtain'
+        | 'close-curtain'
         | 'open-window'
         | 'close-window'
         | 'climb-in'
@@ -46,6 +49,8 @@ export const isWorkshopState = (value: unknown): value is WorkshopState => {
         (doorHealth > 0 || (doorHealth === 0 && doorOpen === true));
     const validRevision =
         typeof doorRevision === 'number' && Number.isSafeInteger(doorRevision) && doorRevision >= 0;
+
+    if ('curtainClosed' in value && typeof value.curtainClosed !== 'boolean') return false;
 
     const { windowOpen, windowRevision } = value;
     const validWindow =
