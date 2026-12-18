@@ -31,5 +31,6 @@ export const itemDisplayName = (item: Item): string => {
     const { name } = itemDefinitions[item.kind];
     if (item.kind === 'ammo9mm') return `${name} ×${String(item.quantity)}`;
     if (item.kind === 'waterBottle' && item.servings === 0) return 'Пустая бутылка';
+    if (item.kind === 'waterBottle' && item.isRainwater === true) return 'Дождевая вода';
     return name;
 };

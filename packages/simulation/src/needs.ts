@@ -105,6 +105,7 @@ export const drinkWater = ({
         const isFullBottle =
             location.item.kind === 'waterBottle' &&
             location.item.servings === 1 &&
+            location.item.isRainwater !== true &&
             (location.item.revision ?? 0) === revision &&
             location.item.itemId === itemId;
         return isOwned && isFullBottle;

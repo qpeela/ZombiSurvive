@@ -23,6 +23,7 @@ export { worldClockSettings } from './world-clock.ts';
 export { worldGenerationSettings } from './world-generation.ts';
 export {
     militaryWarehouse,
+    rainBarrel,
     workshopBench,
     workshopCanopy,
     workshopCrate,

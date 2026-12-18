@@ -20,6 +20,7 @@ export type WaterBottle = {
     readonly itemId: string;
     readonly kind: 'waterBottle';
     readonly servings: 0 | 1;
+    readonly isRainwater?: true;
     /** Number of refills. Original bottles predate this field. */
     readonly revision?: number;
 };
@@ -42,6 +43,7 @@ export const copyItem = (item: Item): Item => {
             ...base,
             kind: item.kind,
             servings: item.servings,
+            ...(item.isRainwater === true ? { isRainwater: true } : {}),
             ...(item.revision === undefined ? {} : { revision: item.revision }),
         };
     if (item.kind === 'ammo9mm')

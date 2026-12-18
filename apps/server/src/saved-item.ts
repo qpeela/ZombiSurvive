@@ -134,12 +134,21 @@ const readKnownItem = (
         const servings = item['servings'];
         if (worldLoot.get(itemId)?.kind !== kind || (servings !== 0 && servings !== 1))
             return invalidItem();
+        const rain = item['isRainwater'];
         const revision = item['revision'];
+        if (rain !== undefined && (rain !== true || servings !== 1 || revision === undefined))
+            return invalidItem();
         if (revision === undefined) return { itemId, kind, servings };
         if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
             return invalidItem();
 
-        return { itemId, kind, servings, revision };
+        return {
+            itemId,
+            kind,
+            servings,
+            revision,
+            ...(rain === true ? { isRainwater: true } : {}),
+        };
     }
     if (kind === 'bandage') {
         const isStarter = itemId === initialGroundItem.itemId;
@@ -292,7 +301,10 @@ export const readSavedItems = (
             const isSpawn =
                 position['xMeters'] === spawn.position.xMeters &&
                 position['yMeters'] === spawn.position.yMeters;
-            if (!isSpawn || (item.kind === 'waterBottle' && item.servings !== 1))
+            if (
+                !isSpawn ||
+                (item.kind === 'waterBottle' && (item.servings !== 1 || item.isRainwater === true))
+            )
                 return invalidItem();
             location = { type: 'ground', item: { ...item, position: { ...spawn.position } } };
         } else {

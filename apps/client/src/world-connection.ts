@@ -101,6 +101,7 @@ export const createWorldConnection = (
     storeItem: (target: Pick<StoreItemCommand, 'itemId' | 'storageId'>) => void;
     drinkWater: (itemId: string, revision: number) => void;
     fillBottle: (itemId: string, revision: number) => void;
+    collectRain: (itemId: string, revision: number) => void;
     eatRation: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendRest: (type: RestCommand['type']) => void;
@@ -603,7 +604,7 @@ export const createWorldConnection = (
     };
 
     const useInventoryItem = (
-        type: 'drink-water' | 'eat-ration' | 'use-bandage' | 'fill-bottle',
+        type: 'drink-water' | 'eat-ration' | 'use-bandage' | 'fill-bottle' | 'collect-rain',
         itemId: string,
         revision?: number,
     ): void => {
@@ -735,6 +736,9 @@ export const createWorldConnection = (
         pickUp,
         moveItem,
         storeItem,
+        collectRain: (itemId, revision) => {
+            useInventoryItem('collect-rain', itemId, revision);
+        },
         fillBottle: (itemId, revision) => {
             useInventoryItem('fill-bottle', itemId, revision);
         },

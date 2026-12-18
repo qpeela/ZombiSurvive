@@ -21,6 +21,12 @@ export const militaryWarehouse = Object.freeze({
     ] as const),
 });
 
+export const rainBarrel = Object.freeze({
+    position: Object.freeze({ xMeters: -66.5, yMeters: -7 }),
+    capacity: 4,
+    rainMsPerServing: 60 * 60 * 1000,
+});
+
 export const workshopTap = Object.freeze({
     supplyDurationMs: 24 * 60 * 60 * 1000,
     position: Object.freeze({ xMeters: -64, yMeters: -2 }),

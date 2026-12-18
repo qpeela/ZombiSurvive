@@ -22,7 +22,7 @@ export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly revision?: number;
 };
 export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
-    readonly type: 'fill-bottle';
+    readonly type: 'fill-bottle' | 'collect-rain';
     readonly revision: number;
 };
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
@@ -72,6 +72,7 @@ export type PickupSnapshot = {
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
     readonly isTapRunning?: boolean;
+    readonly rainServings?: number;
     readonly storage?: StorageLoot;
     readonly corpses?: readonly (Corpse & { readonly items: readonly Item[] })[];
 };
@@ -84,7 +85,7 @@ const isId = (value: unknown): value is string => {
 
     return value.length > 0 && value.length <= 128 && value.trim() === value;
 };
-const isRevision = (value: unknown): value is number =>
+const isNonNegativeInteger = (value: unknown): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 const isItem = (value: unknown): value is Item => {
@@ -94,8 +95,17 @@ const isItem = (value: unknown): value is Item => {
 
     if (!isId(value['itemId'])) return false;
     if (value['kind'] === 'waterBottle') {
+        const rain = value['isRainwater'];
+        if (
+            rain !== undefined &&
+            (rain !== true || value['servings'] !== 1 || !isNonNegativeInteger(value['revision']))
+        )
+            return false;
         const validServings = value['servings'] === 0 || value['servings'] === 1;
-        return validServings && (value['revision'] === undefined || isRevision(value['revision']));
+        return (
+            validServings &&
+            (value['revision'] === undefined || isNonNegativeInteger(value['revision']))
+        );
     }
     if (value['kind'] === 'ammo9mm') {
         const quantity = value['quantity'];
@@ -138,15 +148,15 @@ export const isUseBandageCommand = (value: unknown): value is UseBandageCommand 
 export const isDrinkWaterCommand = (value: unknown): value is DrinkWaterCommand =>
     isRecord(value) &&
     value['type'] === 'drink-water' &&
-    (value['revision'] === undefined || isRevision(value['revision'])) &&
+    (value['revision'] === undefined || isNonNegativeInteger(value['revision'])) &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
 
 export const isFillBottleCommand = (value: unknown): value is FillBottleCommand =>
     isRecord(value) &&
-    value['type'] === 'fill-bottle' &&
-    isRevision(value['revision']) &&
+    (value['type'] === 'fill-bottle' || value['type'] === 'collect-rain') &&
+    isNonNegativeInteger(value['revision']) &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
@@ -292,6 +302,8 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
         }
     }
 
+    const rainServings = value['rainServings'];
+    if (rainServings !== undefined && !isNonNegativeInteger(rainServings)) return false;
     const isTapRunning = value['isTapRunning'];
     if (isTapRunning !== undefined && typeof isTapRunning !== 'boolean') return false;
 
