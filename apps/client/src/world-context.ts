@@ -10,6 +10,8 @@ const actionLabels = {
     corpse: 'Открыть вещи',
     storage: 'Открыть ящик',
     bench: 'Передохнуть',
+    'install-barricade': 'Установить баррикаду · 1 комплект',
+    'remove-barricade': 'Снять баррикаду без возврата',
     'open-door': 'Открыть дверь',
     'close-door': 'Закрыть дверь',
     'open-window': 'Открыть окно',
@@ -21,6 +23,7 @@ const actionLabels = {
 type Target = WorldContextSource & {
     readonly x: number;
     readonly y: number;
+    readonly secondary: WorkshopAction['action'] | undefined;
     readonly climb: 'climb-in' | 'climb-out' | undefined;
     readonly pointerDistance: number;
     readonly distance: number;
@@ -54,6 +57,10 @@ export const createWorldContext = ({
     climb.type = 'button';
     climb.hidden = true;
     action.after(climb);
+    const secondary = document.createElement('button');
+    secondary.type = 'button';
+    secondary.hidden = true;
+    climb.after(secondary);
     let selected: WorldContextSource | null = null;
     const readSelected = (): Target | undefined =>
         getTargets().find(target => target.kind === selected?.kind && target.id === selected.id);
@@ -72,6 +79,12 @@ export const createWorldContext = ({
         if (title.textContent !== target.label) title.textContent = target.label;
         const label = actionLabels[target.kind];
         if (action.textContent !== label) action.textContent = label;
+        secondary.hidden = target.secondary === undefined;
+        if (
+            target.secondary !== undefined &&
+            secondary.textContent !== actionLabels[target.secondary]
+        )
+            secondary.textContent = actionLabels[target.secondary];
         climb.hidden = target.kind !== 'close-window';
         climb.disabled = target.climb === undefined;
         const climbLabel = target.climb === undefined ? 'Перелезть' : actionLabels[target.climb];
@@ -109,6 +122,14 @@ export const createWorldContext = ({
         close();
         onAction({ kind: target.climb, id: target.id });
     };
+    const onSecondary = (): void => {
+        const target = readSelected();
+        if (target?.secondary === undefined) return;
+
+        // A confirmed revision change closes the menu via update().
+        onAction({ kind: target.secondary, id: target.id });
+    };
+    secondary.addEventListener('click', onSecondary);
     climb.addEventListener('click', onClimb);
     action.addEventListener('click', takeAction);
     document.addEventListener('pointerdown', onOutsidePointer, true);
@@ -150,6 +171,8 @@ export const createWorldContext = ({
             close();
             climb.removeEventListener('click', onClimb);
             climb.remove();
+            secondary.removeEventListener('click', onSecondary);
+            secondary.remove();
             action.removeEventListener('click', takeAction);
             document.removeEventListener('pointerdown', onOutsidePointer, true);
         },

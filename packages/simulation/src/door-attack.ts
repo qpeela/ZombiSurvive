@@ -59,6 +59,7 @@ export const stepDoorAttacks = ({
     if (workshop.doorOpen) return { workshop, windups: next };
 
     let doorHealth = workshop.doorHealth;
+    let { barricadeHealth, doorRevision } = workshop;
     for (const zombie of zombies) {
         if ((zombie.lastSeen?.playerId ?? zombie.targetPlayerId) !== playerId) continue;
 
@@ -75,6 +76,12 @@ export const stepDoorAttacks = ({
             continue;
         }
 
+        if (barricadeHealth !== undefined && barricadeHealth > 0) {
+            barricadeHealth--;
+            if (barricadeHealth === 0) doorRevision++;
+            continue;
+        }
+
         doorHealth--;
         if (doorHealth === 0) {
             return {
@@ -82,11 +89,19 @@ export const stepDoorAttacks = ({
                     ...workshop,
                     doorOpen: true,
                     doorHealth,
-                    doorRevision: workshop.doorRevision + 1,
+                    doorRevision: doorRevision + 1,
+                    ...(barricadeHealth === undefined ? {} : { barricadeHealth }),
                 },
                 windups: new Map(),
             };
         }
+    }
+
+    if (barricadeHealth !== undefined && barricadeHealth !== workshop.barricadeHealth) {
+        return {
+            workshop: { ...workshop, doorHealth, barricadeHealth, doorRevision },
+            windups: next,
+        };
     }
 
     return {

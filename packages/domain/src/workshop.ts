@@ -1,4 +1,6 @@
 export type WorkshopState = {
+    /** Missing means the kit is still on the inside of the door. Zero means spent. */
+    readonly barricadeHealth?: number;
     readonly doorHealth: number;
     readonly doorOpen: boolean;
     readonly doorRevision: number;
@@ -8,7 +10,14 @@ export type WorkshopState = {
 
 export type WorkshopAction = {
     readonly action:
-        'open-door' | 'close-door' | 'open-window' | 'close-window' | 'climb-in' | 'climb-out';
+        | 'install-barricade'
+        | 'remove-barricade'
+        | 'open-door'
+        | 'close-door'
+        | 'open-window'
+        | 'close-window'
+        | 'climb-in'
+        | 'climb-out';
     readonly revision: number;
 };
 
@@ -25,6 +34,12 @@ export const isWorkshopState = (value: unknown): value is WorkshopState => {
         return false;
 
     const { doorRevision, doorOpen, doorHealth } = value;
+    if ('barricadeHealth' in value) {
+        const health = value.barricadeHealth;
+        if (typeof health !== 'number' || !Number.isSafeInteger(health) || health < 0) return false;
+        if (health > 0 && doorOpen !== false) return false;
+    }
+
     const validHealth =
         typeof doorHealth === 'number' &&
         Number.isSafeInteger(doorHealth) &&

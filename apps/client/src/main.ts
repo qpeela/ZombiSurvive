@@ -32,6 +32,7 @@ import type {
     StorageLoot,
 } from '@zombi-survive/protocol';
 import {
+    barricadeAction,
     equipmentWeightGrams,
     findInventorySpace,
     getDaylightPhase,
@@ -784,6 +785,8 @@ const worldContext = createWorldContext({
                 );
             } else if (isDoor && workshop?.doorHealth === 0) {
                 reason = 'Проход свободен. Закрыть дверь нельзя.';
+            } else if (isDoor && (workshop?.barricadeHealth ?? 0) > 0) {
+                reason = `Баррикада ${String(workshop?.barricadeHealth)}/${String(workshopDoor.barricadeHealth)}. Снимается изнутри.`;
             } else if (source.kind === 'close-door' && lastMovement?.doorOccupied === true) {
                 reason = 'Проём занят. Освободите проход.';
             } else if (source.kind === 'bench') {
@@ -797,6 +800,10 @@ const worldContext = createWorldContext({
                 {
                     ...point,
                     ...source,
+                    secondary:
+                        isDoor && workshop !== undefined
+                            ? barricadeAction(workshop, position)
+                            : undefined,
                     climb: lastMovement?.climb,
                     distance: Math.hypot(
                         target.xMeters - position.xMeters,

@@ -427,7 +427,11 @@ export class LocalWorldRoom extends Room {
             let nextWorkshop = workshop;
             const command =
                 this.combat.health(soloPlayerId) > 0 ? workshopInput?.command : undefined;
-            const isDoor = command?.action === 'open-door' || command?.action === 'close-door';
+            const isDoor =
+                command?.action === 'install-barricade' ||
+                command?.action === 'remove-barricade' ||
+                command?.action === 'open-door' ||
+                command?.action === 'close-door';
             if (workshop !== undefined && isDoor) {
                 nextWorkshop = changeDoor({
                     workshop,

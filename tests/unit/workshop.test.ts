@@ -278,3 +278,68 @@ test('opening, lost pursuit, leaving contact and unloading each cancel the windu
     expect(reopened.doorHealth).toBe(3);
     expect(reopened.doorOpen).toBe(true);
 });
+
+test('one inside kit protects a closed door, leaves the window usable and cannot be reclaimed', () => {
+    const player = { ...inside, yMeters: -3 };
+    const command = { action: 'install-barricade', revision: 1 } as const;
+    const input = { ...request, player, workshop: closed, command };
+    expect(changeDoor({ ...input, player: outside })).toBe(closed);
+    expect(changeDoor({ ...input, player: inside })).toBe(closed);
+    expect(changeDoor({ ...input, workshop: open, command: { ...command, revision: 0 } })).toBe(
+        open,
+    );
+    const workshop = changeDoor(input);
+    expect(workshop.barricadeHealth).toBe(6);
+    expect(changeDoor({ ...input, workshop })).toBe(workshop);
+    expect(changeDoor({ ...input, workshop, command: { action: 'open-door', revision: 2 } })).toBe(
+        workshop,
+    );
+    const remove = {
+        ...input,
+        workshop,
+        command: { action: 'remove-barricade', revision: 2 } as const,
+    };
+    expect(changeDoor({ ...remove, player: outside })).toBe(workshop);
+    const spent = changeDoor(remove);
+    expect(spent.barricadeHealth).toBe(0);
+    expect(changeDoor({ ...input, workshop: spent, command: { ...command, revision: 3 } })).toBe(
+        spent,
+    );
+    expect(
+        changeDoor({ ...input, workshop: spent, command: { action: 'open-door', revision: 3 } })
+            .doorOpen,
+    ).toBe(true);
+    const escape = { ...workshop, windowOpen: true };
+    expect(
+        useWindow({
+            workshop: escape,
+            player: { xMeters: -60, yMeters: 4.25 },
+            zombies: [],
+            obstacles: worldObstacles(chunks, escape),
+            command: { action: 'climb-out', revision: 0 },
+        }).destination?.yMeters,
+    ).toBeGreaterThan(5);
+});
+
+test('six hits break only the barricade, then the original damaged door takes hits', () => {
+    let workshop = { ...closed, doorHealth: 2, barricadeHealth: 6 };
+    for (let i = 1; i <= 7; i++) {
+        const result = stepDoorAttacks({
+            workshop,
+            windups: new Map([['guard', 19]]),
+            zombies: [
+                {
+                    zombieId: 'guard',
+                    position: { ...outside, yMeters: -4.55 },
+                    targetPlayerId: 'solo',
+                },
+            ],
+            player: inside,
+            playerId: 'solo',
+            obstacles: worldObstacles(chunks, workshop),
+        });
+        expect(result.workshop.barricadeHealth).toBe(Math.max(0, 6 - i));
+        expect(result.workshop.doorHealth).toBe(i === 7 ? 1 : 2);
+        workshop = { ...result.workshop, barricadeHealth: result.workshop.barricadeHealth ?? -1 };
+    }
+});

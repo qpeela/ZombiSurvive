@@ -647,7 +647,11 @@ export class SoloWorldStore {
                     .prepare('UPDATE solo_world SET workshop=? WHERE id=1')
                     .run(JSON.stringify(workshop));
             }
-            if (!isWorkshopState(workshop) || workshop.doorHealth > workshopDoor.maxHealth)
+            if (
+                !isWorkshopState(workshop) ||
+                workshop.doorHealth > workshopDoor.maxHealth ||
+                (workshop.barricadeHealth ?? 0) > workshopDoor.barricadeHealth
+            )
                 throw new Error('Invalid saved workshop.');
             this.initialWorkshop = workshop;
 
@@ -786,7 +790,8 @@ export class SoloWorldStore {
             if (progress.workshop !== undefined) {
                 if (
                     !isWorkshopState(progress.workshop) ||
-                    progress.workshop.doorHealth > workshopDoor.maxHealth
+                    progress.workshop.doorHealth > workshopDoor.maxHealth ||
+                    (progress.workshop.barricadeHealth ?? 0) > workshopDoor.barricadeHealth
                 )
                     throw new Error('Invalid workshop state.');
                 assignments.push('workshop = ?');
