@@ -312,6 +312,8 @@ export const isWorkshopCommand = (
         value['action'] === 'remove-barricade' ||
         value['action'] === 'open-door' ||
         value['action'] === 'close-door' ||
+        value['action'] === 'open-curtain' ||
+        value['action'] === 'close-curtain' ||
         value['action'] === 'open-window' ||
         value['action'] === 'close-window' ||
         value['action'] === 'climb-in' ||

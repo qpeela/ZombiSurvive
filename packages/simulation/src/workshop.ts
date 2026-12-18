@@ -23,8 +23,12 @@ export const worldObstacles = (
     if (!loaded || workshop === undefined) return walls;
 
     if (!workshop.doorOpen) walls.push(workshopDoor.obstacle);
-    const { obstacle } = workshopWindow;
-    walls.push(workshop.windowOpen ? { ...obstacle, passesShots: true } : obstacle);
+    const { isTransparent, ...frame } = workshopWindow.obstacle;
+    walls.push({
+        ...frame,
+        ...(workshop.curtainClosed === true ? {} : { isTransparent }),
+        ...(workshop.windowOpen ? { passesShots: true } : {}),
+    });
 
     return walls;
 };
@@ -153,6 +157,13 @@ export const useWindow = (
     if (!isCurrent || !isNear) return { workshop };
 
     const windowRevision = revision + 1;
+    if (action === 'open-curtain' || action === 'close-curtain') {
+        const curtainClosed = action === 'close-curtain';
+        if ((workshop.curtainClosed ?? false) === curtainClosed) return { workshop };
+
+        return { workshop: { ...workshop, curtainClosed, windowRevision } };
+    }
+
     if (action === 'open-window' || action === 'close-window') {
         const windowOpen = action === 'open-window';
         if (workshop.windowOpen === windowOpen) return { workshop };

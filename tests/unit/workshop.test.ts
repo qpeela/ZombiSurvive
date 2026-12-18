@@ -343,3 +343,76 @@ test('six hits break only the barricade, then the original damaged door takes hi
         workshop = { ...result.workshop, barricadeHealth: result.workshop.barricadeHealth ?? -1 };
     }
 });
+
+test.each([true, false])(
+    'a curtain interrupts pursuit and sight independently of pane open=%s',
+    windowOpen => {
+        const workshop = { ...closed, windowOpen };
+        const command = { action: 'close-curtain', revision: 0 } as const;
+        const input = {
+            workshop,
+            command,
+            player: room,
+            zombies: [],
+            obstacles: worldObstacles(chunks, workshop),
+        };
+        const player = {
+            position: room,
+            playerId: 'solo',
+            isExhausted: false,
+            isSneaking: false,
+            noiseRadiusMeters: 0,
+            stamina: 1,
+        };
+        const visible = stepZombie({
+            zombie: { zombieId: 'guard', position: yard, targetPlayerId: null },
+            players: [player],
+            obstacles: input.obstacles,
+            stepSeconds: movementStepSeconds,
+        });
+        expect(visible.targetPlayerId).toBe('solo');
+        expect(useWindow({ ...input, player: outside }).workshop).toBe(workshop);
+        const drawn = useWindow(input).workshop;
+        expect(drawn).toMatchObject({ curtainClosed: true, windowOpen, windowRevision: 1 });
+        expect(useWindow({ ...input, workshop: drawn }).workshop).toBe(drawn);
+        const obstacles = worldObstacles(chunks, drawn);
+        expect(isPositionVisible({ observer: yard, target: room, phase: 'day', obstacles })).toBe(
+            false,
+        );
+        expect(
+            isPositionVisible({
+                observer: room,
+                target: yard,
+                phase: 'night',
+                obstacles,
+                flashlight: { angleRadians: Math.PI / 2 },
+            }),
+        ).toBe(false);
+        const search = stepZombie({
+            zombie: visible,
+            players: [player],
+            obstacles,
+            stepSeconds: movementStepSeconds,
+        });
+        expect(search.targetPlayerId).toBeNull();
+        expect(search.lastSeen?.position).toEqual(room);
+        expect(
+            tracePistolShot({ origin: room, aim: { x: 0, y: 1 }, zombies: [search], obstacles })
+                ?.zombie,
+        ).toBe(windowOpen ? search : null);
+        const reopened = useWindow({
+            ...input,
+            workshop: drawn,
+            command: { action: 'open-curtain', revision: 1 },
+        }).workshop;
+        expect(reopened.windowOpen).toBe(windowOpen);
+        expect(
+            stepZombie({
+                zombie: search,
+                players: [player],
+                obstacles: worldObstacles(chunks, reopened),
+                stepSeconds: movementStepSeconds,
+            }).targetPlayerId,
+        ).toBe('solo');
+    },
+);

@@ -766,6 +766,10 @@ test('workshop glass shows the crate, walking stops at the sill and an explicit 
         await clickWorld({ page, position: inside });
         await expect.poll(y).toBeCloseTo(5.8, 2);
         await menu();
+        await button('Закрыть штору').click();
+        await expect(page.getByRole('region', { name: workshopCrate.name })).toBeHidden();
+        await expect(canvas).toHaveAttribute('data-obstacles', /passesShots/);
+        await menu();
         await button('Перелезть внутрь').click();
         await expect.poll(y).toBeCloseTo(inside.yMeters, 2);
         await host.stop('SIGKILL');
@@ -774,8 +778,12 @@ test('workshop glass shows the crate, walking stops at the sill and an explicit 
         await expect.poll(y).toBeCloseTo(inside.yMeters, 2);
         await menu();
         await expect(button('Закрыть окно')).toBeEnabled();
+        await expect(button('Открыть штору')).toBeEnabled();
         await button('Перелезть наружу').click();
         await expect.poll(y).toBeCloseTo(outside.yMeters, 2);
+        await menu();
+        await button('Открыть штору').click();
+        await expect(page.getByRole('region', { name: workshopCrate.name })).toBeVisible();
         await menu();
         await button('Закрыть окно').click();
         await expect(canvas).not.toHaveAttribute('data-obstacles', /passesShots/);

@@ -56,6 +56,7 @@ export class WorldTerrain {
             workshop?.doorRevision !== this.workshop?.doorRevision ||
             workshop?.doorHealth !== this.workshop?.doorHealth ||
             workshop?.barricadeHealth !== this.workshop?.barricadeHealth ||
+            workshop?.curtainClosed !== this.workshop?.curtainClosed ||
             workshop?.windowOpen !== this.workshop?.windowOpen;
         this.workshop = workshop;
         if (chunks === this.chunks && !workshopChanged) {
@@ -358,6 +359,18 @@ export class WorldTerrain {
                 .lineStyle(2, 0xbcf4f3)
                 .lineBetween(centerX - 22, centerY - 4, centerX - 22 + paneWidth, centerY - 4)
                 .lineBetween(centerX - 21, centerY + 1, centerX - 17, centerY - 3);
+
+            const folds = this.workshop.curtainClosed === true ? 6 : 1;
+            for (const side of [-1, 1]) {
+                for (let fold = 0; fold < folds; fold++) {
+                    const foldX = centerX + side * (22 - fold * 4) - 2;
+                    graphics
+                        .fillStyle(0x632f36)
+                        .fillRect(foldX, centerY - 8, 4, 12)
+                        .fillStyle(0xb46754)
+                        .fillRect(foldX, centerY - 8, 2, 10);
+                }
+            }
 
             const { obstacle, position } = workshopDoor;
             const left = 480 + obstacle.minXMeters * pixelsPerMeter;

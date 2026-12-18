@@ -14,6 +14,8 @@ const actionLabels = {
     'remove-barricade': 'Снять баррикаду без возврата',
     'open-door': 'Открыть дверь',
     'close-door': 'Закрыть дверь',
+    'open-curtain': 'Открыть штору',
+    'close-curtain': 'Закрыть штору',
     'open-window': 'Открыть окно',
     'close-window': 'Закрыть окно',
     'climb-in': 'Перелезть внутрь',
