@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
 import { expect, test } from '@playwright/test';
+import { meleeWeapons } from '@zombi-survive/content';
 
 import { activateStartingZombie, distanceToStartingZombie } from '../fixtures/game-controls.mjs';
 import { clickEquipmentAction, clickGameAction } from '../fixtures/game-panels.mjs';
@@ -54,7 +55,13 @@ test('confirmed miss, damage and kill are distinct, expire and clear on disconne
                 damage: index === 2 ? 32 : 34,
             });
             if (index === 2) await canvas.screenshot({ path: '.cache/t025-kill.png' });
+            // The visual effect expires on the client. The host can still be on cooldown.
+            const attackTick = Number(await canvas.getAttribute('data-weapon-attack-tick'));
+            expect(attackTick).toBeGreaterThan(0);
             await expect.poll(() => effects(page)).toEqual([]);
+            await expect
+                .poll(async () => Number(await page.getByRole('status').getAttribute('data-tick')))
+                .toBeGreaterThanOrEqual(attackTick + meleeWeapons.club.cooldownTicks);
         }
         // A new miss creates an effect which must disappear on connection loss.
         await clickGameAction(page, attack);
