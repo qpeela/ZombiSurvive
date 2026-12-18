@@ -18,7 +18,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const setup = ({ health = 1, bleedingTicks = 1, hasBandage = true } = {}) => {
+const setup = ({ health = 1, firstAidXp = 0, bleedingTicks = 1, hasBandage = true } = {}) => {
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockReturnValue(0);
     const directory = mkdtempSync(join(tmpdir(), 'zombi-bandage-step-'));
@@ -37,7 +37,10 @@ const setup = ({ health = 1, bleedingTicks = 1, hasBandage = true } = {}) => {
                 : location,
         )
         .filter(location => hasBandage || location.item.kind !== 'bandage');
-    seed.saveCombat({ health, cooldownTicks: 0, bleedingTicks }, locations);
+    seed.saveCombat(
+        { ...(firstAidXp > 0 ? { firstAidXp } : {}), health, cooldownTicks: 0, bleedingTicks },
+        locations,
+    );
     seed.close();
     const store = new SoloWorldStore(path);
     const room = new LocalWorldRoom();
@@ -138,7 +141,7 @@ test('racing tabs consume once before lethal bleeding; both snapshots share the 
     vi.advanceTimersByTime(1);
     expect(save).toHaveBeenCalledOnce();
     const saved = restored();
-    expect(saved.combat).toEqual({ health: 1, cooldownTicks: 0, bleedingTicks: 0 });
+    expect(saved.combat).toEqual({ health: 1, cooldownTicks: 0, bleedingTicks: 0, firstAidXp: 1 });
     expect(saved.locations.some(location => location.item.kind === 'bandage')).toBe(false);
 });
 
@@ -197,6 +200,7 @@ test('a zombie hit later in the same step can open a new wound after successful 
         health: 40,
         cooldownTicks: 0,
         bleedingTicks: 100,
+        firstAidXp: 1,
         infectionMs: 0,
         wounds: [{ id: 1, area: 'arm', status: 'bleeding', bite: true }],
     });
@@ -269,6 +273,41 @@ test('targeted treatment rejects stale wound IDs, cancellation and repeated sequ
     dispatch(command.type, { ...command, sequence: 2 });
     for (let i = 0; i < 32; i++) tick();
     const saved = restored();
+    expect(saved.combat.firstAidXp).toBeUndefined();
     expect(saved.combat.bleedingTicks).toBe(66);
     expect(saved.locations.some(location => location.item.kind === 'bandage')).toBe(true);
+});
+
+test.each([
+    [0, 30],
+    [1, 20],
+])('restored first aid XP %i takes exactly %i ticks', (firstAidXp, duration) => {
+    const { dispatch, step, send, restored } = setup({
+        health: 75,
+        bleedingTicks: 100,
+        firstAidXp,
+    });
+    dispatch('treat-wound', {
+        type: 'treat-wound',
+        protocolVersion: 5,
+        inventoryVersion: 2,
+        itemId: 'starter-bandage',
+        woundId: 0,
+        sequence: 1,
+    });
+    for (let i = 1; i < duration; i++) {
+        step();
+        vi.advanceTimersByTime(1);
+    }
+    expect(send).toHaveBeenCalledWith(
+        'health-state',
+        expect.objectContaining({
+            tick: duration - 1,
+            treatingId: 0,
+            bleedingTicks: 101 - duration,
+        }),
+    );
+    step();
+    vi.advanceTimersByTime(1);
+    expect(restored().combat).toMatchObject({ firstAidXp: firstAidXp + 1, bleedingTicks: 0 });
 });

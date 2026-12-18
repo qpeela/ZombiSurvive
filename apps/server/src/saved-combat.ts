@@ -73,7 +73,15 @@ export const readSavedCombat = (value: unknown, isLegacy = false): SavedCombat =
     )
         throw new Error('Invalid infection clock.');
 
+    const firstAidXp = 'firstAidXp' in state ? state.firstAidXp : undefined;
+    if (
+        firstAidXp !== undefined &&
+        (typeof firstAidXp !== 'number' || !Number.isSafeInteger(firstAidXp) || firstAidXp < 0)
+    )
+        throw new Error('Invalid first aid experience.');
+
     const injuries = {
+        ...(firstAidXp === undefined ? {} : { firstAidXp }),
         ...(wounds === undefined ? {} : { wounds }),
         ...(infectionMs === undefined ? {} : { infectionMs }),
     };

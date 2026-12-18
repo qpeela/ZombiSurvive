@@ -1,11 +1,18 @@
 import type { HealthSnapshot } from '@zombi-survive/protocol';
-import { infectionStage } from '@zombi-survive/simulation';
+import { firstAidLevel, infectionStage } from '@zombi-survive/simulation';
 
 const symptoms = { chills: 'I · озноб', fever: 'II · жар', delirium: 'III · помрачение' };
 
 export type HealthStatus = Pick<
     HealthSnapshot,
-    'infectionMs' | 'treatingId' | 'wounds' | 'health' | 'maxHealth' | 'bleedingTicks' | 'lifeState'
+    | 'firstAidXp'
+    | 'infectionMs'
+    | 'treatingId'
+    | 'wounds'
+    | 'health'
+    | 'maxHealth'
+    | 'bleedingTicks'
+    | 'lifeState'
 >;
 type Treatment = { readonly state: HealthStatus | null; readonly hasBandage: boolean | null };
 
@@ -15,11 +22,13 @@ const statuses = { bleeding: 'кровотечение', bruise: 'ушиб', ban
 export const createHealthPanel = ({
     health,
     wounds,
+    skills,
     infection,
     bleeding,
     action,
     reason,
 }: {
+    readonly skills: HTMLElement;
     readonly infection: HTMLElement;
     readonly wounds: HTMLElement;
     readonly health: HTMLElement;
@@ -35,6 +44,13 @@ export const createHealthPanel = ({
         const bleedingLabel = `Кровотечение: ${wound}`;
         if (health.textContent !== healthLabel) health.textContent = healthLabel;
         if (bleeding.textContent !== bleedingLabel) bleeding.textContent = bleedingLabel;
+
+        const xp = state?.firstAidXp ?? 0;
+        const aid =
+            state === null
+                ? '—'
+                : `Первая помощь · ур. ${String(firstAidLevel(xp))} · опыт ${String(xp)}`;
+        if (skills.textContent !== aid) skills.textContent = aid;
 
         const stage = infectionStage(state?.infectionMs);
         const symptom = stage === null ? '' : 'Зараза «Морок» · ' + symptoms[stage];

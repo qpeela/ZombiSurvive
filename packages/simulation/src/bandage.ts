@@ -1,4 +1,4 @@
-import { medicalOutpost, workshopCrate } from '@zombi-survive/content';
+import { combatSettings, medicalOutpost, workshopCrate } from '@zombi-survive/content';
 import {
     type BleedingState,
     type InventoryItem,
@@ -21,6 +21,9 @@ export const craftBandage = (
     const cell = findInventorySpace({ items, item });
     return cell === null ? null : { ...item, cell };
 };
+
+export const firstAidLevel = (xp: number = 0): number =>
+    xp >= combatSettings.firstAidLevelXp ? 1 : 0;
 
 type BandageInput = {
     readonly locations: readonly ItemLocation[];
@@ -80,6 +83,7 @@ export const useBandage = ({
         }),
         player: {
             ...player,
+            firstAidXp: (player.firstAidXp ?? 0) + 1,
             ...(player.wounds === undefined ? {} : { wounds: treated }),
             bleedingTicks: stillBleeding ? player.bleedingTicks : 0,
         },
