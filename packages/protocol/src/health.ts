@@ -4,6 +4,7 @@ import {
     type PlayerLifeState,
     playerLifeState,
     type PlayerNeeds,
+    validWounds,
 } from '@zombi-survive/domain';
 
 import { protocolVersion } from './movement.ts';
@@ -57,6 +58,8 @@ export const isHealthSnapshot = (value: unknown): value is HealthSnapshot => {
         typeof bleedingTicks === 'number' &&
         Number.isSafeInteger(bleedingTicks) &&
         bleedingTicks >= 0;
+    if (!isBleeding || ('wounds' in record && !validWounds(record['wounds'], bleedingTicks)))
+        return false;
     const maxHealth = record['maxHealth'];
     const isTick = typeof tick === 'number' && Number.isSafeInteger(tick) && tick >= 0;
     const isHealth = typeof health === 'number' && Number.isSafeInteger(health) && health >= 0;
@@ -94,7 +97,6 @@ export const isHealthSnapshot = (value: unknown): value is HealthSnapshot => {
         isType &&
         isVersion &&
         isTick &&
-        isBleeding &&
         isCombatTicks &&
         record['lifeState'] === playerLifeState(health) &&
         isId(record['worldId']) &&

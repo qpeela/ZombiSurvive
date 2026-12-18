@@ -1,10 +1,10 @@
 import { combatSettings, meleeWeapons } from '@zombi-survive/content';
+import { type BleedingState, validWounds } from '@zombi-survive/domain';
 
-export type SavedCombat = {
+export type SavedCombat = BleedingState & {
     readonly health: number;
     readonly lifeRevision?: number;
     readonly cooldownTicks: number;
-    readonly bleedingTicks: number;
     readonly logoutVulnerabilityTicks?: number;
 };
 
@@ -59,10 +59,22 @@ export const readSavedCombat = (value: unknown, isLegacy = false): SavedCombat =
             ? { logoutVulnerabilityTicks: savedLogoutTicks }
             : {};
 
+    const wounds = 'wounds' in state ? state.wounds : undefined;
+    if (wounds !== undefined && !validWounds(wounds, bleedingTicks))
+        throw new Error('Invalid saved wounds.');
+
+    const injuries = wounds === undefined ? {} : { wounds };
     const lifeRevision = 'lifeRevision' in state ? state.lifeRevision : undefined;
     if (lifeRevision === undefined)
-        return { health, cooldownTicks, bleedingTicks, ...logoutVulnerabilityTicks };
+        return { health, cooldownTicks, bleedingTicks, ...logoutVulnerabilityTicks, ...injuries };
     if (typeof lifeRevision !== 'number' || !Number.isSafeInteger(lifeRevision) || lifeRevision < 0)
         throw new Error('Solo save contains invalid life revision.');
-    return { health, cooldownTicks, bleedingTicks, lifeRevision, ...logoutVulnerabilityTicks };
+    return {
+        health,
+        cooldownTicks,
+        bleedingTicks,
+        lifeRevision,
+        ...logoutVulnerabilityTicks,
+        ...injuries,
+    };
 };

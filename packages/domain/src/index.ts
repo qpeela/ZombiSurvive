@@ -4,6 +4,8 @@ export {
     type PlayerHealth,
     type PlayerLifeState,
     playerLifeState,
+    validWounds,
+    type Wound,
     type ZombieAttackState,
 } from './health.ts';
 export type { InventoryCell, InventoryItem, InventorySettings, ItemLocation } from './inventory.ts';

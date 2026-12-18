@@ -15,6 +15,7 @@ import {
     protocolVersion,
 } from '@zombi-survive/protocol';
 import {
+    playerWounds,
     stepBleeding,
     stepZombieAttack,
     useBandage,
@@ -52,6 +53,12 @@ export class LocalWorldCombat {
 
     bleedingTicks(playerId: string): number {
         return this.players.get(playerId)?.bleedingTicks ?? 0;
+    }
+
+    injuries(playerId: string): Pick<BleedingState, 'wounds'> {
+        const wounds = this.players.get(playerId)?.wounds;
+
+        return wounds === undefined ? {} : { wounds };
     }
 
     remainingCombatTicks(playerId: string): number {
@@ -138,7 +145,7 @@ export class LocalWorldCombat {
                 const isHit = next.health < previous.health;
                 this.players.set(
                     next.playerId,
-                    isHit ? woundFromZombieHit(next, this.roll()) : next,
+                    isHit ? woundFromZombieHit(next, this.roll(), this.roll()) : next,
                 );
                 if (isHit) this.markAttack(next.playerId);
             }
@@ -146,7 +153,11 @@ export class LocalWorldCombat {
     }
 
     snapshot(movement: MovementSnapshot): HealthSnapshot {
+        const state = this.players.get(movement.player.playerId);
+        const wounds = state === undefined ? [] : playerWounds(state);
+
         return {
+            ...(wounds.length === 0 ? {} : { wounds: wounds.map(wound => ({ ...wound })) }),
             type: 'health-state',
             protocolVersion,
             healthVersion,
