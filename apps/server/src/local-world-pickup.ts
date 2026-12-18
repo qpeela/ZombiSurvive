@@ -1,4 +1,9 @@
-import { initialGroundItem, workshopCrate, worldLootSettings } from '@zombi-survive/content';
+import {
+    initialGroundItem,
+    workshopCrate,
+    workshopTap,
+    worldLootSettings,
+} from '@zombi-survive/content';
 import {
     type Corpse,
     isWeaponId,
@@ -10,10 +15,12 @@ import {
 import {
     type DrinkWaterCommand,
     type EatRationCommand,
+    type FillBottleCommand,
     type InventoryMoveCommand,
     inventoryVersion,
     isDrinkWaterCommand,
     isEatRationCommand,
+    isFillBottleCommand,
     isInventoryMoveCommand,
     isMeleeCommand,
     isPickupCommand,
@@ -33,6 +40,7 @@ import {
     canReachPickupPosition,
     equipmentWeightGrams,
     expireCorpses,
+    fillBottle,
     isPositionVisible,
     pickUpItem,
     placeInventoryItem,
@@ -43,6 +51,16 @@ import {
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 import { copyItemLocation } from './saved-item.ts';
+
+const canReachSource = (from: WorldPosition, to: WorldPosition): boolean => {
+    const chunks = loadWorldChunks({ positions: [from, to], previousChunks: [] });
+
+    return canReachPickupPosition({
+        from,
+        to,
+        obstacles: chunks.flatMap(chunk => chunk.obstacles),
+    });
+};
 
 const crate = { storageId: workshopCrate.id, position: workshopCrate.position };
 
@@ -57,6 +75,7 @@ type ItemCommand =
     | StoreItemCommand
     | InventoryMoveCommand
     | UseBandageCommand
+    | FillBottleCommand
     | DrinkWaterCommand
     | EatRationCommand
     | Exclude<MeleeCommand, { type: 'melee-attack' }>;
@@ -156,7 +175,7 @@ export class LocalWorldPickup {
     }
 
     receiveSupplyUse(sessionId: string, value: unknown): void {
-        if (isDrinkWaterCommand(value) || isEatRationCommand(value))
+        if (isDrinkWaterCommand(value) || isEatRationCommand(value) || isFillBottleCommand(value))
             this.pending.set(sessionId, value);
     }
 
@@ -202,6 +221,7 @@ export class LocalWorldPickup {
         useBandage: UseItem = input => input.locations,
         consume: (
             input: Parameters<UseItem>[0] & {
+                readonly revision?: number;
                 readonly kind: DrinkWaterCommand['type'] | EatRationCommand['type'];
             },
         ) => readonly ItemLocation[] = input => input.locations,
@@ -226,12 +246,27 @@ export class LocalWorldPickup {
                 continue;
             }
 
+            if (command.type === 'fill-bottle') {
+                const from = snapshot.player.position;
+                if (canReachSource(from, workshopTap.position)) {
+                    next = fillBottle({
+                        locations: next,
+                        playerId,
+                        itemId: command.itemId,
+                        revision: command.revision,
+                    });
+                }
+
+                continue;
+            }
+
             if (command.type === 'drink-water' || command.type === 'eat-ration') {
                 next = consume({
                     snapshot,
                     locations: next,
                     itemId: command.itemId,
                     kind: command.type,
+                    ...(command.type === 'drink-water' ? { revision: command.revision ?? 0 } : {}),
                 });
                 continue;
             }
@@ -343,17 +378,7 @@ export class LocalWorldPickup {
 
         if (locations.filter(isInCrate).length >= workshopCrate.capacity) return locations;
 
-        const from = snapshot.player.position;
-        const to = crate.position;
-        const chunks = loadWorldChunks({ positions: [from, to], previousChunks: [] });
-        if (
-            !canReachPickupPosition({
-                from,
-                to,
-                obstacles: chunks.flatMap(chunk => chunk.obstacles),
-            })
-        )
-            return locations;
+        if (!canReachSource(snapshot.player.position, crate.position)) return locations;
 
         return locations.map(candidate =>
             candidate === location

@@ -21,6 +21,10 @@ export const militaryWarehouse = Object.freeze({
     ] as const),
 });
 
+export const workshopTap = Object.freeze({
+    position: Object.freeze({ xMeters: -64, yMeters: -2 }),
+});
+
 export const workshopBench = Object.freeze({
     id: 'workshop-bench',
     position: Object.freeze({ xMeters: -63, yMeters: -8 }),

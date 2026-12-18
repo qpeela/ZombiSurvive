@@ -93,12 +93,19 @@ type ConsumeSupply = {
 
 type Consumption = { readonly needs: PlayerNeeds; readonly locations: readonly ItemLocation[] };
 
-export const drinkWater = ({ needs, locations, itemId, playerId }: ConsumeSupply): Consumption => {
+export const drinkWater = ({
+    needs,
+    locations,
+    itemId,
+    playerId,
+    revision = 0,
+}: ConsumeSupply & { readonly revision?: number }): Consumption => {
     const bottle = locations.find(location => {
         const isOwned = location.type === 'container' && location.playerId === playerId;
         const isFullBottle =
             location.item.kind === 'waterBottle' &&
             location.item.servings === 1 &&
+            (location.item.revision ?? 0) === revision &&
             location.item.itemId === itemId;
         return isOwned && isFullBottle;
     });
@@ -108,7 +115,15 @@ export const drinkWater = ({ needs, locations, itemId, playerId }: ConsumeSupply
         needs: { ...needs, thirstMs: Math.max(0, needs.thirstMs - thirstSettings.servingReliefMs) },
         locations: locations.map(location =>
             location === bottle
-                ? { ...bottle, item: { itemId, kind: 'waterBottle', servings: 0 } }
+                ? {
+                      ...bottle,
+                      item: {
+                          itemId,
+                          kind: 'waterBottle',
+                          servings: 0,
+                          ...(revision === 0 ? {} : { revision }),
+                      },
+                  }
                 : location,
         ),
     };
