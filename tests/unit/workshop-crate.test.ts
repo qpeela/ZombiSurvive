@@ -14,6 +14,7 @@ import {
 import { copyItem, type ItemLocation, type WorldPosition } from '@zombi-survive/domain';
 import { inventoryVersion, isCraftBandageCommand, protocolVersion } from '@zombi-survive/protocol';
 import {
+    effectiveHarvestMs,
     findInventorySpace,
     isAppleSpoiled,
     playerInventory,
@@ -558,4 +559,63 @@ test('one cold and one ordinary apple age independently across unload, re-entry 
     if (item?.kind !== 'apple') throw new Error('Expected cold apple');
     expect(isAppleSpoiled(item, 36 * hour - 4)).toBe(false);
     expect(isAppleSpoiled(item, 36 * hour)).toBe(true);
+});
+
+test('a visit at the cutoff and a single late visit grant identical cold time, including removal', () => {
+    const hour = 3600000;
+    const powerCutoffMs = 36 * hour;
+    const stored = initialLootAt(fridge.stock, 0);
+    if (stored.item.kind !== 'apple') throw new Error('Missing apple');
+    expect(isAppleSpoiled(stored.item, 39 * hour - 1, powerCutoffMs)).toBe(false);
+    expect(isAppleSpoiled(stored.item, 39 * hour, powerCutoffMs)).toBe(true);
+    expect(
+        effectiveHarvestMs(
+            { ...stored.item, chilledAtWorldMs: powerCutoffMs + 1 },
+            44 * hour,
+            powerCutoffMs,
+        ),
+    ).toBe(0);
+    for (const visit of [true, false]) {
+        const pickup = new LocalWorldPickup([stored], [], Date.now, powerCutoffMs);
+        const snapshot = movement(fridge.position);
+        if (visit) {
+            pickup.step(new Map([['session', { ...snapshot, worldTimeMs: powerCutoffMs }]]));
+            expect(pickup.snapshot(snapshot).storage?.powerCutoffMs).toBe(powerCutoffMs);
+        }
+
+        pickup.receive('session', {
+            type: 'pickup-item',
+            itemId: fridge.stock.itemId,
+            protocolVersion,
+        });
+        pickup.step(new Map([['session', { ...snapshot, worldTimeMs: 40 * hour }]]));
+        expect(pickup.takePendingSave()?.[0]).toMatchObject({
+            type: 'container',
+            item: { harvestedAtWorldMs: 27 * hour },
+        });
+    }
+});
+
+test('v36 gets its own power deadline once, independent of the water clock', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-power-'));
+    const path = join(directory, 'world.sqlite');
+    let store = new SoloWorldStore(path);
+    try {
+        const time = 4 * fridge.powerDurationMs;
+        store.savePosition(near, time);
+        store.close();
+        const db = new DatabaseSync(path);
+        db.exec('ALTER TABLE solo_world DROP COLUMN power_cutoff_ms; PRAGMA user_version=36');
+        db.close();
+        store = new SoloWorldStore(path);
+        expect(store.powerCutoffMs).toBe(time + fridge.powerDurationMs);
+        expect(store.waterConnectedAtMs).toBe(0);
+        store.savePosition(near, store.powerCutoffMs + 1);
+        store.close();
+        store = new SoloWorldStore(path);
+        expect(store.powerCutoffMs).toBe(time + fridge.powerDurationMs);
+    } finally {
+        store.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
