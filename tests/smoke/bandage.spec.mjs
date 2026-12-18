@@ -527,3 +527,39 @@ test('a selected newer wound can be cancelled and treated without closing the ol
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('a dressed bite stops bleeding while its game infection advances across restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-bite-'));
+    const path = join(directory, 'world.sqlite');
+    seed(path);
+    const store = new SoloWorldStore(path);
+    store.saveCombat({
+        ...store.initialCombat,
+        wounds: [{ id: 1, area: 'leg', bite: true, status: 'bleeding' }],
+        infectionMs: 30 * 60000 - 120000,
+    });
+    store.close();
+    let running = start(path);
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        const panel = await openHealth(page);
+        const wound = panel.locator('#panel-wounds li');
+        await expect(wound).toHaveText('Нога · укус · кровотечение');
+        await panel.getByRole('button', { name: 'Перевязаться' }).click();
+        await expect(wound).toHaveText('Нога · укус · перевязано');
+        await expect(panel.locator('#panel-infection')).toContainText('Морок» · I · озноб');
+        await stop(running);
+        running = start(path);
+        await expect.poll(running.output).toContain('Local world ready');
+        await open(page);
+        await openHealth(page);
+        await expect(panel.locator('#panel-infection')).toContainText('Морок» · I · озноб');
+        await expect(panel.locator('#panel-bleeding')).toHaveText('Кровотечение: нет');
+    } finally {
+        await stop(running);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

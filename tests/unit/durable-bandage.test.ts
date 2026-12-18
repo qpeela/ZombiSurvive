@@ -197,7 +197,8 @@ test('a zombie hit later in the same step can open a new wound after successful 
         health: 40,
         cooldownTicks: 0,
         bleedingTicks: 100,
-        wounds: [{ id: 1, area: 'arm', status: 'bleeding' }],
+        infectionMs: 0,
+        wounds: [{ id: 1, area: 'arm', status: 'bleeding', bite: true }],
     });
     expect(saved.locations.some(location => location.item.kind === 'bandage')).toBe(false);
 });

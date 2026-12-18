@@ -123,11 +123,11 @@ test('only actual zombie hits roll a wound; tabs share one interval, even when d
         combat.step({ zombies: [zombie], snapshots, obstacles: [] });
     expect(rolls).toBe(0);
     combat.step({ zombies: [zombie], snapshots, obstacles: [] });
-    expect(rolls).toBe(2);
+    expect(rolls).toBe(3);
     expect(combat.snapshot(movement.snapshot('first')).bleedingTicks).toBe(100);
     for (let tick = 0; tick < 20; tick++)
         combat.step({ zombies: [zombie], snapshots, obstacles: [] });
-    expect(rolls).toBe(4);
+    expect(rolls).toBe(6);
     expect(combat.bleedingTicks('solo')).toBe(80);
     for (let tick = 0; tick < 80; tick++)
         combat.step({ zombies: [], snapshots: new Map(), obstacles: [] });
@@ -202,3 +202,39 @@ test('two rolled areas share the original timer and quick treatment selects the 
     for (let i = 0; i < 80; i++) combat.step({ zombies: [], snapshots, obstacles: [] });
     expect(combat.health('solo')).toBe(79);
 });
+
+test.each([0.499, 0.5])(
+    'bite infection roll %s persists independently of treatment and resets on respawn',
+    infectionRoll => {
+        const { movement, zombie, snapshots } = setup();
+        const rolls = [0.05, 0.8, infectionRoll];
+        const combat = new LocalWorldCombat(undefined, () => rolls.shift() ?? 0.95);
+        for (let i = 0; i < 20; i++) combat.step({ zombies: [zombie], snapshots, obstacles: [] });
+        const snapshot = movement.snapshot('first');
+        const bitten = combat.snapshot(snapshot);
+        expect(bitten.wounds).toEqual([{ id: 1, area: 'torso', status: 'bleeding', bite: true }]);
+        expect(bitten.infectionMs).toBe(infectionRoll < 0.5 ? 0 : undefined);
+        combat.useBandage({
+            snapshot,
+            itemId: 'b',
+            locations: [
+                {
+                    type: 'container',
+                    playerId: 'solo',
+                    cell: { row: 0, column: 0 },
+                    item: { kind: 'bandage', itemId: 'b' },
+                },
+            ],
+        });
+        combat.advanceInfection('solo', combatSettings.feverWorldMs);
+        const treated = combat.snapshot(snapshot);
+        expect(treated.bleedingTicks).toBe(0);
+        expect(treated.wounds?.[0]).toMatchObject({ bite: true, status: 'bandaged' });
+        expect(treated.infectionMs).toBe(
+            infectionRoll < 0.5 ? combatSettings.feverWorldMs : undefined,
+        );
+        combat.respawnPlayer('solo');
+        expect(combat.snapshot(snapshot).infectionMs).toBeUndefined();
+        expect(combat.snapshot(snapshot).wounds).toBeUndefined();
+    },
+);

@@ -1,8 +1,11 @@
 import type { HealthSnapshot } from '@zombi-survive/protocol';
+import { infectionStage } from '@zombi-survive/simulation';
+
+const symptoms = { chills: 'I · озноб', fever: 'II · жар', delirium: 'III · помрачение' };
 
 export type HealthStatus = Pick<
     HealthSnapshot,
-    'treatingId' | 'wounds' | 'health' | 'maxHealth' | 'bleedingTicks' | 'lifeState'
+    'infectionMs' | 'treatingId' | 'wounds' | 'health' | 'maxHealth' | 'bleedingTicks' | 'lifeState'
 >;
 type Treatment = { readonly state: HealthStatus | null; readonly hasBandage: boolean | null };
 
@@ -12,10 +15,12 @@ const statuses = { bleeding: 'кровотечение', bruise: 'ушиб', ban
 export const createHealthPanel = ({
     health,
     wounds,
+    infection,
     bleeding,
     action,
     reason,
 }: {
+    readonly infection: HTMLElement;
     readonly wounds: HTMLElement;
     readonly health: HTMLElement;
     readonly bleeding: HTMLElement;
@@ -31,8 +36,17 @@ export const createHealthPanel = ({
         if (health.textContent !== healthLabel) health.textContent = healthLabel;
         if (bleeding.textContent !== bleedingLabel) bleeding.textContent = bleedingLabel;
 
+        const stage = infectionStage(state?.infectionMs);
+        const symptom = stage === null ? '' : 'Зараза «Морок» · ' + symptoms[stage];
+        if (infection.textContent !== symptom) infection.textContent = symptom;
+        infection.hidden = stage === null;
         const injuries = state?.wounds ?? [];
-        const labels = injuries.map(entry => areas[entry.area] + ' · ' + statuses[entry.status]);
+        const labels = injuries.map(
+            entry =>
+                areas[entry.area] +
+                (entry.bite === true ? ' · укус · ' : ' · ') +
+                statuses[entry.status],
+        );
         const ids = injuries.map(entry => entry.id).join(',');
         if (wounds.dataset['ids'] !== ids || wounds.textContent !== labels.join('')) {
             wounds.dataset['ids'] = ids;
