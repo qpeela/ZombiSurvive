@@ -123,8 +123,8 @@ test('last safe disconnect checkpoints position and a returning tab keeps the sa
         room.onLeave(second);
         expect(save).toHaveBeenCalledOnce();
         expect(save).toHaveBeenCalledWith({ xMeters: 0.2, yMeters: 0 }, 3000, {
-            thirstMs: 3000,
-            hungerMs: 3000,
+            thirstMs: 500,
+            hungerMs: 600,
             fatigueMs: 3000,
             wetnessMs: 0,
             coldMs: 0,

@@ -26,8 +26,14 @@ export const initialPlayerNeeds: PlayerNeeds = Object.freeze({
 
 export const advanceNeeds = (needs: PlayerNeeds, elapsedWorldMs: number): PlayerNeeds => ({
     ...needs,
-    thirstMs: Math.min(thirstSettings.maximumMs, needs.thirstMs + elapsedWorldMs),
-    hungerMs: Math.min(hungerSettings.maximumMs, needs.hungerMs + elapsedWorldMs),
+    thirstMs: Math.min(
+        thirstSettings.maximumMs,
+        needs.thirstMs + elapsedWorldMs / thirstSettings.growthDivisor,
+    ),
+    hungerMs: Math.min(
+        hungerSettings.maximumMs,
+        needs.hungerMs + elapsedWorldMs / hungerSettings.growthDivisor,
+    ),
     fatigueMs: Math.min(fatigueSettings.maximumMs, needs.fatigueMs + elapsedWorldMs),
 });
 

@@ -944,7 +944,7 @@ test('sleep in the workshop restarts from confirmed fatigue and commits only aft
         const restored = new SoloWorldStore(path);
         expect(restored.initialNeeds.fatigueMs).toBeLessThan(restSettings.restedFatigueMs);
         expect(restored.initialNeeds.thirstMs).toBeGreaterThanOrEqual(
-            restSettings.sleepDurationWorldMs,
+            restSettings.sleepDurationWorldMs / thirstSettings.growthDivisor,
         );
         restored.close();
     } finally {

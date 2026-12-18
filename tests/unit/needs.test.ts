@@ -14,6 +14,7 @@ import {
     workshopBench,
     workshopCanopy,
     workshopCrate,
+    workshopRation,
     workshopWater,
 } from '@zombi-survive/content';
 import { copyItem, type ItemLocation } from '@zombi-survive/domain';
@@ -32,11 +33,10 @@ import { SoloWorldStore } from '../../apps/server/src/solo-world-store.ts';
 
 test('thirst depends on elapsed world time and caps at the maximum', () => {
     const firstHour = advanceNeeds(initialPlayerNeeds, 3_600_000);
-    expect(firstHour.thirstMs).toBe(3_600_000);
+    expect(firstHour.thirstMs).toBe(600_000);
+    expect(firstHour.hungerMs).toBe(720_000);
     expect(advanceNeeds(firstHour, 3_600_000)).toEqual(advanceNeeds(initialPlayerNeeds, 7_200_000));
-    expect(advanceNeeds(firstHour, thirstSettings.maximumMs).thirstMs).toBe(
-        thirstSettings.maximumMs,
-    );
+    expect(advanceNeeds(firstHour, 48 * 3_600_000).thirstMs).toBe(thirstSettings.maximumMs);
 });
 
 test('drinking changes the owned bottle in place and cannot be replayed', () => {
@@ -74,6 +74,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
         const key = '-1,0';
         const oldLoot = chunkLootForKey(key).filter(
             item =>
+                item.itemId !== workshopRation.itemId &&
                 item.kind !== 'waterBottle' &&
                 item.kind !== 'cloth' &&
                 item.kind !== 'repairKit' &&
@@ -107,6 +108,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
             { type: 'ground', item: workbench.kit },
             { type: 'ground', item: workbench.spare },
             { type: 'storage', storageId: workshopCrate.id, item: copyItem(workshopCrate.cloth) },
+            { type: 'ground', item: workshopRation },
         ]);
         const playerId = migrated.initialWorld.playerId;
         const locations = migrated.initialItemLocations.map((location): ItemLocation =>
@@ -139,7 +141,7 @@ test('v20 visited workshops receive one bottle and saved thirst and empty bottle
 });
 
 test('hunger follows the same game clock and a ration reduces only hunger once', () => {
-    const needs = advanceNeeds(initialPlayerNeeds, hungerSettings.maximumMs);
+    const needs = advanceNeeds(initialPlayerNeeds, 60 * 3_600_000);
     expect(needs.hungerMs).toBe(hungerSettings.maximumMs);
     const playerId = 'player';
     const item = copyItem(rationLoot.item);
