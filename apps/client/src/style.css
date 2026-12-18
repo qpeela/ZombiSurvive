@@ -635,6 +635,7 @@ button:focus-visible {
     max-width: 420px;
 }
 
+#harvest,
 .flashlight-control {
     pointer-events: auto;
     justify-self: start;

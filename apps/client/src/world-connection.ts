@@ -108,14 +108,12 @@ export const createWorldConnection = (
     fillBottle: (itemId: string, revision: number) => void;
     prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
     collectRain: (itemId: string, revision: number) => void;
-    useApple: (
-        itemId: string,
-        type: 'eat-apple' | 'discard-apple' | 'eat-stew' | 'discard-stew',
-    ) => void;
+    useApple: (itemId: string, type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`) => void;
     eatRation: (itemId: string) => void;
     cook: (target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision'>) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
+    harvest: (itemId: string) => void;
     plant: (itemId: string) => void;
     waterGarden: (itemId: string, revision: number) => void;
     craftBandage: (itemId: string) => void;
@@ -633,12 +631,15 @@ export const createWorldConnection = (
               }
             | {
                   readonly type:
+                      | 'eat-tomato'
+                      | 'discard-tomato'
                       | 'eat-stew'
                       | 'discard-stew'
                       | 'eat-apple'
                       | 'discard-apple'
                       | 'eat-ration'
                       | 'use-bandage'
+                      | 'harvest-tomato'
                       | 'plant-seeds'
                       | 'craft-bandage';
                   readonly itemId: string;
@@ -810,6 +811,9 @@ export const createWorldConnection = (
                 woundId,
                 sequence: ++treatmentSequence,
             });
+        },
+        harvest: itemId => {
+            useInventoryItem({ type: 'harvest-tomato', itemId });
         },
         plant: itemId => {
             useInventoryItem({ type: 'plant-seeds', itemId });

@@ -56,6 +56,7 @@ import {
     expireCorpses,
     fillBottle,
     gardenStatus,
+    harvestTomato,
     isPositionVisible,
     pickUpItem,
     placeInventoryItem,
@@ -318,7 +319,11 @@ export class LocalWorldPickup {
                 continue;
             }
 
-            if (command.type === 'plant-seeds' || command.type === 'water-garden') {
+            if (
+                command.type === 'harvest-tomato' ||
+                command.type === 'plant-seeds' ||
+                command.type === 'water-garden'
+            ) {
                 if (!this.requiresCommit || !canReachSource(snapshot, garden.position)) continue;
 
                 const input = {
@@ -327,10 +332,10 @@ export class LocalWorldPickup {
                     itemId: command.itemId,
                     worldTimeMs: snapshot.worldTimeMs ?? 0,
                 };
-                next =
-                    command.type === 'plant-seeds'
-                        ? plantSeeds(input)
-                        : waterGarden({ ...input, revision: command.revision });
+                if (command.type === 'water-garden')
+                    next = waterGarden({ ...input, revision: command.revision });
+                else if (command.type === 'plant-seeds') next = plantSeeds(input);
+                else next = harvestTomato(input);
                 continue;
             }
 
@@ -367,6 +372,8 @@ export class LocalWorldPickup {
                 command.type === 'drink-water' ||
                 command.type === 'eat-ration' ||
                 command.type === 'eat-apple' ||
+                command.type === 'eat-tomato' ||
+                command.type === 'discard-tomato' ||
                 command.type === 'eat-stew' ||
                 command.type === 'discard-stew' ||
                 command.type === 'discard-apple'
@@ -496,11 +503,10 @@ export class LocalWorldPickup {
         if (!canReachSource(snapshot, crate.position)) return locations;
 
         const { item } = location;
-        if (isFridge && item.kind !== 'stew' && item.kind !== 'apple' && item.kind !== 'ration')
-            return locations;
+        if (isFridge && !('harvestedAtWorldMs' in item) && item.kind !== 'ration') return locations;
 
         const stored =
-            isFridge && (item.kind === 'apple' || item.kind === 'stew')
+            isFridge && 'harvestedAtWorldMs' in item
                 ? { ...item, chilledAtWorldMs: snapshot.worldTimeMs ?? 0 }
                 : item;
 
@@ -610,7 +616,7 @@ export class LocalWorldPickup {
 
         return {
             ...(canReachSource(movement, garden.position)
-                ? { gardenStatus: gardenStatus(this.locations) }
+                ? { gardenStatus: gardenStatus(this.locations, movement.worldTimeMs ?? 0) }
                 : {}),
             ...(storage === undefined ? {} : { storage }),
             type: 'pickup-state',

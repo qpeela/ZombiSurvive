@@ -160,6 +160,8 @@ export const residentialStreet = Object.freeze([
 const gardenPosition = Object.freeze({ xMeters: -57, yMeters: 70 });
 export const garden = Object.freeze({
     position: gardenPosition,
+    moistureMs: 30 * 3_600_000,
+    maturityMs: 48 * 3_600_000,
     seeds: Object.freeze({
         itemId: 'chunk-loot-v1:-1:1:tomato-seeds',
         kind: 'seeds',

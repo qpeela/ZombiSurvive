@@ -24,7 +24,7 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
         details.push('Прочность ' + String(clubDurability(item)) + '/' + String(clubMaxDurability));
         if (item.durability === 0) details.push('Сломана');
     }
-    if (item.kind === 'apple' || item.kind === 'stew')
+    if ('harvestedAtWorldMs' in item)
         details.push(isAppleSpoiled(item, worldTimeMs) ? 'Испорчено' : 'Свежее');
     if (item.kind === 'ammo9mm') details.push(`Количество: ${String(item.quantity)}`);
     if (item.kind === 'pistol')
@@ -170,9 +170,7 @@ export const createInventoryGrid = ({
     });
     const update = (next: readonly InventoryItem[] | null, enabled = true): void => {
         const isSpoiled = next?.map(
-            item =>
-                (item.kind === 'apple' || item.kind === 'stew') &&
-                isAppleSpoiled(item, worldTime()),
+            item => 'harvestedAtWorldMs' in item && isAppleSpoiled(item, worldTime()),
         );
         const state = JSON.stringify([next, enabled, isSpoiled]);
 

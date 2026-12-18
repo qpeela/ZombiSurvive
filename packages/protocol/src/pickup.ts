@@ -43,7 +43,7 @@ export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
 };
 export type GardenCommand = Omit<UseBandageCommand, 'type'> &
     (
-        | { readonly type: 'plant-seeds' }
+        | { readonly type: 'plant-seeds' | 'harvest-tomato' }
         | { readonly type: 'water-garden'; readonly revision: number }
     );
 export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
@@ -56,7 +56,7 @@ export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly revision: number;
 };
 export type AppleCommand = Omit<UseBandageCommand, 'type'> & {
-    readonly type: 'eat-apple' | 'discard-apple' | 'eat-stew' | 'discard-stew';
+    readonly type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`;
 };
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
@@ -105,7 +105,7 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
-    readonly gardenStatus?: 'empty' | 'dry' | 'wet';
+    readonly gardenStatus?: 'empty' | 'dry' | 'wet' | 'ready' | 'harvested';
     readonly cookingId?: string;
     readonly repairingClubId?: string;
     readonly isTapRunning?: boolean;
@@ -136,7 +136,7 @@ const isItem = (value: unknown): value is Item => {
         if (value['kind'] !== 'club' || !isNonNegativeInteger(durability)) return false;
     }
 
-    if (value['kind'] === 'apple' || value['kind'] === 'stew') {
+    if (value['kind'] === 'apple' || value['kind'] === 'stew' || value['kind'] === 'tomato') {
         const harvested = value['harvestedAtWorldMs'];
         const chilled = value['chilledAtWorldMs'];
         if (!isNonNegativeInteger(harvested)) return false;
@@ -256,6 +256,7 @@ export const isGardenCommand = (value: unknown): value is GardenCommand =>
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']) &&
     (value['type'] === 'plant-seeds' ||
+        value['type'] === 'harvest-tomato' ||
         (value['type'] === 'water-garden' && isNonNegativeInteger(value['revision'])));
 
 export const isFillBottleCommand = (value: unknown): value is FillBottleCommand =>
@@ -279,6 +280,8 @@ export const isAppleCommand = (value: unknown): value is AppleCommand =>
     isRecord(value) &&
     (value['type'] === 'eat-apple' ||
         value['type'] === 'discard-apple' ||
+        value['type'] === 'eat-tomato' ||
+        value['type'] === 'discard-tomato' ||
         value['type'] === 'eat-stew' ||
         value['type'] === 'discard-stew') &&
     value['protocolVersion'] === protocolVersion &&
@@ -427,7 +430,15 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     }
 
     const plot = value['gardenStatus'];
-    if (plot !== undefined && plot !== 'empty' && plot !== 'dry' && plot !== 'wet') return false;
+    if (
+        plot !== undefined &&
+        plot !== 'empty' &&
+        plot !== 'dry' &&
+        plot !== 'wet' &&
+        plot !== 'ready' &&
+        plot !== 'harvested'
+    )
+        return false;
 
     if ('cookingId' in value && !isId(value['cookingId'])) return false;
     if ('repairingClubId' in value && !isId(value['repairingClubId'])) return false;
