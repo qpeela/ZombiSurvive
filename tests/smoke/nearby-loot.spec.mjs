@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { Client } from '@colyseus/sdk';
 import { expect, test } from '@playwright/test';
-import { workshopCrate } from '@zombi-survive/content';
+import { groceryCrate, groceryStore, workshopCrate } from '@zombi-survive/content';
 import { localWorldRoomId, protocolVersion } from '@zombi-survive/protocol';
 
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
@@ -493,6 +493,79 @@ test('the workshop crate accepts inventory items, refuses another at capacity an
         await openInventory(page);
         await expect(inventoryItem('Топор')).toBeVisible();
         await expect(inventoryItem('Бинт')).toBeDisabled();
+    } finally {
+        if (running.host.exitCode === null && running.host.signalCode === null)
+            running.host.kill('SIGKILL');
+        await running.exited;
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('the grocery is discovered on entry and its two supplies do not respawn', async ({ page }) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-grocery-'));
+    const path = join(directory, 'world.sqlite');
+    const now = Date.now();
+    const store = new SoloWorldStore(path);
+    store.savePosition(groceryStore.entrance);
+    store.close();
+    let running = start({ path, now });
+    const crate = page.getByRole('region', { name: groceryCrate.name });
+    const map = page.getByRole('region', { name: 'Карта посещений' });
+    const openMap = async () => {
+        await page.getByRole('button', { name: 'Карта (M)', exact: true }).click();
+        await expect(map.locator('canvas')).toHaveAttribute('data-visible-chunks', /1,1/);
+    };
+
+    try {
+        await expect.poll(running.output).toContain('Local world ready');
+        await page.goto(origin);
+        const canvas = page.locator('canvas');
+        await expect(canvas).toHaveAttribute('data-player-visible', 'true');
+        await openMap();
+        await expect(map.getByText(groceryStore.name, { exact: true })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await movePlayerTo({ page, position: { xMeters: 64, yMeters: 64.5 } });
+        await canvas.screenshot({ path: '.cache/t101-grocery.png' });
+        await aimWorld({ page, position: groceryCrate.position });
+        await page.locator('#game').press('e');
+        await expect(page.locator('#world-context')).toContainText(groceryCrate.name);
+        await page.getByRole('button', { name: 'Открыть ящик' }).click();
+        await expect(crate).toBeFocused();
+        const water = crate.getByRole('button', { name: 'Взять: Бутылка воды' });
+        await expect(water).toBeEnabled();
+        await crate.getByRole('button', { name: 'Взять: Готовый паёк' }).click();
+        await expect(water).toBeDisabled();
+        await openInventory(page);
+        await page.getByRole('button', { name: /^Переместить: Готовый паёк/ }).press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Съесть', exact: true }).click();
+        await water.click();
+        await expect(
+            page.getByRole('button', { name: /^Переместить: Бутылка воды/ }),
+        ).toBeVisible();
+        await expect(crate.getByText('Ящик пуст.', { exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await openMap();
+        await expect(map.getByText(groceryStore.name, { exact: true })).toBeVisible();
+
+        running.host.kill('SIGKILL');
+        await running.exited;
+        // Restart outside, so standing in the shop cannot rediscover it during the check.
+        const restored = new SoloWorldStore(path);
+        restored.savePosition(groceryStore.entrance);
+        restored.close();
+        running = start({ path, now });
+        await expect.poll(running.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(canvas).toHaveAttribute('data-player-visible', 'true');
+        await openMap();
+        await expect(map.getByText(groceryStore.name, { exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await movePlayerTo({ page, position: groceryCrate.position });
+        await expect(crate.getByText('Ящик пуст.', { exact: true })).toBeVisible();
+        await openInventory(page);
+        await expect(page.getByRole('button', { name: /^Переместить: Бутылка воды/ })).toHaveCount(
+            1,
+        );
     } finally {
         if (running.host.exitCode === null && running.host.signalCode === null)
             running.host.kill('SIGKILL');

@@ -5,6 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
     collisionSettings,
+    groceryCrate,
+    groceryStore,
+    isGroceryStock,
     militaryWarehouse,
     worldGenerationSettings,
 } from '@zombi-survive/content';
@@ -164,7 +167,7 @@ test('v12 migration preserves the complete old world and adds a registry without
     expect(loaded.initialItemLocations).toEqual(original);
     loaded.close();
     const migrated = new DatabaseSync(path);
-    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(27);
+    expect(migrated.prepare('PRAGMA user_version').get()?.['user_version']).toBe(28);
     expect(migrated.prepare('SELECT loot_chunks FROM solo_world').get()?.['loot_chunks']).toBe(
         '[]',
     );
@@ -230,6 +233,75 @@ test('the warehouse has accessible and distinct pistol and ammunition spots', ()
         expect(item.position.yMeters).toBeLessThan(floor.minYMeters + floor.heightMeters);
         expect(resolveMovement(entrance, item.position, chunk.obstacles)).toEqual(item.position);
     }
+});
+
+test('the grocery crate is reachable through the old north entrance and has no loose duplicate stock', () => {
+    const { chunkX, chunkY, entrance } = groceryStore;
+    const { position, stock } = groceryCrate;
+    const chunk = generateWorldChunk({
+        chunkX,
+        chunkY,
+        seed: worldGenerationSettings.initialSeed,
+        generatorVersion: 1,
+    });
+    expect(resolveMovement(entrance, position, chunk.obstacles)).toEqual(position);
+    expect(resolveMovement(position, entrance, chunk.obstacles)).toEqual(entrance);
+    expect(lootFor(chunkX, chunkY).filter(item => isGroceryStock(item.itemId))).toEqual(stock);
+    expect(lootFor(chunkX + 1, chunkY).some(item => isGroceryStock(item.itemId))).toBe(false);
+});
+
+test('v27 gives an already visited grocery one finite crate and preserves the ration and bottle independently', () => {
+    const { path, store } = create();
+    const { chunkX, chunkY } = groceryStore;
+    const oldItems = [
+        ...store.initialItemLocations,
+        ...groundFor(chunkX, chunkY).filter(({ item }) => !isGroceryStock(item.itemId)),
+    ];
+    const { playerId } = store.initialWorld;
+    store.close();
+    const database = new DatabaseSync(path);
+    try {
+        database
+            .prepare('UPDATE solo_world SET loot_chunks=?,item_location=?')
+            .run(JSON.stringify(['1,1']), JSON.stringify(oldItems));
+        database.exec('PRAGMA user_version=27');
+    } finally {
+        database.close();
+    }
+
+    const migrated = open(path);
+    const stock = groceryCrate.stock.map(item => ({
+        type: 'storage',
+        storageId: groceryCrate.id,
+        item: copyItem(item),
+    }));
+    expect(migrated.initialItemLocations).toEqual([...oldItems, ...stock]);
+    migrated.close();
+
+    const loaded = open(path);
+    expect(loaded.initialItemLocations).toEqual([...oldItems, ...stock]);
+    const [ration, water] = groceryCrate.stock;
+    const after: ItemLocation[] = [
+        ...oldItems,
+        { type: 'consumed', item: { kind: 'ration', itemId: ration.itemId } },
+        {
+            type: 'container',
+            playerId,
+            cell: { column: 0, row: 0 },
+            item: { kind: 'waterBottle', itemId: water.itemId, servings: 0 },
+        },
+    ];
+    loaded.saveItemLocations(after);
+    loaded.close();
+
+    const restored = open(path);
+    expect(restored.initialItemLocations).toEqual(after);
+    expect(() => {
+        restored.saveItemLocations([
+            ...oldItems,
+            ...groundFor(chunkX, chunkY).filter(({ item }) => isGroceryStock(item.itemId)),
+        ]);
+    }).toThrow();
 });
 
 test('a visited v19 warehouse gains stock once and preserves picked-up and spent items', () => {

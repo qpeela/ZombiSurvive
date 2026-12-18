@@ -1,4 +1,5 @@
 import {
+    groceryCrate,
     initialGroundItem,
     rainBarrel,
     workshopCrate,
@@ -66,13 +67,26 @@ const canReachSource = (from: WorldPosition, to: WorldPosition): boolean => {
     });
 };
 
-const crate = { storageId: workshopCrate.id, position: workshopCrate.position };
+const crates = [
+    {
+        storageId: workshopCrate.id,
+        position: workshopCrate.position,
+        stockId: workshopCrate.stock.itemId,
+    },
+    {
+        storageId: groceryCrate.id,
+        position: groceryCrate.position,
+        stockId: groceryCrate.stock[0].itemId,
+    },
+];
 
-const isCrateRegistered = (locations: readonly ItemLocation[]): boolean =>
-    locations.some(location => location.item.itemId === workshopCrate.stock.itemId);
+const isRegistered = (locations: readonly ItemLocation[], stockId: string): boolean =>
+    locations.some(location => location.item.itemId === stockId);
 
-const isInCrate = (location: ItemLocation): boolean =>
-    location.type === 'storage' && location.storageId === crate.storageId;
+const inStorage =
+    (storageId: string) =>
+    (location: ItemLocation): boolean =>
+        location.type === 'storage' && location.storageId === storageId;
 
 type ItemCommand =
     | PickupCommand
@@ -353,8 +367,8 @@ export class LocalWorldPickup {
                       })
                     : undefined;
             const storage =
-                location.type === 'storage' && location.storageId === crate.storageId
-                    ? crate
+                location.type === 'storage'
+                    ? crates.find(candidate => candidate.storageId === location.storageId)
                     : undefined;
             const sourcePosition =
                 location.type === 'ground'
@@ -399,17 +413,23 @@ export class LocalWorldPickup {
     }): readonly ItemLocation[] {
         const isOwned =
             location.type === 'container' && location.playerId === snapshot.player.playerId;
-        const isCrate = command.storageId === crate.storageId;
-        if (!this.requiresCommit || !isOwned || !isCrate || !isCrateRegistered(locations))
+        const isCrate = command.storageId === workshopCrate.id;
+        if (
+            !this.requiresCommit ||
+            !isOwned ||
+            !isCrate ||
+            !isRegistered(locations, workshopCrate.stock.itemId)
+        )
             return locations;
 
-        if (locations.filter(isInCrate).length >= workshopCrate.capacity) return locations;
+        if (locations.filter(inStorage(workshopCrate.id)).length >= workshopCrate.capacity)
+            return locations;
 
-        if (!canReachSource(snapshot.player.position, crate.position)) return locations;
+        if (!canReachSource(snapshot.player.position, workshopCrate.position)) return locations;
 
         return locations.map(candidate =>
             candidate === location
-                ? { type: 'storage', storageId: crate.storageId, item: location.item }
+                ? { type: 'storage', storageId: workshopCrate.id, item: location.item }
                 : candidate,
         );
     }
@@ -455,12 +475,15 @@ export class LocalWorldPickup {
     }
 
     private visibleStorage(position: WorldPosition): StorageLoot | undefined {
-        const distance = Math.hypot(
-            position.xMeters - crate.position.xMeters,
-            position.yMeters - crate.position.yMeters,
+        // The visibility radii of these two landmarks cannot overlap.
+        const crate = crates.find(
+            candidate =>
+                Math.hypot(
+                    position.xMeters - candidate.position.xMeters,
+                    position.yMeters - candidate.position.yMeters,
+                ) <= worldLootSettings.visibilityMeters,
         );
-        if (distance > worldLootSettings.visibilityMeters) return;
-        if (!isCrateRegistered(this.locations)) return;
+        if (crate === undefined || !isRegistered(this.locations, crate.stockId)) return;
 
         const chunks = loadWorldChunks({
             positions: [position, crate.position],
@@ -475,10 +498,11 @@ export class LocalWorldPickup {
         if (!isVisible) return;
 
         return {
-            ...crate,
-            items: this.locations.flatMap(location =>
-                isInCrate(location) ? [{ ...location.item }] : [],
-            ),
+            storageId: crate.storageId,
+            position: crate.position,
+            items: this.locations
+                .filter(inStorage(crate.storageId))
+                .map(location => ({ ...location.item })),
         };
     }
 

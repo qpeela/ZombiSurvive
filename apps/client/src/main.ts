@@ -1,6 +1,7 @@
 import './style.css';
 
 import {
+    groceryCrate,
     itemDefinitions,
     itemDisplayName,
     meleeWeapons,
@@ -466,7 +467,8 @@ const storageReason = (crate: StorageLoot): string | null => {
 const getContextActions = (item: InventoryItem): readonly InventoryContextAction[] => {
     const actions = getItemActions(item);
     const crate = storage;
-    if (crate === null || !scene.canSee(crate.position)) return actions;
+    if (crate === null || crate.storageId !== workshopCrate.id || !scene.canSee(crate.position))
+        return actions;
 
     return [
         ...actions,
@@ -691,7 +693,8 @@ const worldContext = createWorldContext({
                 kind: 'storage',
                 id: storage.storageId,
                 position: storage.position,
-                label: workshopCrate.name,
+                label:
+                    storage.storageId === groceryCrate.id ? groceryCrate.name : workshopCrate.name,
                 item: null,
             });
         }

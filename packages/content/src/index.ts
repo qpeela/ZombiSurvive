@@ -22,6 +22,9 @@ export { fogSettings, weatherPhases, weatherSettings, type WorldWeather } from '
 export { worldClockSettings } from './world-clock.ts';
 export { worldGenerationSettings } from './world-generation.ts';
 export {
+    groceryCrate,
+    groceryStore,
+    isGroceryStock,
     militaryWarehouse,
     rainBarrel,
     workshopBench,

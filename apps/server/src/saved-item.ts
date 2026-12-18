@@ -1,6 +1,8 @@
 import {
     ammoSettings,
+    groceryCrate,
     initialGroundItem,
+    isGroceryStock,
     pistolSettings,
     workshopCrate,
 } from '@zombi-survive/content';
@@ -279,25 +281,38 @@ export const readSavedItems = (
                 location = { type: 'expired', item };
             }
         } else if (entry['type'] === 'storage') {
-            const isKnownStorage =
-                entry['storageId'] === workshopCrate.id &&
-                worldItems.has(workshopCrate.stock.itemId);
+            const storageId = entry['storageId'];
+            const isWorkshop =
+                storageId === workshopCrate.id && worldItems.has(workshopCrate.stock.itemId);
+            const isGrocery = storageId === groceryCrate.id && isGroceryStock(item.itemId);
             const isUnowned =
                 entry['playerId'] === undefined &&
                 entry['cell'] === undefined &&
                 entry['corpseId'] === undefined &&
                 rawItem['position'] === undefined;
-            if (!isKnownStorage || !isUnowned) return invalidItem();
-            itemsInCrate += 1;
-            if (itemsInCrate > workshopCrate.capacity) return invalidItem();
-            location = { type: 'storage', item, storageId: workshopCrate.id };
+            if (!isUnowned || (!isWorkshop && !isGrocery)) return invalidItem();
+
+            if (isWorkshop) {
+                itemsInCrate += 1;
+                if (itemsInCrate > workshopCrate.capacity) return invalidItem();
+            }
+
+            if (
+                isGrocery &&
+                item.kind === 'waterBottle' &&
+                (item.servings !== 1 || item.revision !== undefined)
+            )
+                return invalidItem();
+
+            location = { type: 'storage', item, storageId };
         } else if (item.itemId === initialGroundItem.itemId) {
             location = readSavedItem(JSON.stringify(entry), playerId);
         } else if (entry['type'] === 'ground') {
             const spawn = worldItems.get(item.itemId);
             const position = rawItem['position'];
             const isUnowned = entry['playerId'] === undefined && entry['cell'] === undefined;
-            const isCrateStock = item.itemId === workshopCrate.stock.itemId;
+            const isCrateStock =
+                item.itemId === workshopCrate.stock.itemId || isGroceryStock(item.itemId);
             if (spawn === undefined || !isUnowned || !isRecord(position) || isCrateStock)
                 return invalidItem();
             const isSpawn =

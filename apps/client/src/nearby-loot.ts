@@ -1,4 +1,5 @@
 import {
+    groceryCrate,
     itemDefinitions,
     itemDisplayName,
     itemWeightGrams,
@@ -115,17 +116,19 @@ const createGroup = (source: GroupSource): LootGroup => {
     const element = document.createElement('section');
     element.className = 'loot-group';
     const isCorpse = source.kind === 'corpse';
+    const isGrocery = source.id === groceryCrate.id;
+    const crateName = isGrocery ? groceryCrate.name : workshopCrate.name;
     element.dataset[isCorpse ? 'corpseId' : 'storageId'] = source.id;
     const heading = document.createElement('h3');
     const { xMeters, yMeters } = source.position;
     heading.textContent = isCorpse
         ? `Тело · ${xMeters.toFixed(1)}, ${yMeters.toFixed(1)} м`
-        : workshopCrate.name;
+        : crateName;
     element.setAttribute('aria-label', heading.textContent);
     const empty = document.createElement('p');
     empty.textContent = isCorpse ? 'В теле ничего нет.' : 'Ящик пуст.';
     element.append(heading, empty);
-    const capacity = isCorpse ? null : document.createElement('p');
+    const capacity = isCorpse || isGrocery ? null : document.createElement('p');
     if (capacity !== null) element.append(capacity);
 
     return { element, empty, capacity, rows: new Map() };

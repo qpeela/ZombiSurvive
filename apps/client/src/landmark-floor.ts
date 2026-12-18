@@ -18,6 +18,56 @@ export const drawLandmarkFloor = ({
     readonly height: number;
     readonly entranceX: number;
 }): void => {
+    if (landmark.id === 'grocery-store') {
+        // Faded chequered tiles, a striped shopfront and two short displays.
+        graphics.fillStyle(0x536560).fillRect(x, y, width, height);
+        const tile = width / 12;
+        for (let row = 0; row < 12; row++) {
+            for (let column = row % 2; column < 12; column += 2) {
+                graphics
+                    .fillStyle(0x69766a)
+                    .fillRect(x + column * tile, y + row * tile, tile, tile);
+            }
+        }
+
+        graphics
+            .lineStyle(3, 0x353c34)
+            .strokeRect(x, y, width, height)
+            .fillStyle(0x342f2b)
+            .fillRect(entranceX - 55, y, 110, 23);
+        for (let index = 0; index < 9; index++) {
+            const stripeX = entranceX - 54 + index * 12;
+            const paint = index % 2 === 0 ? 0xac4936 : 0xdec99d;
+            graphics
+                .fillStyle(paint)
+                .fillRect(stripeX, y, 12, 14)
+                .fillRect(stripeX + 1, y + 14, 10, 4);
+        }
+
+        for (const offset of [24, width - 58]) {
+            const left = x + offset;
+            graphics
+                .fillStyle(0x313934)
+                .fillRect(left - 3, y + 50, 40, 104)
+                .fillStyle(0x947d58)
+                .fillRect(left, y + 50, 34, 98);
+            const colors = [0xc3a247, 0x91452e, 0x6a8a45, 0x45646b];
+            colors.forEach((color, index) => {
+                const top = y + 54 + index * 24;
+                graphics.fillStyle(0x483e33).fillRect(left + 3, top, 28, 18);
+                for (const column of [5, 14, 23]) {
+                    graphics
+                        .fillStyle(color)
+                        .fillRect(left + column, top + 3, 6, 12)
+                        .fillStyle(0xc9bb92)
+                        .fillRect(left + column, top + 5, 6, 3);
+                }
+            });
+        }
+
+        return;
+    }
+
     const isWarehouse = landmark.id === 'military-warehouse';
     const concrete = isWarehouse ? 0x575f4c : 0x63605a;
     const paint = isWarehouse ? 0xb1bc87 : 0xba865b;

@@ -65,7 +65,40 @@ export const workshopCrate = Object.freeze({
     } satisfies GroundItem),
 });
 
+const groceryCratePosition = Object.freeze({ xMeters: 64, yMeters: 65.5 });
+export const groceryCrate = Object.freeze({
+    id: 'grocery-crate',
+    name: 'Ящик магазина',
+    position: groceryCratePosition,
+    stock: Object.freeze([
+        Object.freeze({
+            itemId: 'chunk-loot-v1:1:1:grocery-ration',
+            kind: 'ration',
+            position: groceryCratePosition,
+        }),
+        Object.freeze({
+            itemId: 'chunk-loot-v1:1:1:grocery-water',
+            kind: 'waterBottle',
+            servings: 1,
+            position: groceryCratePosition,
+        }),
+    ] as const satisfies readonly GroundItem[]),
+});
+
+export const isGroceryStock = (itemId: string): boolean =>
+    groceryCrate.stock.some(item => item.itemId === itemId);
+
+export const groceryStore = Object.freeze({
+    id: 'grocery-store',
+    name: 'Продуктовый магазин',
+    chunkX: 1,
+    chunkY: 1,
+    entrance: Object.freeze({ xMeters: 64, yMeters: 57 }),
+    floor: Object.freeze({ minXMeters: 60, minYMeters: 60, widthMeters: 9.5, heightMeters: 9.5 }),
+});
+
 export const worldLandmarks = Object.freeze([
+    groceryStore,
     militaryWarehouse,
     Object.freeze({
         id: 'repair-workshop',
