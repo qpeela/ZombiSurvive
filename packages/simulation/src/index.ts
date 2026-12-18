@@ -55,6 +55,7 @@ export {
 } from './water.ts';
 export { getWorldWeather } from './weather.ts';
 export {
+    barricadeAction,
     changeDoor,
     clearWindowSill,
     isDoorOccupied,

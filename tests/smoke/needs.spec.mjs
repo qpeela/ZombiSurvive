@@ -850,3 +850,48 @@ test('a pursuing zombie breaks a closed workshop door and the passage stays open
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('the inside barricade survives restart and removal spends the only kit', async ({ page }) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-barricade-'));
+    const path = join(directory, 'world.sqlite');
+    const door = workshopDoor.position;
+    const store = new SoloWorldStore(path);
+    store.savePosition({ ...door, yMeters: -3 });
+    store.close();
+    let host = startHost(path);
+    const menu = async () => {
+        await aimWorld({ page, position: door });
+        await page.locator('#game').press('e');
+    };
+    const load = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+    };
+    const button = name => page.getByRole('button', { name });
+    try {
+        await load();
+        await menu();
+        await button('Закрыть дверь').click();
+        await expect(page.locator('canvas')).toHaveAttribute('data-obstacles', /workshop-door/);
+        await menu();
+        await button(/Установить баррикаду/).click();
+        await expect(page.locator('#world-context')).toBeHidden();
+        await menu();
+        await expect(button('Открыть дверь')).toBeDisabled();
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await load();
+        await menu();
+        await expect(page.locator('#world-context')).toContainText('Баррикада 6/6');
+        await button(/Снять баррикаду/).click();
+        await expect(page.locator('#world-context')).toBeHidden();
+        await menu();
+        await expect(button(/Установить баррикаду/)).toHaveCount(0);
+        await button('Открыть дверь').click();
+        await expect(page.locator('canvas')).not.toHaveAttribute('data-obstacles', /workshop-door/);
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

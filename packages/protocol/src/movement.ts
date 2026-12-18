@@ -308,6 +308,8 @@ export const isWorkshopCommand = (
     )
         return false;
     const isAction =
+        value['action'] === 'install-barricade' ||
+        value['action'] === 'remove-barricade' ||
         value['action'] === 'open-door' ||
         value['action'] === 'close-door' ||
         value['action'] === 'open-window' ||

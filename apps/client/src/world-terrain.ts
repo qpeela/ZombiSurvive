@@ -55,6 +55,7 @@ export class WorldTerrain {
         const workshopChanged =
             workshop?.doorRevision !== this.workshop?.doorRevision ||
             workshop?.doorHealth !== this.workshop?.doorHealth ||
+            workshop?.barricadeHealth !== this.workshop?.barricadeHealth ||
             workshop?.windowOpen !== this.workshop?.windowOpen;
         this.workshop = workshop;
         if (chunks === this.chunks && !workshopChanged) {
@@ -381,6 +382,19 @@ export class WorldTerrain {
                     .fillStyle(0xffda83)
                     .fillCircle(left + panelWidth - 5, top + 5, 2);
                 if (!this.workshop.doorOpen) {
+                    if ((this.workshop.barricadeHealth ?? 0) > 0) {
+                        graphics
+                            .lineStyle(5, 0xd7b477)
+                            .lineBetween(left - 4, top - 3, left + width + 4, top + 13)
+                            .lineBetween(left - 4, top + 13, left + width + 4, top - 3);
+                        for (const offset of [2, width - 2]) {
+                            graphics
+                                .fillStyle(0x41342d)
+                                .fillCircle(left + offset, top, 2)
+                                .fillCircle(left + offset, top + 10, 2);
+                        }
+                    }
+
                     for (
                         let strike = 1;
                         strike <= workshopDoor.maxHealth - this.workshop.doorHealth;

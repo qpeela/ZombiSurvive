@@ -44,6 +44,18 @@ export const isDoorOccupied = (player: WorldPosition, zombies: readonly WorldPos
     overlapsObstacle(player, workshopDoor.obstacle) ||
     zombies.some(position => overlapsObstacle(position, workshopDoor.obstacle));
 
+export const barricadeAction = (
+    workshop: WorkshopState,
+    player: WorldPosition,
+): 'install-barricade' | 'remove-barricade' | undefined => {
+    const isInside = player.yMeters > workshopDoor.position.yMeters;
+    const isNear = distanceBetween(player, workshopDoor.position) <= pickupSettings.rangeMeters;
+    if (!isInside || !isNear || workshop.doorOpen || workshop.barricadeHealth === 0)
+        return undefined;
+
+    return workshop.barricadeHealth === undefined ? 'install-barricade' : 'remove-barricade';
+};
+
 export const changeDoor = ({
     workshop,
     command,
@@ -56,11 +68,23 @@ export const changeDoor = ({
     readonly zombies: readonly WorldPosition[];
 }): WorkshopState => {
     if (workshop.doorHealth === 0) return workshop;
+    const isCurrent =
+        command.revision === workshop.doorRevision && Number.isSafeInteger(command.revision + 1);
+    if (!isCurrent) return workshop;
+
+    if (command.action === barricadeAction(workshop, player)) {
+        const barricadeHealth =
+            command.action === 'install-barricade' ? workshopDoor.barricadeHealth : 0;
+
+        return { ...workshop, barricadeHealth, doorRevision: command.revision + 1 };
+    }
+
+    if ((workshop.barricadeHealth ?? 0) > 0) return workshop;
     if (command.action !== 'open-door' && command.action !== 'close-door') return workshop;
     const doorOpen = command.action === 'open-door';
-    const isStale = command.revision !== workshop.doorRevision || doorOpen === workshop.doorOpen;
+
     const inRange = distanceBetween(player, workshopDoor.position) <= pickupSettings.rangeMeters;
-    if (isStale || !inRange || !Number.isSafeInteger(command.revision + 1)) return workshop;
+    if (doorOpen === workshop.doorOpen || !inRange) return workshop;
 
     if (!doorOpen && isDoorOccupied(player, zombies)) return workshop;
 
