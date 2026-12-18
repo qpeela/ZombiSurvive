@@ -33,6 +33,7 @@ export {
     workshopCrate,
     workshopDoor,
     workshopTap,
+    workshopWindow,
     worldLandmarks,
 } from './world-landmarks.ts';
 export {

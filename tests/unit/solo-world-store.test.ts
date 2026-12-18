@@ -154,7 +154,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(30);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(31);
     restored.close();
 });
 
@@ -465,7 +465,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(30);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(31);
     saved.close();
 });
 
@@ -796,9 +796,14 @@ test('v29 leaves the old threshold passable and persists a later closure with a 
     db.exec('ALTER TABLE solo_world DROP COLUMN workshop; PRAGMA user_version=29');
     db.close();
     const migrated = open(path);
-    expect(migrated.initialWorkshop).toEqual({ doorOpen: true, doorRevision: 0 });
+    expect(migrated.initialWorkshop).toEqual({
+        doorOpen: true,
+        doorRevision: 0,
+        windowOpen: false,
+        windowRevision: 0,
+    });
     const position = { xMeters: -65, yMeters: -5 };
-    const workshop = { doorOpen: false, doorRevision: 1 };
+    const workshop = { doorOpen: false, doorRevision: 1, windowOpen: false, windowRevision: 0 };
     migrated.saveCombat(
         migrated.initialCombat,
         undefined,
@@ -812,4 +817,29 @@ test('v29 leaves the old threshold passable and persists a later closure with a 
     const restored = open(path);
     expect(restored.initialWorkshop).toEqual(workshop);
     expect(restored.initialWorld.position).toEqual(position);
+});
+
+test('v30 relocates only old sill overlaps on their own side and preserves the door and zombie identity', () => {
+    const path = createPath();
+    open(path).close();
+    const db = new DatabaseSync(path);
+    const zombie = 'slow:-1,0:0,0';
+    db.prepare('UPDATE solo_world SET workshop=?,x_meters=-60,y_meters=5.1,zombie_positions=?').run(
+        JSON.stringify({ doorOpen: false, doorRevision: 3 }),
+        JSON.stringify([[zombie, -60, 5.4]]),
+    );
+    db.exec('PRAGMA user_version=30');
+    db.close();
+    for (let i = 0; i < 2; i++) {
+        const store = open(path);
+        expect(store.initialWorkshop).toEqual({
+            doorOpen: false,
+            doorRevision: 3,
+            windowOpen: false,
+            windowRevision: 0,
+        });
+        expect(store.initialWorld.position).toEqual({ xMeters: -60, yMeters: 4.25 });
+        expect(store.initialZombiePositions.get(zombie)).toEqual({ xMeters: -60, yMeters: 6.25 });
+        store.close();
+    }
 });

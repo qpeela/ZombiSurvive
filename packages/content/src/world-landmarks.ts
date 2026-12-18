@@ -132,3 +132,16 @@ export const workshopDoor = Object.freeze({
         maxYMeters: -3.8,
     }),
 });
+
+export const workshopWindow = Object.freeze({
+    position: Object.freeze({ xMeters: -60, yMeters: 5.25 }),
+    obstacle: Object.freeze({
+        id: 'workshop-window',
+        isTransparent: true,
+        minXMeters: -61,
+        maxXMeters: -59,
+        minYMeters: 5.05,
+        maxYMeters: 5.45,
+    }),
+    landingOffsetMeters: 1,
+});

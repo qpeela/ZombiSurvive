@@ -63,6 +63,7 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
         worldId: value.worldId,
         tick: value.tick,
         ...(value.workshop === undefined ? {} : { workshop: { ...value.workshop } }),
+        ...(value.climb === undefined ? {} : { climb: value.climb }),
         ...(value.doorOccupied === undefined ? {} : { doorOccupied: value.doorOccupied }),
         ...(value.worldTimeMs === undefined ? {} : { worldTimeMs: value.worldTimeMs }),
         player: copyMovementPlayer(value.player),

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 
 import { expect, test } from '@playwright/test';
-import { collisionSettings } from '@zombi-survive/content';
+import { collisionSettings, workshopWindow } from '@zombi-survive/content';
 import { initialWorldChunk, loadWorldChunks } from '@zombi-survive/worldgen';
 
 const position = page =>
@@ -86,12 +86,13 @@ test('the origin chunk renders and its procedural rocks stop server and predicte
             chunkY: 0,
             terrainTileCount: 1024,
         });
-        expect(JSON.parse(await canvas.getAttribute('data-obstacles'))).toEqual(
-            loadWorldChunks({
+        expect(JSON.parse(await canvas.getAttribute('data-obstacles'))).toEqual([
+            ...loadWorldChunks({
                 positions: [{ xMeters: 0, yMeters: 0 }],
                 previousChunks: [],
             }).flatMap(chunk => chunk.obstacles),
-        );
+            workshopWindow.obstacle,
+        ]);
         await page.locator('canvas').scrollIntoViewIfNeeded();
         await mkdir('.cache', { recursive: true });
         await page.screenshot({ path: '.cache/t011-world-origin.png', fullPage: true });
@@ -124,12 +125,13 @@ test('the origin chunk renders and its procedural rocks stop server and predicte
         await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
         await expect(canvas).toHaveAttribute('data-player-visible', 'true');
         expect(JSON.parse(await canvas.getAttribute('data-world-chunk'))).toEqual(metadata);
-        expect(JSON.parse(await canvas.getAttribute('data-obstacles'))).toEqual(
-            loadWorldChunks({
+        expect(JSON.parse(await canvas.getAttribute('data-obstacles'))).toEqual([
+            ...loadWorldChunks({
                 positions: [{ xMeters: 0, yMeters: 0 }],
                 previousChunks: [],
             }).flatMap(chunk => chunk.obstacles),
-        );
+            workshopWindow.obstacle,
+        ]);
         expect((await position(page)).x).toBeCloseTo(boundary, 8);
         await expect(canvas).toHaveAttribute('data-target-visible', 'false');
     });

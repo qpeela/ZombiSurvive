@@ -37,7 +37,11 @@ export const stepZombie = ({
 
             return (
                 isInSight &&
-                isSegmentClear({ start: zombie.position, end: player.position, obstacles })
+                isSegmentClear({
+                    start: zombie.position,
+                    end: player.position,
+                    obstacles: obstacles.filter(wall => wall.isTransparent !== true),
+                })
             );
         });
         visible.sort((first, second) => {

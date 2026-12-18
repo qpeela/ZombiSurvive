@@ -5,6 +5,7 @@ import type {
     PlayerNeeds,
     WorldChunk,
     WorldId,
+    WorldObstacle,
     WorldPosition,
 } from '@zombi-survive/domain';
 import {
@@ -195,6 +196,18 @@ export class LocalWorldMovement {
         input.player = { ...input.player, isSneaking: false, noiseRadiusMeters: 0 };
     }
 
+    obstaclesFor(workshop?: MovementSnapshot['workshop']): readonly WorldObstacle[] {
+        return worldObstacles(this.chunks, workshop);
+    }
+
+    climbWindow(position: WorldPosition): void {
+        const input = this.players.get(this.soloPlayerId);
+        if (input === undefined) return;
+
+        this.stopPlayer(this.soloPlayerId);
+        input.player = { ...input.player, position };
+    }
+
     respawnPlayer(playerId: string, position: WorldPosition): void {
         this.stopPlayer(playerId);
         const input = this.players.get(playerId);
@@ -269,7 +282,7 @@ export class LocalWorldMovement {
             positions: [...this.players.values()].map(input => input.player.position),
             previousChunks: this.chunks,
         });
-        const obstacles = worldObstacles(this.chunks, workshop);
+        const obstacles = this.obstaclesFor(workshop);
 
         for (const player of this.players.values()) {
             if (carriedWeight !== undefined)

@@ -29,6 +29,7 @@ export const tracePistolShot = ({
     let distance: number = pistolSettings.rangeMeters;
     let hasWall = false;
     for (const wall of obstacles) {
+        if (wall.passesShots === true) continue;
         const hit = obstacleRayDistance({
             origin,
             direction,

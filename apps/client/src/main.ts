@@ -13,6 +13,7 @@ import {
     workshopCrate,
     workshopDoor,
     workshopTap,
+    workshopWindow,
 } from '@zombi-survive/content';
 import {
     type GroundItem,
@@ -731,6 +732,13 @@ const worldContext = createWorldContext({
         const workshop = lastMovement?.workshop;
         if (workshop !== undefined) {
             targets.push({
+                kind: workshop.windowOpen ? 'close-window' : 'open-window',
+                id: String(workshop.windowRevision),
+                position: workshopWindow.position,
+                label: workshop.windowOpen ? 'Окно мастерской открыто' : 'Окно мастерской закрыто',
+                item: null,
+            });
+            targets.push({
                 kind: workshop.doorOpen ? 'close-door' : 'open-door',
                 id: String(workshop.doorRevision),
                 position: workshopDoor.position,
@@ -751,9 +759,10 @@ const worldContext = createWorldContext({
 
         return targets.flatMap(({ position: target, item, ...source }) => {
             const isDoor = source.kind === 'open-door' || source.kind === 'close-door';
+            const isWindow = source.kind === 'open-window' || source.kind === 'close-window';
             if (
                 !isWithinPickupRange(position, target) ||
-                (!isDoor && !canReachLoot(position, target))
+                (!isDoor && !isWindow && !canReachLoot(position, target))
             )
                 return [];
 
@@ -781,6 +790,7 @@ const worldContext = createWorldContext({
                 {
                     ...point,
                     ...source,
+                    climb: lastMovement?.climb,
                     distance: Math.hypot(
                         target.xMeters - position.xMeters,
                         target.yMeters - position.yMeters,
@@ -794,7 +804,10 @@ const worldContext = createWorldContext({
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'bench') connection.sendRest('rest-at-bench');
-        else connection.sendWorkshop({ action: kind, revision: Number(id) });
+        else {
+            if (kind === 'climb-in' || kind === 'climb-out') input.reset();
+            connection.sendWorkshop({ action: kind, revision: Number(id) });
+        }
     },
 });
 const messages = {

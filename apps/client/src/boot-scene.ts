@@ -285,9 +285,9 @@ export class BootScene extends Scene {
         const y = target.y - camera.scrollY;
         const pointer = this.input.activePointer;
         const bounds =
-            kind === 'bench' || isDoor
-                ? { left: -16, top: -10, width: 32, height: 20 }
-                : lootOutlineSizes[kind];
+            kind === 'ground' || kind === 'corpse' || kind === 'storage'
+                ? lootOutlineSizes[kind]
+                : { left: -18, top: -10, width: 36, height: 20 };
         const dx = pointer.x - x;
         const dy = pointer.y - y;
         const isUnderPointer =

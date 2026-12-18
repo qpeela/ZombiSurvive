@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { Client } from '@colyseus/sdk';
 import { expect, test } from '@playwright/test';
-import { collisionSettings } from '@zombi-survive/content';
+import { collisionSettings, workshopWindow } from '@zombi-survive/content';
 import { initialStateRequest, localWorldRoomId } from '@zombi-survive/protocol';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
@@ -113,12 +113,13 @@ test('solo acceptance: travel, retry and restart restore terrain and working col
         expect(savedTerrain.chunk).toMatchObject({ chunkX: 0, chunkY: -1 });
         expect(savedTerrain.chunks).toHaveLength(9);
         expect(savedTerrain.chunks.every(chunk => chunk.chunkY <= 0)).toBe(true);
-        expect(savedTerrain.obstacles).toEqual(
-            loadWorldChunks({
+        expect(savedTerrain.obstacles).toEqual([
+            ...loadWorldChunks({
                 positions: [{ xMeters: saved.x, yMeters: saved.y }],
                 previousChunks: [],
             }).flatMap(chunk => chunk.obstacles),
-        );
+            workshopWindow.obstacle,
+        ]);
         await page.context().setOffline(true);
         await expect(page.getByRole('status')).toHaveAttribute('data-status', 'disconnected');
         await expect(page.locator('canvas')).toHaveAttribute('data-world-chunks', '[]');

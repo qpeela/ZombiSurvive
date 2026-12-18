@@ -9,9 +9,10 @@ import {
     rainBarrel,
     restSettings,
     workshopDoor,
+    workshopWindow,
     worldGenerationSettings,
 } from '@zombi-survive/content';
-import type { Corpse, WorkshopAction } from '@zombi-survive/domain';
+import type { Corpse, WorkshopAction, WorkshopState, WorldPosition } from '@zombi-survive/domain';
 import {
     initialStateRequest,
     isCurrentLifeCommand,
@@ -40,6 +41,8 @@ import {
     rainStockAt,
     stepWorldClock,
     useApple,
+    useWindow,
+    windowLanding,
 } from '@zombi-survive/simulation';
 import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
 
@@ -186,21 +189,38 @@ export class LocalWorldRoom extends Room {
         }
 
         let workshop = options.soloStore?.initialWorkshop;
-        const worldSnapshot = (snapshot: MovementSnapshot): MovementSnapshot => ({
-            ...snapshot,
-            worldTimeMs: this.worldTimeMs,
-            ...(workshop === undefined
-                ? {}
-                : {
-                      workshop,
-                      doorOccupied:
-                          workshop.doorOpen &&
-                          Math.abs(
-                              snapshot.player.position.xMeters - workshopDoor.position.xMeters,
-                          ) <= pickupSettings.rangeMeters &&
-                          isDoorOccupied(snapshot.player.position, this.zombie.spawnBlockers()),
-                  }),
-        });
+        const approach = (state: WorkshopState, player: WorldPosition) => {
+            return {
+                workshop: state,
+                player,
+                zombies: this.zombie.spawnBlockers(),
+                obstacles: movement.obstaclesFor(state),
+            };
+        };
+        const worldSnapshot = (snapshot: MovementSnapshot): MovementSnapshot => {
+            const base = { ...snapshot, worldTimeMs: this.worldTimeMs };
+            if (workshop === undefined) return base;
+
+            const { position } = snapshot.player;
+            const inRange = (point: WorldPosition) =>
+                Math.hypot(position.xMeters - point.xMeters, position.yMeters - point.yMeters) <=
+                pickupSettings.rangeMeters;
+            const doorOccupied =
+                workshop.doorOpen &&
+                inRange(workshopDoor.position) &&
+                isDoorOccupied(position, this.zombie.spawnBlockers());
+            const landing =
+                workshop.windowOpen && inRange(workshopWindow.position)
+                    ? windowLanding(approach(workshop, position))
+                    : null;
+
+            return {
+                ...base,
+                workshop,
+                doorOccupied,
+                ...(landing === null ? {} : { climb: landing.action }),
+            };
+        };
         this.onMessage(initialStateRequest, client => {
             this.pendingStep?.();
             return worldSnapshot(movement.snapshot(client.sessionId));
@@ -403,25 +423,33 @@ export class LocalWorldRoom extends Room {
             }
 
             let nextWorkshop = workshop;
-            if (
-                workshop !== undefined &&
-                workshopInput !== null &&
-                this.combat.health(soloPlayerId) > 0
-            ) {
+            const command =
+                this.combat.health(soloPlayerId) > 0 ? workshopInput?.command : undefined;
+            const isDoor = command?.action === 'open-door' || command?.action === 'close-door';
+            if (workshop !== undefined && isDoor) {
                 nextWorkshop = changeDoor({
                     workshop,
-                    command: workshopInput.command,
+                    command,
                     player: movement.soloPosition(),
                     zombies: this.zombie.spawnBlockers(),
                 });
             }
-            const didChangeWorkshop = nextWorkshop !== workshop;
             const expiredCorpses = this.pickup.stageExpiry(nowMs);
             movement.step(
                 playerId => this.combat.health(playerId),
                 playerId => this.pickup.weightGrams(playerId),
                 nextWorkshop,
             );
+
+            if (workshop !== undefined && command !== undefined && !isDoor) {
+                const result = useWindow({
+                    ...approach(workshop, movement.soloPosition()),
+                    command,
+                });
+                nextWorkshop = result.workshop;
+                if (result.destination !== undefined) movement.climbWindow(result.destination);
+            }
+            const didChangeWorkshop = nextWorkshop !== workshop;
 
             const snapshots = new Map(
                 this.clients.map(client => [

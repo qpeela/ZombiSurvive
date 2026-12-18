@@ -1,4 +1,9 @@
-import { collisionSettings, pickupSettings, workshopDoor } from '@zombi-survive/content';
+import {
+    collisionSettings,
+    pickupSettings,
+    workshopDoor,
+    workshopWindow,
+} from '@zombi-survive/content';
 import type {
     WorkshopAction,
     WorkshopState,
@@ -14,11 +19,12 @@ export const worldObstacles = (
     workshop?: WorkshopState,
 ): readonly WorldObstacle[] => {
     const walls = chunks.flatMap(chunk => chunk.obstacles);
-    if (
-        workshop?.doorOpen === false &&
-        chunks.some(chunk => chunk.chunkX === -1 && chunk.chunkY === 0)
-    )
-        walls.push(workshopDoor.obstacle);
+    const loaded = chunks.some(chunk => chunk.chunkX === -1 && chunk.chunkY === 0);
+    if (!loaded || workshop === undefined) return walls;
+
+    if (!workshop.doorOpen) walls.push(workshopDoor.obstacle);
+    const { obstacle } = workshopWindow;
+    walls.push(workshop.windowOpen ? { ...obstacle, passesShots: true } : obstacle);
 
     return walls;
 };
@@ -49,6 +55,7 @@ export const changeDoor = ({
     readonly player: WorldPosition;
     readonly zombies: readonly WorldPosition[];
 }): WorkshopState => {
+    if (command.action !== 'open-door' && command.action !== 'close-door') return workshop;
     const doorOpen = command.action === 'open-door';
     const isStale = command.revision !== workshop.doorRevision || doorOpen === workshop.doorOpen;
     const inRange = distanceBetween(player, workshopDoor.position) <= pickupSettings.rangeMeters;
@@ -57,4 +64,79 @@ export const changeDoor = ({
     if (!doorOpen && isDoorOccupied(player, zombies)) return workshop;
 
     return { ...workshop, doorOpen, doorRevision: command.revision + 1 };
+};
+
+export const clearWindowSill = (position: WorldPosition): WorldPosition => {
+    if (!overlapsObstacle(position, workshopWindow.obstacle)) return position;
+    const { position: center, landingOffsetMeters } = workshopWindow;
+    const side = position.yMeters < center.yMeters ? -1 : 1;
+
+    return { ...position, yMeters: center.yMeters + side * landingOffsetMeters };
+};
+
+type Approach = {
+    readonly workshop: WorkshopState;
+    readonly player: WorldPosition;
+    readonly zombies: readonly WorldPosition[];
+    readonly obstacles: readonly WorldObstacle[];
+};
+
+export const windowLanding = ({
+    workshop,
+    player,
+    zombies,
+    obstacles,
+}: Approach): {
+    readonly action: 'climb-in' | 'climb-out';
+    readonly destination: WorldPosition;
+} | null => {
+    const { position, obstacle, landingOffsetMeters } = workshopWindow;
+    if (!workshop.windowOpen || distanceBetween(player, position) > pickupSettings.rangeMeters)
+        return null;
+
+    const half = collisionSettings.playerHalfSizeMeters;
+    const aligned =
+        player.xMeters >= obstacle.minXMeters + half &&
+        player.xMeters <= obstacle.maxXMeters - half;
+    if (!aligned || overlapsObstacle(player, obstacle)) return null;
+
+    const outside = player.yMeters > position.yMeters;
+    const destination = {
+        xMeters: position.xMeters,
+        yMeters: position.yMeters + (outside ? -landingOffsetMeters : landingOffsetMeters),
+    };
+    if (obstacles.some(wall => overlapsObstacle(destination, wall))) return null;
+
+    const occupied = zombies.some(zombie => {
+        const overlapsX = Math.abs(zombie.xMeters - destination.xMeters) < 2 * half;
+        const overlapsY = Math.abs(zombie.yMeters - destination.yMeters) < 2 * half;
+
+        return overlapsX && overlapsY;
+    });
+    if (occupied) return null;
+
+    return { action: outside ? 'climb-in' : 'climb-out', destination };
+};
+
+export const useWindow = (
+    input: Approach & { readonly command: WorkshopAction },
+): { readonly workshop: WorkshopState; readonly destination?: WorldPosition } => {
+    const { workshop, player, command } = input;
+    const { action, revision } = command;
+    const isCurrent = revision === workshop.windowRevision && Number.isSafeInteger(revision + 1);
+    const isNear = distanceBetween(player, workshopWindow.position) <= pickupSettings.rangeMeters;
+    if (!isCurrent || !isNear) return { workshop };
+
+    const windowRevision = revision + 1;
+    if (action === 'open-window' || action === 'close-window') {
+        const windowOpen = action === 'open-window';
+        if (workshop.windowOpen === windowOpen) return { workshop };
+
+        return { workshop: { ...workshop, windowOpen, windowRevision } };
+    }
+
+    const landing = windowLanding(input);
+    if (landing === null || landing.action !== action) return { workshop };
+
+    return { workshop: { ...workshop, windowRevision }, destination: landing.destination };
 };
