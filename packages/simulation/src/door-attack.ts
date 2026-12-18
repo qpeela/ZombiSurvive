@@ -1,11 +1,7 @@
 import { collisionSettings, workshopDoor } from '@zombi-survive/content';
-import type {
-    WorkshopState,
-    WorldObstacle,
-    WorldPosition,
-    ZombieState,
-} from '@zombi-survive/domain';
+import type { WorkshopState, WorldObstacle, WorldPosition } from '@zombi-survive/domain';
 
+import type { Pursuer } from './zombie-movement.ts';
 import { distanceBetween, isSegmentClear } from './zombie-navigation.ts';
 
 export const doorFace = (outside: boolean): number => {
@@ -53,7 +49,7 @@ export const stepDoorAttacks = ({
     windups,
 }: {
     readonly workshop: WorkshopState;
-    readonly zombies: readonly ZombieState[];
+    readonly zombies: readonly Pursuer[];
     readonly playerId: string;
     readonly player: WorldPosition;
     readonly obstacles: readonly WorldObstacle[];
@@ -64,9 +60,13 @@ export const stepDoorAttacks = ({
 
     let doorHealth = workshop.doorHealth;
     for (const zombie of zombies) {
-        if (zombie.targetPlayerId !== playerId) continue;
+        if ((zombie.lastSeen?.playerId ?? zombie.targetPlayerId) !== playerId) continue;
 
-        const contact = doorContact({ start: zombie.position, end: player, obstacles });
+        const contact = doorContact({
+            start: zombie.position,
+            end: zombie.lastSeen?.position ?? player,
+            obstacles,
+        });
         if (contact === null || distanceBetween(contact, zombie.position) > 1e-8) continue;
 
         const ticks = (windups.get(zombie.zombieId) ?? 0) + 1;

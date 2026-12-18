@@ -215,7 +215,7 @@ test('a pursuer reaches the door, strikes only on full intervals and passes thro
             windups,
             zombies: [zombie],
             playerId: player.playerId,
-            player: inside,
+            player: outside, // The live position must not steer a search.
             obstacles,
         });
         workshop = result.workshop;

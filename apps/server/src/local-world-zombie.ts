@@ -13,6 +13,7 @@ import {
     hearNoise,
     movementStepSeconds,
     type NoiseSource,
+    type Pursuer,
     stepNoiseInvestigation,
     stepZombie,
     worldObstacles,
@@ -20,7 +21,7 @@ import {
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 export class LocalWorldZombie {
-    private readonly zombies: Map<string, ZombieState>;
+    private readonly zombies: Map<string, Pursuer>;
     private readonly health: Map<string, number>;
     private isHealthDirty = false;
     private readonly positions: Map<string, WorldPosition>;
@@ -140,7 +141,7 @@ export class LocalWorldZombie {
         isLiving: (playerId: string) => boolean = () => true,
         workshop?: MovementSnapshot['workshop'],
     ): {
-        zombies: readonly ZombieState[];
+        zombies: readonly Pursuer[];
         obstacles: readonly WorldObstacle[];
     } {
         this.tick++;
@@ -185,11 +186,15 @@ export class LocalWorldZombie {
         }
         const living = players.filter(player => isLiving(player.playerId));
         const obstacles = worldObstacles(this.chunks, workshop);
-        const activeZombies: ZombieState[] = [];
+        const activeZombies: Pursuer[] = [];
         for (const [id, zombie] of this.zombies) {
             if (!this.isLoaded(zombie.position)) {
                 this.heard.delete(id);
-                this.zombies.set(id, { ...zombie, targetPlayerId: null });
+                this.zombies.set(id, {
+                    zombieId: id,
+                    position: zombie.position,
+                    targetPlayerId: null,
+                });
                 continue;
             }
             let heard = this.heard.get(id);
@@ -204,16 +209,16 @@ export class LocalWorldZombie {
                         player.position.yMeters - zombie.position.yMeters,
                     ) <= zombieSettings.pursuitRangeMeters,
             );
-            let next =
-                activePlayers.length === 0
+            let next: Pursuer =
+                activePlayers.length === 0 && zombie.lastSeen === undefined
                     ? { ...zombie, targetPlayerId: null }
                     : stepZombie({
                           zombie,
-                          players: activePlayers,
+                          players: living,
                           obstacles,
                           stepSeconds: movementStepSeconds,
                       });
-            if (next.targetPlayerId === null && heard !== undefined)
+            if (next.lastSeen === undefined && heard !== undefined)
                 next = stepNoiseInvestigation({
                     zombie: next,
                     heard,
@@ -229,7 +234,8 @@ export class LocalWorldZombie {
                 this.isPositionDirty = true;
             }
             this.zombies.set(id, next);
-            if (activePlayers.length > 0 || heard !== undefined) activeZombies.push(next);
+            if (activePlayers.length > 0 || heard !== undefined || next.lastSeen !== undefined)
+                activeZombies.push(next);
         }
 
         return { zombies: activeZombies, obstacles };
@@ -264,7 +270,11 @@ export class LocalWorldZombie {
             tick: movement.tick,
             zombies: nearby
                 .slice(0, zombieSnapshotLimit)
-                .map(zombie => ({ ...zombie, position: { ...zombie.position } })),
+                .map(({ zombieId, targetPlayerId, position }) => ({
+                    zombieId,
+                    targetPlayerId,
+                    position: { ...position },
+                })),
         };
     }
 }

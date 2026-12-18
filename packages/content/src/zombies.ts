@@ -5,6 +5,7 @@ export const zombieSettings = Object.freeze({
     speedMetersPerSecond: 1.5,
     sightRangeMeters: 6,
     pursuitRangeMeters: 12,
+    searchTicks: 160,
     visibilityRangeMeters: 22,
     stopRangeMeters: 0.9,
     navigationMarginMeters: 4,
