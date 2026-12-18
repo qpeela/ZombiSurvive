@@ -81,6 +81,7 @@ export const isPositionVisible = ({
     const direction =
         distance === 0 ? { x: 0, y: 0 } : { x: deltaX / distance, y: deltaY / distance };
     const isBlocked = obstacles.some(wall => {
+        if (wall.isTransparent === true) return false;
         const hit = obstacleRayDistance({
             origin: observer,
             direction,

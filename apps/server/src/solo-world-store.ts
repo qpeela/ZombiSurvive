@@ -25,6 +25,7 @@ import {
 } from '@zombi-survive/domain';
 import {
     addStarterWeapons,
+    clearWindowSill,
     expireCorpses,
     initialPlayerNeeds,
     overlapsObstacle,
@@ -75,7 +76,8 @@ const tabletSaveVersion = 27;
 const grocerySaveVersion = 28;
 const appleSaveVersion = 29;
 const workshopSaveVersion = 30;
-const currentSaveVersion = workshopSaveVersion;
+const windowSaveVersion = 31;
+const currentSaveVersion = windowSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -207,6 +209,7 @@ export class SoloWorldStore {
                 version !== tabletSaveVersion &&
                 version !== grocerySaveVersion &&
                 version !== appleSaveVersion &&
+                version !== workshopSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -608,8 +611,31 @@ export class SoloWorldStore {
             const savedWorkshop = this.database
                 .prepare('SELECT workshop FROM solo_world WHERE id=1')
                 .get()?.['workshop'];
-            const workshop: unknown =
+            let workshop: unknown =
                 typeof savedWorkshop === 'string' ? JSON.parse(savedWorkshop) : null;
+            if (typeof version === 'number' && version < windowSaveVersion) {
+                if (typeof workshop !== 'object' || workshop === null)
+                    throw new Error('Invalid saved door.');
+                workshop = { ...workshop, windowOpen: false, windowRevision: 0 };
+                const position = clearWindowSill(this.initialWorld.position);
+                this.initialWorld = { ...this.initialWorld, position };
+                this.initialZombiePositions = new Map(
+                    [...this.initialZombiePositions].map(([id, point]) => [
+                        id,
+                        clearWindowSill(point),
+                    ]),
+                );
+                this.database
+                    .prepare(
+                        'UPDATE solo_world SET workshop=?,x_meters=?,y_meters=?,zombie_positions=? WHERE id=1',
+                    )
+                    .run(
+                        JSON.stringify(workshop),
+                        position.xMeters,
+                        position.yMeters,
+                        writeSavedZombiePositions(this.initialZombiePositions),
+                    );
+            }
             if (!isWorkshopState(workshop)) throw new Error('Invalid saved workshop.');
             this.initialWorkshop = workshop;
 

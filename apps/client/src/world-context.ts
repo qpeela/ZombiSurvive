@@ -12,11 +12,16 @@ const actionLabels = {
     bench: 'Передохнуть',
     'open-door': 'Открыть дверь',
     'close-door': 'Закрыть дверь',
+    'open-window': 'Открыть окно',
+    'close-window': 'Закрыть окно',
+    'climb-in': 'Перелезть внутрь',
+    'climb-out': 'Перелезть наружу',
 };
 
 type Target = WorldContextSource & {
     readonly x: number;
     readonly y: number;
+    readonly climb: 'climb-in' | 'climb-out' | undefined;
     readonly pointerDistance: number;
     readonly distance: number;
     readonly label: string;
@@ -45,6 +50,10 @@ export const createWorldContext = ({
     update: () => void;
     dispose: () => void;
 } => {
+    const climb = document.createElement('button');
+    climb.type = 'button';
+    climb.hidden = true;
+    action.after(climb);
     let selected: WorldContextSource | null = null;
     const readSelected = (): Target | undefined =>
         getTargets().find(target => target.kind === selected?.kind && target.id === selected.id);
@@ -63,7 +72,14 @@ export const createWorldContext = ({
         if (title.textContent !== target.label) title.textContent = target.label;
         const label = actionLabels[target.kind];
         if (action.textContent !== label) action.textContent = label;
-        const message = target.reason ?? '';
+        climb.hidden = target.kind !== 'close-window';
+        climb.disabled = target.climb === undefined;
+        const climbLabel = target.climb === undefined ? 'Перелезть' : actionLabels[target.climb];
+        if (climb.textContent !== climbLabel) climb.textContent = climbLabel;
+        const blocked = !climb.hidden && climb.disabled;
+        const message = blocked
+            ? 'Встаньте напротив окна. Место по другую сторону должно быть свободно.'
+            : (target.reason ?? '');
         if (reason.textContent !== message) reason.textContent = message;
         reason.hidden = message === '';
         if (target.reason !== null && document.activeElement === action) panel.focus();
@@ -86,6 +102,14 @@ export const createWorldContext = ({
     const onOutsidePointer = (event: PointerEvent): void => {
         if (event.target instanceof Node && !panel.contains(event.target)) close();
     };
+    const onClimb = (): void => {
+        const target = readSelected();
+        if (target?.kind !== 'close-window' || target.climb === undefined) return;
+
+        close();
+        onAction({ kind: target.climb, id: target.id });
+    };
+    climb.addEventListener('click', onClimb);
     action.addEventListener('click', takeAction);
     document.addEventListener('pointerdown', onOutsidePointer, true);
 
@@ -124,6 +148,8 @@ export const createWorldContext = ({
         },
         dispose: () => {
             close();
+            climb.removeEventListener('click', onClimb);
+            climb.remove();
             action.removeEventListener('click', takeAction);
             document.removeEventListener('pointerdown', onOutsidePointer, true);
         },

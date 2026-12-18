@@ -8,6 +8,7 @@ import {
     workshopCrate,
     workshopDoor,
     workshopTap,
+    workshopWindow,
     worldLandmarks,
 } from '@zombi-survive/content';
 import type {
@@ -51,7 +52,9 @@ export class WorldTerrain {
             previousChunks: this.chunks,
         });
 
-        const workshopChanged = workshop?.doorRevision !== this.workshop?.doorRevision;
+        const workshopChanged =
+            workshop?.doorRevision !== this.workshop?.doorRevision ||
+            workshop?.windowOpen !== this.workshop?.windowOpen;
         this.workshop = workshop;
         if (chunks === this.chunks && !workshopChanged) {
             this.updateVisibility(position);
@@ -339,6 +342,21 @@ export class WorldTerrain {
         }
 
         if (chunkId(chunk) === '-1,0' && this.workshop !== undefined) {
+            const centerX = 480 + workshopWindow.position.xMeters * pixelsPerMeter;
+            const centerY = 270 + workshopWindow.position.yMeters * pixelsPerMeter;
+            graphics
+                .fillStyle(0x302a22)
+                .fillRect(centerX - 24, centerY - 6, 48, 12)
+                .fillStyle(0xb78d63)
+                .fillRect(centerX - 24, centerY + 3, 48, 3);
+            const paneWidth = this.workshop.windowOpen ? 8 : 44;
+            graphics
+                .fillStyle(0x5192a4)
+                .fillRect(centerX - 22, centerY - 4, paneWidth, 6)
+                .lineStyle(2, 0xbcf4f3)
+                .lineBetween(centerX - 22, centerY - 4, centerX - 22 + paneWidth, centerY - 4)
+                .lineBetween(centerX - 21, centerY + 1, centerX - 17, centerY - 3);
+
             const { obstacle, position } = workshopDoor;
             const left = 480 + obstacle.minXMeters * pixelsPerMeter;
             const top = 270 + position.yMeters * pixelsPerMeter - 5;

@@ -22,6 +22,7 @@ import {
     workshopDoor,
     workshopTap,
     workshopWater,
+    workshopWindow,
 } from '@zombi-survive/content';
 
 import {
@@ -725,6 +726,61 @@ test('workshop door refuses an occupied threshold and blocks a walk and sight un
         await expect(canvas).not.toHaveAttribute('data-obstacles', wall);
         await movePlayerTo({ page, position: inside });
         await expect(water).toBeEnabled();
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('workshop glass shows the crate, walking stops at the sill and an explicit climb persists in both directions', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-window-'));
+    const path = join(directory, 'world.sqlite');
+    const center = workshopWindow.position;
+    const outside = { ...center, yMeters: 6.25 };
+    const inside = { ...center, yMeters: 4.25 };
+    const store = new SoloWorldStore(path);
+    store.savePosition(outside);
+    store.close();
+    let host = startHost(path);
+    const canvas = page.locator('canvas');
+    const load = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(canvas).toHaveAttribute('data-player-visible', 'true');
+    };
+    const menu = async () => {
+        await aimWorld({ page, position: center });
+        await page.locator('#game').press('e');
+    };
+    const y = async () => Number(await page.getByRole('status').getAttribute('data-y-meters'));
+    const button = name => page.getByRole('button', { name, exact: true });
+    try {
+        await load();
+        await expect(page.getByRole('region', { name: workshopCrate.name })).toBeVisible();
+        await menu();
+        await expect(button('Перелезть внутрь')).toHaveCount(0);
+        await button('Открыть окно').click();
+        await expect(canvas).toHaveAttribute('data-obstacles', /passesShots/);
+        await clickWorld({ page, position: inside });
+        await expect.poll(y).toBeCloseTo(5.8, 2);
+        await menu();
+        await button('Перелезть внутрь').click();
+        await expect.poll(y).toBeCloseTo(inside.yMeters, 2);
+        await host.stop('SIGKILL');
+        host = startHost(path);
+        await load();
+        await expect.poll(y).toBeCloseTo(inside.yMeters, 2);
+        await menu();
+        await expect(button('Закрыть окно')).toBeEnabled();
+        await button('Перелезть наружу').click();
+        await expect.poll(y).toBeCloseTo(outside.yMeters, 2);
+        await menu();
+        await button('Закрыть окно').click();
+        await expect(canvas).not.toHaveAttribute('data-obstacles', /passesShots/);
+        await clickWorld({ page, position: inside });
+        await expect.poll(y).toBeCloseTo(5.8, 2);
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });

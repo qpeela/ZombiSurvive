@@ -64,6 +64,7 @@ export type MovementSnapshot = {
     readonly type: 'movement-snapshot';
     readonly workshop?: WorkshopState;
     readonly doorOccupied?: boolean;
+    readonly climb?: 'climb-in' | 'climb-out';
     readonly worldTimeMs?: number;
     readonly protocolVersion: typeof protocolVersion;
     readonly worldId: WorldId;
@@ -223,6 +224,8 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     if (value['workshop'] !== undefined && !isWorkshopState(value['workshop'])) return false;
     if (value['doorOccupied'] !== undefined && typeof value['doorOccupied'] !== 'boolean')
         return false;
+    const climb = value['climb'];
+    if (climb !== undefined && climb !== 'climb-in' && climb !== 'climb-out') return false;
     const worldTime = value['worldTimeMs'];
     const isValidWorldTime =
         worldTime === undefined ||
@@ -304,7 +307,13 @@ export const isWorkshopCommand = (
         value['protocolVersion'] !== protocolVersion
     )
         return false;
-    const isAction = value['action'] === 'open-door' || value['action'] === 'close-door';
+    const isAction =
+        value['action'] === 'open-door' ||
+        value['action'] === 'close-door' ||
+        value['action'] === 'open-window' ||
+        value['action'] === 'close-window' ||
+        value['action'] === 'climb-in' ||
+        value['action'] === 'climb-out';
     const revision = value['revision'];
 
     return (

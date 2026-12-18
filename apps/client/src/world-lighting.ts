@@ -110,6 +110,7 @@ export class WorldLighting {
                 normalizeAngle(angleRadians + flashlightSettings.halfAngleRadians),
             );
         const nearbyWalls = obstacles.filter(wall => {
+            if (wall.isTransparent === true) return false;
             const isNearX =
                 wall.minXMeters <= position.xMeters + maximumRangeMeters &&
                 wall.maxXMeters >= position.xMeters - maximumRangeMeters;

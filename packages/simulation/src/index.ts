@@ -45,7 +45,15 @@ export {
     rainStockAt,
 } from './water.ts';
 export { getWorldWeather } from './weather.ts';
-export { changeDoor, isDoorOccupied, overlapsObstacle, worldObstacles } from './workshop.ts';
+export {
+    changeDoor,
+    clearWindowSill,
+    isDoorOccupied,
+    overlapsObstacle,
+    useWindow,
+    windowLanding,
+    worldObstacles,
+} from './workshop.ts';
 export { stepWorldClock } from './world-clock.ts';
 export { stepZombie } from './zombie.ts';
 export { stepZombieAttack } from './zombie-attack.ts';
