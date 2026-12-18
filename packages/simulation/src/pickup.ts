@@ -11,6 +11,7 @@ import {
 
 import { resolveMovement } from './collisions.ts';
 import { findInventorySpace } from './inventory.ts';
+import { effectiveHarvestMs } from './needs.ts';
 
 export const canReachPickupPosition = ({
     from,
@@ -37,7 +38,9 @@ export const pickUpItem = ({
     items = [],
     corpse,
     storage,
+    worldTimeMs = 0,
 }: {
+    readonly worldTimeMs?: number;
     readonly corpse?: Corpse;
     readonly storage?: { readonly storageId: string; readonly position: WorldPosition };
     readonly location: ItemLocation;
@@ -65,10 +68,20 @@ export const pickUpItem = ({
         return location;
     }
 
+    const { item } = location;
+    const picked =
+        item.kind === 'apple'
+            ? {
+                  kind: item.kind,
+                  itemId: item.itemId,
+                  harvestedAtWorldMs: effectiveHarvestMs(item, worldTimeMs),
+              }
+            : copyItem(item);
+
     return {
         type: 'container',
         cell,
-        item: copyItem(location.item),
+        item: picked,
         playerId: player.playerId,
     };
 };

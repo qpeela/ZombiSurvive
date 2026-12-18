@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
     combatSettings,
     corpseSettings,
+    fridge,
     initialGroundItem,
     isGroceryStock,
     rainBarrel,
@@ -83,7 +84,8 @@ const durabilitySaveVersion = 32;
 const repairSaveVersion = 33;
 const clothSaveVersion = 34;
 const maintenanceSaveVersion = 35;
-const currentSaveVersion = maintenanceSaveVersion;
+const fridgeSaveVersion = 36;
+const currentSaveVersion = fridgeSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -220,6 +222,7 @@ export class SoloWorldStore {
                 version !== durabilitySaveVersion &&
                 version !== repairSaveVersion &&
                 version !== clothSaveVersion &&
+                version !== maintenanceSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -306,6 +309,7 @@ export class SoloWorldStore {
                         const isNewGrocery =
                             version < grocerySaveVersion && isGroceryStock(item.itemId);
                         const isNewLoot =
+                            (version < fridgeSaveVersion && item.itemId === fridge.stock.itemId) ||
                             (version < maintenanceSaveVersion &&
                                 item.itemId === workbench.spare.itemId) ||
                             (version < clothSaveVersion && item.kind === 'cloth') ||
@@ -437,7 +441,10 @@ export class SoloWorldStore {
                 ],
             );
             for (const { item } of this.initialItemLocations) {
-                if (item.kind === 'apple' && item.harvestedAtWorldMs > this.initialWorldTimeMs)
+                if (
+                    item.kind === 'apple' &&
+                    (item.chilledAtWorldMs ?? item.harvestedAtWorldMs) > this.initialWorldTimeMs
+                )
                     throw new Error('Solo save contains a future harvest.');
             }
 

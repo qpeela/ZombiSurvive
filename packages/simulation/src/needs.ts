@@ -2,6 +2,7 @@ import {
     coldSettings,
     type DaylightPhase,
     fatigueSettings,
+    fridge,
     hungerSettings,
     thirstSettings,
     wetnessSettings,
@@ -146,10 +147,19 @@ export const eatRation = ({ needs, locations, itemId, playerId }: ConsumeSupply)
     };
 };
 
-export const isAppleSpoiled = (
-    item: { readonly harvestedAtWorldMs: number },
-    worldTimeMs: number,
-): boolean => worldTimeMs - item.harvestedAtWorldMs >= hungerSettings.appleShelfLifeMs;
+type Harvest = { readonly harvestedAtWorldMs: number; readonly chilledAtWorldMs?: number };
+
+/** Credit only the saved fraction of time spent in cold storage, once on removal. */
+export const effectiveHarvestMs = (item: Harvest, worldTimeMs: number): number => {
+    if (item.chilledAtWorldMs === undefined) return item.harvestedAtWorldMs;
+
+    const coldMs = Math.max(0, worldTimeMs - item.chilledAtWorldMs);
+
+    return item.harvestedAtWorldMs + coldMs - Math.ceil(coldMs / fridge.agingDivisor);
+};
+
+export const isAppleSpoiled = (item: Harvest, worldTimeMs: number): boolean =>
+    worldTimeMs - effectiveHarvestMs(item, worldTimeMs) >= hungerSettings.appleShelfLifeMs;
 
 export const useApple = ({
     needs,

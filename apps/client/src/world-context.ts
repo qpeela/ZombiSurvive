@@ -1,3 +1,4 @@
+import { fridge } from '@zombi-survive/content';
 import type { WorkshopAction } from '@zombi-survive/domain';
 
 import type { LootSource } from './loot-highlight';
@@ -80,7 +81,10 @@ export const createWorldContext = ({
     };
     const render = (target: Target): void => {
         if (title.textContent !== target.label) title.textContent = target.label;
-        const label = actionLabels[target.kind];
+        const label =
+            target.kind === 'storage' && target.id === fridge.id
+                ? 'Открыть холодильник'
+                : actionLabels[target.kind];
         if (action.textContent !== label) action.textContent = label;
         secondary.hidden = target.secondary === undefined;
         if (

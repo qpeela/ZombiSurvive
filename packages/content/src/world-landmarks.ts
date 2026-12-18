@@ -152,6 +152,27 @@ export const residentialStreet = Object.freeze([
     }),
 ] as const);
 
+const fridgePosition = Object.freeze({ xMeters: -69.5, yMeters: 67 });
+export const fridge = Object.freeze({
+    id: 'kitchen-fridge',
+    name: 'Холодильник',
+    position: fridgePosition,
+    capacity: 4,
+    agingDivisor: 4,
+    stock: Object.freeze({
+        itemId: 'chunk-loot-v1:-1:1:fridge-apple',
+        kind: 'apple',
+        harvestedAtWorldMs: 0,
+        position: fridgePosition,
+    } satisfies GroundItem),
+});
+
+export const storageName = (id: string): string => {
+    if (id === fridge.id) return fridge.name;
+
+    return id === groceryCrate.id ? groceryCrate.name : workshopCrate.name;
+};
+
 export const worldLandmarks = Object.freeze([
     ...residentialStreet,
     groceryStore,

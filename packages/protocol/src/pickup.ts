@@ -122,7 +122,13 @@ const isItem = (value: unknown): value is Item => {
         if (value['kind'] !== 'club' || !isNonNegativeInteger(durability)) return false;
     }
 
-    if (value['kind'] === 'apple') return isNonNegativeInteger(value['harvestedAtWorldMs']);
+    if (value['kind'] === 'apple') {
+        const harvested = value['harvestedAtWorldMs'];
+        const chilled = value['chilledAtWorldMs'];
+        if (!isNonNegativeInteger(harvested)) return false;
+
+        return chilled === undefined || (isNonNegativeInteger(chilled) && chilled >= harvested);
+    }
     if (value['kind'] === 'waterBottle') {
         const rain = value['isRainwater'];
         if (

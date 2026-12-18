@@ -1,9 +1,11 @@
 import {
+    fridge,
     groceryCrate,
     itemDefinitions,
     itemDisplayName,
     itemWeightGrams,
     pickupSettings,
+    storageName,
     workshopCrate,
 } from '@zombi-survive/content';
 import type {
@@ -15,7 +17,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 import type { StorageLoot } from '@zombi-survive/protocol';
-import { findInventorySpace } from '@zombi-survive/simulation';
+import { findInventorySpace, isAppleSpoiled } from '@zombi-survive/simulation';
 
 import type { LootSource } from './loot-highlight';
 
@@ -43,6 +45,7 @@ type LootGroup = {
 };
 
 type NearbyState = {
+    readonly worldTimeMs: number;
     readonly ground: GroundItem | null;
     readonly corpses: readonly CorpseLoot[];
     readonly storage: StorageLoot | null;
@@ -117,7 +120,7 @@ const createGroup = (source: GroupSource): LootGroup => {
     element.className = 'loot-group';
     const isCorpse = source.kind === 'corpse';
     const isGrocery = source.id === groceryCrate.id;
-    const crateName = isGrocery ? groceryCrate.name : workshopCrate.name;
+    const crateName = storageName(source.id);
     element.dataset[isCorpse ? 'corpseId' : 'storageId'] = source.id;
     const heading = document.createElement('h3');
     const { xMeters, yMeters } = source.position;
@@ -127,6 +130,7 @@ const createGroup = (source: GroupSource): LootGroup => {
     element.setAttribute('aria-label', heading.textContent);
     const empty = document.createElement('p');
     empty.textContent = isCorpse ? 'В теле ничего нет.' : 'Ящик пуст.';
+    if (source.id === fridge.id) empty.textContent = 'Холодильник пуст.';
     element.append(heading, empty);
     const capacity = isCorpse || isGrocery ? null : document.createElement('p');
     if (capacity !== null) element.append(capacity);
@@ -327,10 +331,13 @@ export const createNearbyLoot = ({
                 const isEmpty = source.items.length === 0;
                 group.empty.hidden = !isEmpty;
                 if (group.capacity !== null) {
-                    group.capacity.hidden = isEmpty;
+                    const isFridge = source.id === fridge.id;
+                    const capacity = isFridge ? fridge.capacity : workshopCrate.capacity;
+                    const prefix = isFridge ? 'Охлаждение · ' : '';
+                    group.capacity.hidden = isEmpty && !isFridge;
                     setText(
                         group.capacity,
-                        `Занято ${String(source.items.length)} из ${String(workshopCrate.capacity)}`,
+                        `${prefix}Занято ${String(source.items.length)} из ${String(capacity)}`,
                     );
                 }
                 group.element.tabIndex = isEmpty ? 0 : -1;
@@ -351,7 +358,12 @@ export const createNearbyLoot = ({
                     }
 
                     const reason = getPickupReason(state, source.position, item, canReach);
-                    setText(row.name, itemDisplayName(item));
+                    let freshness = '';
+                    if (item.kind === 'apple')
+                        freshness = isAppleSpoiled(item, state.worldTimeMs)
+                            ? ' · испорчено'
+                            : ' · свежее';
+                    setText(row.name, itemDisplayName(item) + freshness);
                     row.name.dataset['lootDragId'] = item.itemId;
                     setText(row.reason, reason ?? '');
                     row.element.tabIndex = reason === null ? -1 : 0;

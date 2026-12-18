@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
     corpseSettings,
+    fridge,
     groceryApple,
     hungerSettings,
     workbench,
@@ -509,4 +510,52 @@ test('scattered free cells, a stale ID, loss of ownership, death and leaving pre
         expect(pickup.takePendingSave()).toBeNull();
         expect(pickup.stagedLocations()).toEqual(input.initial);
     }
+});
+
+test('one cold and one ordinary apple age independently across unload, re-entry and repeat commands', () => {
+    const hour = 3600000;
+    const cold = initialLootAt(fridge.stock, 0);
+    const warm = {
+        type: 'storage',
+        storageId: workshopCrate.id,
+        item: copyItem(groceryApple),
+    } as const;
+    const pickup = new LocalWorldPickup([stock, cold, warm]);
+    const step = (hours: number, position: WorldPosition = fridge.position) => {
+        pickup.step(new Map([['session', { ...movement(position), worldTimeMs: hours * hour }]]));
+    };
+    expect(pickup.snapshot(movement(near)).storage?.storageId).toBe(workshopCrate.id);
+    step(12, near);
+    expect(isAppleSpoiled(groceryApple, 12 * hour)).toBe(true);
+    const itemId = fridge.stock.itemId;
+    const take = { type: 'pickup-item', itemId, protocolVersion };
+    pickup.receive('session', take);
+    step(12, near);
+    expect(pickup.takePendingSave()).toBeNull();
+    pickup.receive('session', take);
+    step(12);
+    expect(pickup.takePendingSave()?.[1]).toMatchObject({
+        type: 'container',
+        item: { harvestedAtWorldMs: 9 * hour },
+    });
+    pickup.confirmSave();
+    const deposit = {
+        type: 'store-item',
+        itemId,
+        protocolVersion,
+        inventoryVersion,
+        storageId: fridge.id,
+    };
+    pickup.receiveStoreItem('session', deposit);
+    step(16);
+    const saved = pickup.takePendingSave();
+    expect(saved?.[1]).toMatchObject({ type: 'storage', item: { chilledAtWorldMs: 16 * hour } });
+    pickup.confirmSave();
+    pickup.receiveStoreItem('session', deposit);
+    step(17);
+    expect(pickup.takePendingSave()).toBeNull();
+    const item = saved?.[1]?.item;
+    if (item?.kind !== 'apple') throw new Error('Expected cold apple');
+    expect(isAppleSpoiled(item, 36 * hour - 4)).toBe(false);
+    expect(isAppleSpoiled(item, 36 * hour)).toBe(true);
 });

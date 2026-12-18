@@ -512,11 +512,12 @@ export class LocalWorldRoom extends Room {
                 if (result.destination !== undefined) movement.climbWindow(result.destination);
             }
 
-            const snapshots = new Map(
+            const snapshots = new Map<string, MovementSnapshot>(
                 this.clients.map(client => [
                     client.sessionId,
                     {
                         ...movement.snapshot(client.sessionId),
+                        worldTimeMs: this.worldTimeMs,
                         ...(nextWorkshop === undefined ? {} : { workshop: nextWorkshop }),
                     },
                 ]),

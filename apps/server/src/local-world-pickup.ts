@@ -1,4 +1,5 @@
 import {
+    fridge,
     groceryCrate,
     initialGroundItem,
     rainBarrel,
@@ -75,6 +76,7 @@ export const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): b
 };
 
 const crates = [
+    { storageId: fridge.id, position: fridge.position, stockId: fridge.stock.itemId },
     {
         storageId: workshopCrate.id,
         position: workshopCrate.position,
@@ -406,6 +408,7 @@ export class LocalWorldPickup {
                     ? location.item.position
                     : (corpse?.position ?? storage?.position ?? snapshot.player.position);
             const picked = pickUpItem({
+                worldTimeMs: snapshot.worldTimeMs ?? 0,
                 ...(corpse === undefined ? {} : { corpse }),
                 ...(storage === undefined ? {} : { storage }),
                 location,
@@ -447,23 +450,25 @@ export class LocalWorldPickup {
     }): readonly ItemLocation[] {
         const isOwned =
             location.type === 'container' && location.playerId === snapshot.player.playerId;
-        const isCrate = command.storageId === workshopCrate.id;
-        if (
-            !this.requiresCommit ||
-            !isOwned ||
-            !isCrate ||
-            !isRegistered(locations, workshopCrate.stock.itemId)
-        )
-            return locations;
+        const isFridge = command.storageId === fridge.id;
+        const crate = isFridge ? fridge : workshopCrate;
+        if (!this.requiresCommit || !isOwned || command.storageId !== crate.id) return locations;
 
-        if (locations.filter(inStorage(workshopCrate.id)).length >= workshopCrate.capacity)
-            return locations;
+        if (!isRegistered(locations, crate.stock.itemId)) return locations;
+        if (locations.filter(inStorage(crate.id)).length >= crate.capacity) return locations;
+        if (!canReachSource(snapshot, crate.position)) return locations;
 
-        if (!canReachSource(snapshot, workshopCrate.position)) return locations;
+        const { item } = location;
+        if (isFridge && item.kind !== 'apple' && item.kind !== 'ration') return locations;
+
+        const stored =
+            isFridge && item.kind === 'apple'
+                ? { ...item, chilledAtWorldMs: snapshot.worldTimeMs ?? 0 }
+                : item;
 
         return locations.map(candidate =>
             candidate === location
-                ? { type: 'storage', storageId: workshopCrate.id, item: location.item }
+                ? { type: 'storage', storageId: crate.id, item: stored }
                 : candidate,
         );
     }
@@ -510,7 +515,7 @@ export class LocalWorldPickup {
 
     private visibleStorage(snapshot: MovementSnapshot): StorageLoot | undefined {
         const position = snapshot.player.position;
-        // The visibility radii of these two landmarks cannot overlap.
+        // The visibility radii of these landmarks cannot overlap.
         const crate = crates.find(
             candidate =>
                 Math.hypot(
