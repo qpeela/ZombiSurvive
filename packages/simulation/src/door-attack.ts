@@ -8,6 +8,13 @@ import type {
 
 import { distanceBetween, isSegmentClear } from './zombie-navigation.ts';
 
+export const doorFace = (outside: boolean): number => {
+    const { obstacle } = workshopDoor;
+    const half = collisionSettings.playerHalfSizeMeters;
+
+    return outside ? obstacle.minYMeters - half : obstacle.maxYMeters + half;
+};
+
 // Only an existing pursuit may approach a blocked door. A sound alone never starts a strike.
 export const doorContact = ({
     start,
@@ -33,7 +40,7 @@ export const doorContact = ({
             obstacle.maxXMeters - half,
             Math.max(obstacle.minXMeters + half, start.xMeters),
         ),
-        yMeters: outside ? obstacle.minYMeters - half : obstacle.maxYMeters + half,
+        yMeters: doorFace(outside),
     };
 };
 

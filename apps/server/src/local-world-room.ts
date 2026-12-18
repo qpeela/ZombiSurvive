@@ -670,6 +670,9 @@ export class LocalWorldRoom extends Room {
                 this.lootTimers.confirmSave();
             }
             const publish = (): void => {
+                // Only a committed transition creates sound. A simultaneous shot takes priority.
+                if (workshop?.doorOpen === true && nextWorkshop?.doorOpen === false)
+                    this.zombie.hearDoor(nextWorkshop.doorRevision);
                 workshop = nextWorkshop;
                 if (didDrawRain)
                     collector = {

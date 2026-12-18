@@ -5,10 +5,12 @@ import { join, resolve } from 'node:path';
 
 import { Client } from '@colyseus/sdk';
 import { expect, test } from '@playwright/test';
+import { workshopDoor } from '@zombi-survive/content';
 import { firearmVersion, localWorldRoomId, protocolVersion } from '@zombi-survive/protocol';
 import { initialExpandedLoot } from '@zombi-survive/worldgen';
 
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
+import { aimWorld } from '../fixtures/game-controls.mjs';
 import {
     clickEquipmentAction,
     clickGameAction,
@@ -244,6 +246,79 @@ test('extra map pistol and ammo can be picked up; same-kind swaps preserve separ
         await expect(page.locator('#ammo-label')).toHaveText('Патроны: 6/8');
         expect(errors).toEqual([]);
     } finally {
+        await stop(running);
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('closing the workshop door attracts only a nearby listener, without replay on restart', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-door-noise-'));
+    const path = join(directory, 'world.sqlite');
+    const door = workshopDoor.position;
+    const near = 'slow:-1,0:0,0';
+    const far = 'slow:-1,0:0,-24';
+    const positions = new Map([
+        [near, { ...door, yMeters: -12 }],
+        [far, { ...door, yMeters: -15 }],
+    ]);
+    const store = new SoloWorldStore(path);
+    store.saveCombat(
+        store.initialCombat,
+        undefined,
+        { ...door, yMeters: -3 },
+        undefined,
+        undefined,
+        positions,
+    );
+    store.close();
+    let running = start(path);
+    let listener;
+    const zombies = new Map();
+    const load = async () => {
+        await expect.poll(running.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.locator('canvas')).toHaveAttribute('data-player-visible', 'true');
+        listener = await connect();
+        listener.onMessage('zombie-state', state => {
+            for (const zombie of state.zombies) zombies.set(zombie.zombieId, zombie);
+        });
+        await expect.poll(() => zombies.has(far)).toBe(true);
+    };
+    try {
+        await load();
+        await waitTicks(page, 5);
+        expect(zombies.get(near)).toMatchObject({
+            position: positions.get(near),
+            targetPlayerId: null,
+        });
+        await aimWorld({ page, position: door });
+        await page.locator('#game').press('e');
+        await page.getByRole('button', { name: 'Закрыть дверь', exact: true }).click();
+        await expect(page.locator('canvas')).toHaveAttribute('data-obstacles', /workshop-door/);
+        await expect.poll(() => zombies.get(near)?.position.yMeters).toBeGreaterThan(-10);
+        expect(zombies.get(near).targetPlayerId).toBeNull();
+        expect(zombies.get(far)).toMatchObject({
+            position: positions.get(far),
+            targetPlayerId: null,
+        });
+
+        await stop(running, 'SIGKILL');
+        zombies.clear();
+        const restored = new SoloWorldStore(path);
+        const saved = restored.initialZombiePositions.get(near);
+        expect(saved.yMeters).toBeGreaterThan(-10);
+        expect(restored.initialWorkshop.doorHealth).toBe(workshopDoor.maxHealth);
+        restored.close();
+
+        running = start(path);
+        await load();
+        await waitTicks(page, 10);
+        expect(zombies.get(near)).toMatchObject({ position: saved, targetPlayerId: null });
+        expect(zombies.get(far).position).toEqual(positions.get(far));
+    } finally {
+        listener?.connection.close();
         await stop(running);
         rmSync(directory, { recursive: true, force: true });
     }

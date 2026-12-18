@@ -11,7 +11,6 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
-export { type HeardGunshot, hearGunshot, stepGunshotInvestigation } from './gunshot-noise.ts';
 export { findInventorySpace, inventoryWeightGrams, placeInventoryItem } from './inventory.ts';
 export { replenishLoot, updateLootRestockTimers } from './loot-restock.ts';
 export { findMeleeTarget } from './melee.ts';
@@ -32,6 +31,15 @@ export {
     staminaEffectsFromNeeds,
     useApple,
 } from './needs.ts';
+export {
+    type HeardNoise as HeardGunshot,
+    type HeardNoise,
+    hearGunshot,
+    hearNoise,
+    type NoiseSource,
+    stepNoiseInvestigation as stepGunshotInvestigation,
+    stepNoiseInvestigation,
+} from './noise.ts';
 export { obstacleRayDistance } from './obstacle-ray.ts';
 export { canReachPickupPosition, pickUpItem } from './pickup.ts';
 export { spendPistolRound, tracePistolShot } from './pistol.ts';
