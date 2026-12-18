@@ -20,6 +20,12 @@ export type UseBandageCommand = {
 export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'craft-bandage';
 };
+export type CookCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'cook-stew';
+    readonly bottleId: string;
+    readonly revision: number;
+    readonly sequence: number;
+};
 export type RepairClubCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'repair-club';
     readonly kitId: string;
@@ -45,7 +51,7 @@ export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly revision: number;
 };
 export type AppleCommand = Omit<UseBandageCommand, 'type'> & {
-    readonly type: 'eat-apple' | 'discard-apple';
+    readonly type: 'eat-apple' | 'discard-apple' | 'eat-stew' | 'discard-stew';
 };
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
@@ -94,6 +100,7 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly cookingId?: string;
     readonly repairingClubId?: string;
     readonly isTapRunning?: boolean;
     readonly rainServings?: number;
@@ -123,7 +130,7 @@ const isItem = (value: unknown): value is Item => {
         if (value['kind'] !== 'club' || !isNonNegativeInteger(durability)) return false;
     }
 
-    if (value['kind'] === 'apple') {
+    if (value['kind'] === 'apple' || value['kind'] === 'stew') {
         const harvested = value['harvestedAtWorldMs'];
         const chilled = value['chilledAtWorldMs'];
         if (!isNonNegativeInteger(harvested)) return false;
@@ -196,6 +203,17 @@ export const isCraftBandageCommand = (value: unknown): value is CraftBandageComm
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
 
+export const isCookCommand = (value: unknown): value is CookCommand =>
+    isRecord(value) &&
+    value['type'] === 'cook-stew' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isId(value['bottleId']) &&
+    isNonNegativeInteger(value['revision']) &&
+    isNonNegativeInteger(value['sequence']) &&
+    value['sequence'] > 0;
+
 export const isRepairClubCommand = (value: unknown): value is RepairClubCommand =>
     isRecord(value) &&
     value['type'] === 'repair-club' &&
@@ -244,7 +262,10 @@ export const isPrepareWaterCommand = (value: unknown): value is PrepareWaterComm
 
 export const isAppleCommand = (value: unknown): value is AppleCommand =>
     isRecord(value) &&
-    (value['type'] === 'eat-apple' || value['type'] === 'discard-apple') &&
+    (value['type'] === 'eat-apple' ||
+        value['type'] === 'discard-apple' ||
+        value['type'] === 'eat-stew' ||
+        value['type'] === 'discard-stew') &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
@@ -390,6 +411,7 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
         }
     }
 
+    if ('cookingId' in value && !isId(value['cookingId'])) return false;
     if ('repairingClubId' in value && !isId(value['repairingClubId'])) return false;
     const rainServings = value['rainServings'];
     if (rainServings !== undefined && !isNonNegativeInteger(rainServings)) return false;

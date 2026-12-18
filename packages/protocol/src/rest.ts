@@ -3,7 +3,14 @@ import { protocolVersion } from './movement.ts';
 export type RestCommand = {
     readonly protocolVersion: typeof protocolVersion;
 } & (
-    | { readonly type: 'rest-at-bench' | 'cancel-rest' | 'cancel-treatment' | 'cancel-repair' }
+    | {
+          readonly type:
+              | 'rest-at-bench'
+              | 'cancel-rest'
+              | 'cancel-treatment'
+              | 'cancel-repair'
+              | 'cancel-cooking';
+      }
     | { readonly type: 'sleep'; readonly sequence: number }
 );
 
@@ -28,6 +35,7 @@ export const isRestCommand = (value: unknown): value is RestCommand =>
     (value['type'] === 'rest-at-bench' ||
         value['type'] === 'cancel-rest' ||
         value['type'] === 'cancel-treatment' ||
+        value['type'] === 'cancel-cooking' ||
         value['type'] === 'cancel-repair' ||
         (value['type'] === 'sleep' &&
             typeof value['sequence'] === 'number' &&

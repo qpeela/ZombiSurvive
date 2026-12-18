@@ -33,6 +33,7 @@ export type AppleItem = {
     readonly harvestedAtWorldMs: number;
     readonly chilledAtWorldMs?: number;
 };
+export type StewItem = Omit<AppleItem, 'kind'> & { readonly kind: 'stew' };
 export type ClubItem = {
     readonly itemId: string;
     readonly kind: 'club';
@@ -40,6 +41,7 @@ export type ClubItem = {
 };
 export type Item =
     | ClubItem
+    | StewItem
     | AppleItem
     | BandageItem
     | RationItem
@@ -58,7 +60,7 @@ export const copyItem = (item: Item): Item => {
 
     if (item.kind === 'club' && item.durability !== undefined)
         return { itemId: item.itemId, kind: item.kind, durability: item.durability };
-    if (item.kind === 'apple')
+    if (item.kind === 'apple' || item.kind === 'stew')
         return {
             ...base,
             kind: item.kind,

@@ -1,6 +1,7 @@
 import './style.css';
 
 import {
+    burner,
     clubDurability,
     clubMaxDurability,
     fridge,
@@ -174,6 +175,7 @@ const lootDropZone = document.querySelector<HTMLElement>('#loot-drop-zone');
 const lootDropStatus = document.querySelector<HTMLElement>('#loot-drop-status');
 const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
+const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
 const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
 const inventoryMessage = document.querySelector<HTMLElement>('#inventory-message');
 const itemDetails = document.querySelector<HTMLElement>('#item-details');
@@ -285,6 +287,7 @@ if (
     !lootDropStatus ||
     !inventoryGrid ||
     !inventorySelector ||
+    !cancelCooking ||
     !cancelRepair ||
     !inventoryMessage ||
     !itemDetails ||
@@ -348,6 +351,7 @@ const updateRestHud = createRestHud({ chip: restChip, label: restLabel, progress
 let lastHealth: HealthSnapshot | null = null;
 let confirmedWorldTimeMs = 0;
 let inventoryItems: readonly InventoryItem[] = [];
+let cookingId: string | undefined;
 let repairingClubId: string | undefined;
 let hands: Item | null = null;
 let isBleeding = false;
@@ -408,6 +412,36 @@ const repairActions = (item: InventoryItem): readonly InventoryContextAction[] =
             },
         },
     ];
+};
+
+const cookingAction = (itemId: string): InventoryContextAction => {
+    const water = inventoryItems.find(
+        item => item.kind === 'waterBottle' && item.servings === 1 && item.isRainwater !== true,
+    );
+    const reason = (): string | null => {
+        if (cookingId !== undefined) return 'Готовка уже идёт.';
+        if (
+            confirmedPosition === null ||
+            !isWithinPickupRange(confirmedPosition, burner.position) ||
+            !canReachLoot(confirmedPosition, burner.position)
+        )
+            return 'Подойдите к горелке слева от крана в мастерской.';
+        if (lastMovement?.workshop?.burnerFuel === 0) return 'Топливо закончилось.';
+        if (water === undefined) return 'Нужна бутылка питьевой воды.';
+
+        return null;
+    };
+
+    return {
+        id: 'cook',
+        label: 'Сварить яблочную похлёбку',
+        confirmation: 'Потратить яблоко, воду и заряд горелки',
+        unavailable: reason(),
+        run: () => {
+            if (lifeState === 'alive' && water?.kind === 'waterBottle')
+                connection.cook({ itemId, bottleId: water.itemId, revision: water.revision ?? 0 });
+        },
+    };
 };
 
 const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] => {
@@ -514,17 +548,18 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         ];
     }
 
-    if (kind === 'apple') {
+    if (kind === 'apple' || kind === 'stew') {
         const isSpoiled = isAppleSpoiled(item, confirmedWorldTimeMs);
         const eat: InventoryContextAction = {
             id: 'eat',
             label: 'Съесть',
-            unavailable: isSpoiled ? 'Яблоко испорчено.' : null,
+            unavailable: isSpoiled ? 'Еда испорчена.' : null,
             run: () => {
-                if (lifeState === 'alive') connection.useApple(itemId, 'eat-apple');
+                if (lifeState === 'alive')
+                    connection.useApple(itemId, kind === 'apple' ? 'eat-apple' : 'eat-stew');
             },
         };
-        if (!isSpoiled) return [eat];
+        if (!isSpoiled) return kind === 'apple' ? [eat, cookingAction(itemId)] : [eat];
 
         return [
             eat,
@@ -533,7 +568,11 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 label: 'Выбросить',
                 unavailable: null,
                 run: () => {
-                    if (lifeState === 'alive') connection.useApple(itemId, 'discard-apple');
+                    if (lifeState === 'alive')
+                        connection.useApple(
+                            itemId,
+                            kind === 'apple' ? 'discard-apple' : 'discard-stew',
+                        );
                 },
             },
         ];
@@ -571,7 +610,8 @@ const getContextActions = (item: InventoryItem): readonly InventoryContextAction
     if (crate === null || !scene.canSee(crate.position)) return actions;
     const isFridge = crate.storageId === fridge.id;
     if (!isFridge && crate.storageId !== workshopCrate.id) return actions;
-    if (isFridge && item.kind !== 'apple' && item.kind !== 'ration') return actions;
+    if (isFridge && item.kind !== 'stew' && item.kind !== 'apple' && item.kind !== 'ration')
+        return actions;
 
     return [
         ...actions,
@@ -948,7 +988,7 @@ const updateWorldTime = (worldTimeMs?: number): void => {
     confirmedWorldTimeMs = worldTimeMs ?? 0;
     const expired = inventoryItems.some(
         item =>
-            item.kind === 'apple' &&
+            (item.kind === 'apple' || item.kind === 'stew') &&
             isAppleSpoiled(item, previous) !== isAppleSpoiled(item, confirmedWorldTimeMs),
     );
     if (expired) inventoryUi.update(inventoryItems, lifeState === 'alive');
@@ -1124,6 +1164,9 @@ const connection = createWorldConnection(
         delete restockLabel.dataset['readyAtWorldMs'];
         updateNearby(null);
         inventoryItems = [];
+        cookingId = undefined;
+        cancelCooking.hidden = true;
+        cancelCooking.disabled = true;
         repairingClubId = undefined;
         cancelRepair.hidden = true;
         cancelRepair.disabled = true;
@@ -1175,6 +1218,9 @@ const connection = createWorldConnection(
         scene.setGroundItem(receivedGroundItem);
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
+        cookingId = snapshot.cookingId;
+        cancelCooking.hidden = cookingId === undefined;
+        cancelCooking.disabled = cookingId === undefined || lifeState !== 'alive';
         repairingClubId = snapshot.repairingClubId;
         cancelRepair.hidden = repairingClubId === undefined;
         cancelRepair.disabled = repairingClubId === undefined || lifeState !== 'alive';
@@ -1352,6 +1398,10 @@ const onUseBandage = (): void => {
     if (!bandageButton.disabled && bandage !== undefined) useInventoryBandage(bandage.itemId);
 };
 bandageButton.addEventListener('click', onUseBandage);
+const onCancelCooking = (): void => {
+    connection.sendRest('cancel-cooking');
+};
+cancelCooking.addEventListener('click', onCancelCooking);
 const onCancelRepair = (): void => {
     connection.sendRest('cancel-repair');
 };
@@ -1494,6 +1544,7 @@ if (import.meta.hot) {
         unequip.removeEventListener('click', onUnequip);
         bandageButton.removeEventListener('click', onUseBandage);
         panelWounds.removeEventListener('change', updateBandage);
+        cancelCooking.removeEventListener('click', onCancelCooking);
         cancelRepair.removeEventListener('click', onCancelRepair);
         panelBandage.removeEventListener('click', onTreatWound);
         attack.removeEventListener('click', onAttack);

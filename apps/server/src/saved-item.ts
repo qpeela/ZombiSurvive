@@ -131,9 +131,9 @@ const readKnownItem = (
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
     if ('durability' in item && kind !== 'club') return invalidItem();
-    if (kind === 'apple') {
+    if (kind === 'apple' || kind === 'stew') {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
-        const isKnown = worldLoot.get(itemId)?.kind === kind;
+        const isKnown = worldLoot.get(itemId)?.kind === 'apple';
         const isTime =
             typeof harvestedAtWorldMs === 'number' &&
             Number.isSafeInteger(harvestedAtWorldMs) &&
@@ -283,7 +283,8 @@ export const readSavedItems = (
         const item = readKnownItem(rawItem, playerId, worldItems);
         const inFridge = entry['type'] === 'storage' && entry['storageId'] === fridge.id;
         const isChilled = rawItem['chilledAtWorldMs'] !== undefined;
-        if (isChilled !== (inFridge && item.kind === 'apple')) return invalidItem();
+        if (isChilled !== (inFridge && (item.kind === 'apple' || item.kind === 'stew')))
+            return invalidItem();
         if (item.kind === 'ammo9mm') {
             const isConsumed = entry['type'] === 'consumed';
             if (isConsumed !== (item.quantity === 0)) return invalidItem();
@@ -296,6 +297,7 @@ export const readSavedItems = (
                 !(
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
+                        item.kind === 'stew' ||
                         item.kind === 'apple' ||
                         item.kind === 'ration' ||
                         item.kind === 'repairKit' ||
@@ -330,7 +332,8 @@ export const readSavedItems = (
                 storageId === workshopCrate.id && worldItems.has(workshopCrate.stock.itemId);
             const isFridge = storageId === fridge.id && worldItems.has(fridge.stock.itemId);
             if (isFridge) {
-                if (item.kind !== 'apple' && item.kind !== 'ration') return invalidItem();
+                if (item.kind !== 'stew' && item.kind !== 'apple' && item.kind !== 'ration')
+                    return invalidItem();
                 itemsInFridge++;
                 if (itemsInFridge > fridge.capacity) return invalidItem();
             }

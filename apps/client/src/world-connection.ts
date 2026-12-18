@@ -8,6 +8,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 import {
+    type CookCommand,
     type FirearmSnapshot,
     firearmVersion,
     type HealthSnapshot,
@@ -107,8 +108,12 @@ export const createWorldConnection = (
     fillBottle: (itemId: string, revision: number) => void;
     prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
     collectRain: (itemId: string, revision: number) => void;
-    useApple: (itemId: string, type: 'eat-apple' | 'discard-apple') => void;
+    useApple: (
+        itemId: string,
+        type: 'eat-apple' | 'discard-apple' | 'eat-stew' | 'discard-stew',
+    ) => void;
     eatRation: (itemId: string) => void;
+    cook: (target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision'>) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
     craftBandage: (itemId: string) => void;
@@ -126,6 +131,7 @@ export const createWorldConnection = (
     let sequence = 0;
     let sleepSequence = 0;
     let treatmentSequence = 0;
+    let cookingSequence = 0;
     let repairSequence = 0;
     let lifeRevision = 0;
     let heldPistol: PistolItem | null = null;
@@ -625,6 +631,8 @@ export const createWorldConnection = (
               }
             | {
                   readonly type:
+                      | 'eat-stew'
+                      | 'discard-stew'
                       | 'eat-apple'
                       | 'discard-apple'
                       | 'eat-ration'
@@ -632,6 +640,7 @@ export const createWorldConnection = (
                       | 'craft-bandage';
                   readonly itemId: string;
               }
+            | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TreatWoundCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<PrepareWaterCommand, 'protocolVersion' | 'inventoryVersion'>,
@@ -784,6 +793,9 @@ export const createWorldConnection = (
         },
         eatRation: itemId => {
             useInventoryItem({ type: 'eat-ration', itemId });
+        },
+        cook: target => {
+            useInventoryItem({ type: 'cook-stew', ...target, sequence: ++cookingSequence });
         },
         repairClub: target => {
             useInventoryItem({ type: 'repair-club', ...target, sequence: ++repairSequence });

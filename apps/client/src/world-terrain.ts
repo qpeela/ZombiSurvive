@@ -1,4 +1,5 @@
 import {
+    burner,
     fridge,
     groceryCrate,
     groceryStore,
@@ -56,6 +57,7 @@ export class WorldTerrain {
         });
 
         const workshopChanged =
+            workshop?.burnerFuel !== this.workshop?.burnerFuel ||
             workshop?.doorRevision !== this.workshop?.doorRevision ||
             workshop?.doorHealth !== this.workshop?.doorHealth ||
             workshop?.barricadeHealth !== this.workshop?.barricadeHealth ||
@@ -288,6 +290,26 @@ export class WorldTerrain {
                     .lineStyle(2, 0x759b94)
                     .strokeRect(canopyX, canopyY, canopyWidth, canopyHeight)
                     .lineBetween(canopyX, canopyY + 7, canopyX + canopyWidth, canopyY + 7);
+                const stoveX = 480 + burner.position.xMeters * pixelsPerMeter;
+                const stoveY = 270 + burner.position.yMeters * pixelsPerMeter;
+                graphics
+                    .fillStyle(0x282c29)
+                    .fillRect(stoveX - 20, stoveY - 16, 40, 32)
+                    .fillStyle(0xb46a3f)
+                    .fillRect(stoveX - 18, stoveY - 14, 36, 28)
+                    .fillStyle(0x433d36)
+                    .fillCircle(stoveX, stoveY, 12)
+                    .lineStyle(3, 0xe5bd73)
+                    .strokeCircle(stoveX, stoveY, 8)
+                    .fillStyle(0x302d28)
+                    .fillRect(stoveX - 16, stoveY - 2, 32, 4)
+                    .fillRect(stoveX - 2, stoveY - 13, 4, 26);
+                this.drawLabel({
+                    chunk,
+                    x: stoveX,
+                    y: stoveY + 26,
+                    name: this.workshop?.burnerFuel === 0 ? 'Горелка · пуста' : 'Горелка · 1 заряд',
+                });
                 const workX = 480 + workbench.position.xMeters * pixelsPerMeter;
                 const workY = 270 + workbench.position.yMeters * pixelsPerMeter;
                 graphics

@@ -1,4 +1,6 @@
 export type WorkshopState = {
+    /** One built-in cartridge. Legacy workshops start with it installed. */
+    readonly burnerFuel?: 0 | 1;
     /** Missing means the kit is still on the inside of the door. Zero means spent. */
     readonly barricadeHealth?: number;
     readonly doorHealth: number;
@@ -49,6 +51,8 @@ export const isWorkshopState = (value: unknown): value is WorkshopState => {
         (doorHealth > 0 || (doorHealth === 0 && doorOpen === true));
     const validRevision =
         typeof doorRevision === 'number' && Number.isSafeInteger(doorRevision) && doorRevision >= 0;
+
+    if ('burnerFuel' in value && value.burnerFuel !== 0 && value.burnerFuel !== 1) return false;
 
     if ('curtainClosed' in value && typeof value.curtainClosed !== 'boolean') return false;
 

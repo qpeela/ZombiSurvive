@@ -445,7 +445,7 @@ export class SoloWorldStore {
             );
             for (const { item } of this.initialItemLocations) {
                 if (
-                    item.kind === 'apple' &&
+                    (item.kind === 'apple' || item.kind === 'stew') &&
                     (item.chilledAtWorldMs ?? item.harvestedAtWorldMs) > this.initialWorldTimeMs
                 )
                     throw new Error('Solo save contains a future harvest.');

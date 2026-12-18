@@ -336,6 +336,8 @@ export class LocalWorldPickup {
                 command.type === 'drink-water' ||
                 command.type === 'eat-ration' ||
                 command.type === 'eat-apple' ||
+                command.type === 'eat-stew' ||
+                command.type === 'discard-stew' ||
                 command.type === 'discard-apple'
             ) {
                 next = consume({
@@ -463,10 +465,11 @@ export class LocalWorldPickup {
         if (!canReachSource(snapshot, crate.position)) return locations;
 
         const { item } = location;
-        if (isFridge && item.kind !== 'apple' && item.kind !== 'ration') return locations;
+        if (isFridge && item.kind !== 'stew' && item.kind !== 'apple' && item.kind !== 'ration')
+            return locations;
 
         const stored =
-            isFridge && item.kind === 'apple'
+            isFridge && (item.kind === 'apple' || item.kind === 'stew')
                 ? { ...item, chilledAtWorldMs: snapshot.worldTimeMs ?? 0 }
                 : item;
 

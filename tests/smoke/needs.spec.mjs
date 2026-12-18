@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 import {
+    burner,
     coldSettings,
     fatigueSettings,
     fridge,
@@ -1109,6 +1110,87 @@ test('power cutoff is visible and durable before a fridge apple spoils at ambien
         await page.goto(origin);
         await expect(kitchen).toContainText('Нет питания');
         await expect(kitchen).toContainText('Яблоко · испорчено');
+    } finally {
+        await host.stop('SIGTERM');
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('cooking after power loss cancels safely and commits the meal, empty bottle and fuel together', async ({
+    page,
+}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-meal-'));
+    const path = join(directory, 'world.sqlite');
+    const store = new SoloWorldStore(path);
+    const playerId = store.initialWorld.playerId;
+    const time = store.powerCutoffMs + 60000;
+    const items = store.initialItemLocations.map(location =>
+        location.item.kind === 'axe' && location.type === 'container'
+            ? { type: 'hands', item: location.item, playerId }
+            : location,
+    );
+    const supplies = [...chunkLootForKey('-1,0'), ...chunkLootForKey('1,1')].map(item => {
+        if (item.itemId === groceryApple.itemId)
+            return {
+                type: 'container',
+                playerId,
+                cell: { column: 0, row: 0 },
+                item: { kind: 'apple', itemId: item.itemId, harvestedAtWorldMs: time },
+            };
+        if (item.itemId === workshopWater.item.itemId)
+            return {
+                type: 'container',
+                playerId,
+                cell: { column: 1, row: 0 },
+                item: { kind: 'waterBottle', itemId: item.itemId, servings: 1 },
+            };
+
+        return initialChunkLootLocation(item);
+    });
+    store.savePosition(burner.position, time, { ...store.initialNeeds, hungerMs: 7 * 3600000 });
+    store.saveItemLocations([...items, ...supplies]);
+    store.close();
+    let host = startHost(path);
+    const open = async () => {
+        await expect.poll(host.output).toContain('Local world ready');
+        await page.goto(origin);
+        await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
+        await openInventory(page);
+    };
+    try {
+        await open();
+        const apple = page.getByRole('button', { name: /^Переместить: Яблоко/ });
+        const meal = page.getByRole('button', { name: /^Переместить: Яблочная похлёбка/ });
+        const cook = async () => {
+            await apple.press('Shift+F10');
+            await page.getByRole('menuitem', { name: 'Сварить яблочную похлёбку' }).click();
+            await page
+                .getByRole('menuitem', { name: 'Потратить яблоко, воду и заряд горелки' })
+                .click();
+        };
+        await cook();
+        await page.locator('#cancel-cooking').click();
+        await expect(page.locator('#cancel-cooking')).toBeHidden();
+        await expect(apple).toBeVisible();
+        await expect(
+            page.getByRole('button', { name: /^Переместить: Бутылка воды/ }),
+        ).toBeVisible();
+        await cook();
+        await expect(meal).toBeVisible();
+        await host.stop('SIGKILL');
+        const restored = new SoloWorldStore(path);
+        expect(restored.initialWorkshop.burnerFuel).toBe(0);
+        restored.close();
+        host = startHost(path);
+        await open();
+        await expect(
+            page.getByRole('button', { name: /^Переместить: Пустая бутылка/ }),
+        ).toBeVisible();
+        await expect(apple).toHaveCount(0);
+        await meal.press('Shift+F10');
+        await page.getByRole('menuitem', { name: 'Съесть', exact: true }).click();
+        await expect(meal).toHaveCount(0);
+        await expect(page.locator('#hunger-status')).toBeHidden();
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });
