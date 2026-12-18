@@ -39,6 +39,7 @@ import {
     isTapRunning,
     movementStepSeconds,
     rainStockAt,
+    stepDoorAttacks,
     stepWorldClock,
     useApple,
     useWindow,
@@ -188,6 +189,7 @@ export class LocalWorldRoom extends Room {
             this.saveTimer = setInterval(this.save, 1000);
         }
 
+        let doorWindups: ReadonlyMap<string, number> = new Map();
         let workshop = options.soloStore?.initialWorkshop;
         const approach = (state: WorkshopState, player: WorldPosition) => {
             return {
@@ -449,7 +451,6 @@ export class LocalWorldRoom extends Room {
                 nextWorkshop = result.workshop;
                 if (result.destination !== undefined) movement.climbWindow(result.destination);
             }
-            const didChangeWorkshop = nextWorkshop !== workshop;
 
             const snapshots = new Map(
                 this.clients.map(client => [
@@ -548,6 +549,19 @@ export class LocalWorldRoom extends Room {
             });
             const living = zombie.zombies.filter(state => this.zombie.isAlive(state.zombieId));
             this.combat.step({ ...zombie, zombies: living, snapshots });
+            if (nextWorkshop !== undefined && (!nextWorkshop.doorOpen || doorWindups.size > 0)) {
+                const attacks = stepDoorAttacks({
+                    workshop: nextWorkshop,
+                    windups: doorWindups,
+                    zombies: this.combat.health(soloPlayerId) > 0 ? living : [],
+                    playerId: soloPlayerId,
+                    player: movement.soloPosition(),
+                    obstacles: zombie.obstacles,
+                });
+                nextWorkshop = attacks.workshop;
+                doorWindups = attacks.windups;
+            }
+            const didChangeWorkshop = nextWorkshop !== workshop;
             const didRest =
                 options.soloStore !== undefined &&
                 this.rest.step({
@@ -670,8 +684,9 @@ export class LocalWorldRoom extends Room {
                     const meleeState = meleeStates.get(client.sessionId);
 
                     if (snapshot !== undefined && meleeState !== undefined) {
-                        client.send('movement-snapshot', worldSnapshot(snapshot));
-                        client.send('pickup-state', pickupSnapshot(snapshot));
+                        const confirmed = worldSnapshot(snapshot);
+                        client.send('movement-snapshot', confirmed);
+                        client.send('pickup-state', pickupSnapshot(confirmed));
                         client.send('zombie-state', this.zombie.snapshot(snapshot));
                         client.send('health-state', {
                             ...this.combat.snapshot(snapshot),

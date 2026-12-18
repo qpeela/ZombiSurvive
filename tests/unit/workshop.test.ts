@@ -5,6 +5,7 @@ import {
     isPositionVisible,
     movementStepSeconds,
     resolveMovement,
+    stepDoorAttacks,
     stepZombie,
     tracePistolShot,
     useWindow,
@@ -15,7 +16,13 @@ import { expect, test } from 'vitest';
 
 const outside = { xMeters: -65, yMeters: -5 };
 const inside = { xMeters: -65, yMeters: -2 };
-const open = { doorOpen: true, doorRevision: 0, windowOpen: false, windowRevision: 0 };
+const open = {
+    doorHealth: 4,
+    doorOpen: true,
+    doorRevision: 0,
+    windowOpen: false,
+    windowRevision: 0,
+};
 const close = { action: 'close-door', revision: 0 } as const;
 const request = { workshop: open, command: close, player: outside, zombies: [] };
 const closed = changeDoor(request);
@@ -24,6 +31,7 @@ const chunks = loadWorldChunks({ positions: [inside], previousChunks: [] });
 test('both bodies block closing and duplicate or out of range requests cannot toggle a door', () => {
     expect(closed).toEqual({
         doorOpen: false,
+        doorHealth: 4,
         doorRevision: 1,
         windowOpen: false,
         windowRevision: 0,
@@ -174,4 +182,99 @@ test('climbing requires an open window, correct approach, current revision and e
             command: { action: 'climb-out', revision: 2 },
         }).destination,
     ).toEqual(yard);
+});
+
+test('a pursuer reaches the door, strikes only on full intervals and passes through after four hits', () => {
+    const player = {
+        position: inside,
+        playerId: 'solo',
+        isExhausted: false,
+        isSneaking: false,
+        noiseRadiusMeters: 0,
+        stamina: 1,
+    };
+    let zombie = stepZombie({
+        zombie: { zombieId: 'guard', position: outside, targetPlayerId: null },
+        players: [player],
+        obstacles: worldObstacles(chunks, open),
+        stepSeconds: movementStepSeconds,
+    });
+    expect(zombie.targetPlayerId).toBe('solo');
+    let workshop = closed;
+    let windups: ReadonlyMap<string, number> = new Map();
+    const tick = () => {
+        const obstacles = worldObstacles(chunks, workshop);
+        zombie = stepZombie({
+            zombie,
+            players: [player],
+            obstacles,
+            stepSeconds: movementStepSeconds,
+        });
+        const result = stepDoorAttacks({
+            workshop,
+            windups,
+            zombies: [zombie],
+            playerId: player.playerId,
+            player: inside,
+            obstacles,
+        });
+        workshop = result.workshop;
+        windups = result.windups;
+    };
+    for (let i = 0; i < 20 && windups.size === 0; i++) tick();
+    expect(zombie.position.yMeters).toBeCloseTo(-4.55);
+    expect(windups.get('guard')).toBe(1);
+    for (let contactTicks = 2; contactTicks <= 80; contactTicks++) {
+        tick();
+        expect(workshop.doorHealth).toBe(4 - Math.floor(contactTicks / 20));
+        expect(workshop.doorOpen).toBe(contactTicks === 80);
+        expect(zombie.position.yMeters).toBeCloseTo(-4.55);
+    }
+    expect(windups.size).toBe(0);
+    expect(
+        changeDoor({
+            ...request,
+            workshop,
+            command: { ...close, revision: workshop.doorRevision },
+        }),
+    ).toBe(workshop);
+    expect(resolveMovement(outside, inside, worldObstacles(chunks, workshop))).toEqual(inside);
+    for (let i = 0; i < 20; i++) tick();
+    expect(zombie.position.yMeters).toBeGreaterThan(-3.45);
+});
+
+test('opening, lost pursuit, leaving contact and unloading each cancel the windup', () => {
+    const zombie = {
+        zombieId: 'guard',
+        position: { ...outside, yMeters: -4.55 },
+        targetPlayerId: 'solo',
+    };
+    const input = {
+        workshop: closed,
+        windups: new Map([['guard', 19]]),
+        zombies: [zombie],
+        player: inside,
+        playerId: 'solo',
+        obstacles: worldObstacles(chunks, closed),
+    };
+    for (const partial of [
+        { workshop: open },
+        { zombies: [] },
+        { playerId: 'other' },
+        { zombies: [{ ...zombie, position: outside }] },
+        { player: { ...outside, yMeters: -7 } },
+    ]) {
+        const result = stepDoorAttacks({ ...input, ...partial });
+        expect(result.workshop.doorHealth).toBe(4);
+        expect(result.windups.size).toBe(0);
+    }
+    const result = stepDoorAttacks(input);
+    expect(result.workshop.doorHealth).toBe(3);
+    const reopened = changeDoor({
+        ...request,
+        workshop: result.workshop,
+        command: { action: 'open-door', revision: 1 },
+    });
+    expect(reopened.doorHealth).toBe(3);
+    expect(reopened.doorOpen).toBe(true);
 });

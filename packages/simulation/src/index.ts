@@ -3,6 +3,7 @@ export { stepBleeding, woundFromZombieHit } from './bleeding.ts';
 export { resolveMovement } from './collisions.ts';
 export { expireCorpses } from './corpse-expiry.ts';
 export { getDaylightPhase } from './daylight.ts';
+export { stepDoorAttacks } from './door-attack.ts';
 export {
     addStarterWeapons,
     equipmentWeightGrams,

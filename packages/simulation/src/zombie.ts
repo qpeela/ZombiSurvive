@@ -1,6 +1,7 @@
 import { zombieSettings } from '@zombi-survive/content';
 import type { PlayerMovementState, WorldObstacle, ZombieState } from '@zombi-survive/domain';
 
+import { doorContact } from './door-attack.ts';
 import { movementStepSeconds } from './movement.ts';
 import { moveZombieToward } from './zombie-movement.ts';
 import { distanceBetween, isSegmentClear } from './zombie-navigation.ts';
@@ -62,12 +63,15 @@ export const stepZombie = ({
         return { ...zombie, targetPlayerId: null };
     }
 
+    const contact = doorContact({ start: zombie.position, end: target.position, obstacles });
+
     return {
         ...zombie,
         targetPlayerId: target.playerId,
         position: moveZombieToward({
             position: zombie.position,
-            target: target.position,
+            target: contact ?? target.position,
+            ...(contact === null ? {} : { stopRangeMeters: 0 }),
             obstacles,
             stepSeconds,
         }),

@@ -1,0 +1,89 @@
+import { collisionSettings, workshopDoor } from '@zombi-survive/content';
+import type {
+    WorkshopState,
+    WorldObstacle,
+    WorldPosition,
+    ZombieState,
+} from '@zombi-survive/domain';
+
+import { distanceBetween, isSegmentClear } from './zombie-navigation.ts';
+
+// Only an existing pursuit may approach a blocked door. A sound alone never starts a strike.
+export const doorContact = ({
+    start,
+    end,
+    obstacles,
+}: {
+    readonly start: WorldPosition;
+    readonly end: WorldPosition;
+    readonly obstacles: readonly WorldObstacle[];
+}): WorldPosition | null => {
+    const { obstacle, position } = workshopDoor;
+    const outside = start.yMeters < position.yMeters;
+    const targetOutside = end.yMeters < position.yMeters;
+    const sameSide = outside === targetOutside;
+    if (sameSide || isSegmentClear({ start, end, obstacles: [obstacle] })) return null;
+
+    const closed = obstacles.some(wall => wall.id === obstacle.id);
+    if (!closed) return null;
+
+    const half = collisionSettings.playerHalfSizeMeters;
+    return {
+        xMeters: Math.min(
+            obstacle.maxXMeters - half,
+            Math.max(obstacle.minXMeters + half, start.xMeters),
+        ),
+        yMeters: outside ? obstacle.minYMeters - half : obstacle.maxYMeters + half,
+    };
+};
+
+export const stepDoorAttacks = ({
+    workshop,
+    zombies,
+    playerId,
+    player,
+    obstacles,
+    windups,
+}: {
+    readonly workshop: WorkshopState;
+    readonly zombies: readonly ZombieState[];
+    readonly playerId: string;
+    readonly player: WorldPosition;
+    readonly obstacles: readonly WorldObstacle[];
+    readonly windups: ReadonlyMap<string, number>;
+}): { readonly workshop: WorkshopState; readonly windups: ReadonlyMap<string, number> } => {
+    const next = new Map<string, number>();
+    if (workshop.doorOpen) return { workshop, windups: next };
+
+    let doorHealth = workshop.doorHealth;
+    for (const zombie of zombies) {
+        if (zombie.targetPlayerId !== playerId) continue;
+
+        const contact = doorContact({ start: zombie.position, end: player, obstacles });
+        if (contact === null || distanceBetween(contact, zombie.position) > 1e-8) continue;
+
+        const ticks = (windups.get(zombie.zombieId) ?? 0) + 1;
+        if (ticks < workshopDoor.hitIntervalTicks) {
+            next.set(zombie.zombieId, ticks);
+            continue;
+        }
+
+        doorHealth--;
+        if (doorHealth === 0) {
+            return {
+                workshop: {
+                    ...workshop,
+                    doorOpen: true,
+                    doorHealth,
+                    doorRevision: workshop.doorRevision + 1,
+                },
+                windups: new Map(),
+            };
+        }
+    }
+
+    return {
+        workshop: doorHealth === workshop.doorHealth ? workshop : { ...workshop, doorHealth },
+        windups: next,
+    };
+};
