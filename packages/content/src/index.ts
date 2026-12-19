@@ -24,6 +24,7 @@ export { worldGenerationSettings } from './world-generation.ts';
 export {
     burner,
     deadwood,
+    forestSpring,
     fridge,
     garden,
     groceryApple,

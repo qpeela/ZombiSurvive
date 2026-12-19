@@ -1,4 +1,10 @@
-import { rainBarrel, workshopTap } from '@zombi-survive/content';
+import {
+    forestSpring,
+    isGroceryStock,
+    rainBarrel,
+    workshopTap,
+    workshopWater,
+} from '@zombi-survive/content';
 import type { ItemLocation } from '@zombi-survive/domain';
 
 import { playerInventory } from './equipment.ts';
@@ -6,6 +12,35 @@ import { placeInventoryItem } from './inventory.ts';
 import { rainfallUntil } from './weather.ts';
 
 export type RainCollector = { readonly stockMs: number; readonly worldTimeMs: number };
+
+// Unvisited loot still exists. Only positive expiry records for both sources unlock
+// the pickup. Reuse one manifest slot with a fresh revision, never its old contents.
+export const springBottle = (
+    locations: readonly ItemLocation[],
+): Extract<ItemLocation, { type: 'ground' }> | null => {
+    let revision: number | undefined;
+    let isShopBottleLost = false;
+    for (const { type, item } of locations) {
+        if (item.kind !== 'waterBottle') continue;
+        if (type !== 'expired') return null;
+
+        if (item.itemId === workshopWater.item.itemId) revision = (item.revision ?? 0) + 1;
+        if (isGroceryStock(item.itemId)) isShopBottleLost = true;
+    }
+
+    if (!isShopBottleLost || revision === undefined || !Number.isSafeInteger(revision)) return null;
+
+    return {
+        type: 'ground',
+        item: {
+            itemId: workshopWater.item.itemId,
+            kind: 'waterBottle',
+            servings: 0,
+            revision,
+            position: forestSpring.bottlePosition,
+        },
+    };
+};
 
 // Only a withdrawal changes the checkpoint. Saturation discards any overflow.
 export const rainStockAt = (collector: RainCollector, worldTimeMs: number): number => {

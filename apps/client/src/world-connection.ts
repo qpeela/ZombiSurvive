@@ -11,6 +11,7 @@ import {
     type BoilWaterCommand,
     type ChopFirewoodCommand,
     type CookCommand,
+    type FillBottleCommand,
     type FirearmSnapshot,
     firearmVersion,
     type HealthSnapshot,
@@ -108,12 +109,11 @@ export const createWorldConnection = (
     moveItem: (itemId: string, cell: InventoryCell) => void;
     storeItem: (target: Pick<StoreItemCommand, 'itemId' | 'storageId'>) => void;
     drinkWater: (itemId: string, revision: number) => void;
-    fillBottle: (itemId: string, revision: number) => void;
+    fillBottle: (target: Pick<FillBottleCommand, 'type' | 'itemId' | 'revision'>) => void;
     prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
     boilWater: (
         target: Pick<BoilWaterCommand, 'itemId' | 'revision' | 'hearthUntilWorldMs'>,
     ) => void;
-    collectRain: (itemId: string, revision: number) => void;
     useApple: (itemId: string, type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`) => void;
     eatRation: (itemId: string) => void;
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
@@ -634,7 +634,7 @@ export const createWorldConnection = (
     const useInventoryItem = (
         command:
             | {
-                  readonly type: 'drink-water' | 'fill-bottle' | 'collect-rain' | 'water-garden';
+                  readonly type: 'drink-water' | FillBottleCommand['type'] | 'water-garden';
                   readonly itemId: string;
                   readonly revision: number;
               }
@@ -798,12 +798,7 @@ export const createWorldConnection = (
         boilWater: target => {
             useInventoryItem({ type: 'boil-water', ...target, sequence: ++cookingSequence });
         },
-        collectRain: (itemId, revision) => {
-            useInventoryItem({ type: 'collect-rain', itemId, revision });
-        },
-        fillBottle: (itemId, revision) => {
-            useInventoryItem({ type: 'fill-bottle', itemId, revision });
-        },
+        fillBottle: useInventoryItem,
         drinkWater: (itemId, revision) => {
             useInventoryItem({ type: 'drink-water', itemId, revision });
         },

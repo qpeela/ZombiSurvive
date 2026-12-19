@@ -20,7 +20,7 @@ test('one bottle after shutoff: boil, restart, use the tablet, boil again and lo
     seed.savePosition(workshopWater.item.position, 25 * hour);
     seed.close();
     const item = name => page.getByRole('button', { name: new RegExp('^Переместить: ' + name) });
-    const rain = item('Дождевая вода');
+    const rain = item('Техническая вода');
     const clean = item('Бутылка воды');
     const tablet = item('Таблетка для воды');
     const boil = page.getByRole('menuitem', { name: 'Вскипятить на очаге' });
@@ -81,7 +81,7 @@ test('one bottle after shutoff: boil, restart, use the tablet, boil again and lo
         await startBoiling();
         await host.hold(true);
         await rain.hover();
-        await expect(details).toHaveText('Дождевая вода');
+        await expect(details).toHaveText('Техническая вода');
         await page.screenshot({ path: testInfo.outputPath('boiling.png') });
         await cancel.click();
         await host.hold(false);

@@ -1,5 +1,6 @@
 import {
     deadwood,
+    forestSpring,
     groceryStore,
     medicalOutpost,
     pickupSettings,
@@ -20,7 +21,7 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const pointSites = [deadwood, workshopHearth].map(({ id, name, position }) => ({
+const pointSites = [deadwood, workshopHearth, forestSpring].map(({ id, name, position }) => ({
     id,
     name,
     chunkX: chunkCoordinate(position.xMeters),
@@ -402,7 +403,7 @@ export const createVisitedMap = ({
             const entered = entrySites.find(site => {
                 if (discovered.has(site.id)) return false;
 
-                if (site.id === deadwood.id || site.id === workshopHearth.id)
+                if (pointSites.some(point => point.id === site.id))
                     return site.id === nearbyPointId;
 
                 return isInside(nextPosition, site);

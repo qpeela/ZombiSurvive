@@ -1,4 +1,5 @@
 import {
+    forestSpring,
     fridge,
     garden,
     groceryCrate,
@@ -70,6 +71,7 @@ import {
     playerHands,
     playerInventory,
     prepareWater,
+    springBottle,
     transferWeapon,
     waterGarden,
     worldObstacles,
@@ -98,6 +100,12 @@ export const canReachSource = (
         obstacles: worldObstacles(chunks, snapshot.workshop),
     });
 };
+
+const waterSources = {
+    'fill-bottle': workshopTap,
+    'collect-rain': rainBarrel,
+    'collect-spring': forestSpring,
+} satisfies Record<FillBottleCommand['type'], { readonly position: WorldPosition }>;
 
 const crates = [
     { storageId: fridge.id, position: fridge.position, stockId: fridge.stock.itemId },
@@ -385,23 +393,28 @@ export class LocalWorldPickup {
                 continue;
             }
 
-            if (command.type === 'fill-bottle' || command.type === 'collect-rain') {
-                const isRainwater = command.type === 'collect-rain';
+            if (
+                command.type === 'fill-bottle' ||
+                command.type === 'collect-rain' ||
+                command.type === 'collect-spring'
+            ) {
+                const isBarrel = command.type === 'collect-rain';
+                const isTap = command.type === 'fill-bottle';
                 const stockMs = sources.rainStockMs ?? 0;
-                const available = isRainwater
-                    ? stockMs >= rainBarrel.rainMsPerServing
-                    : sources.isTapRunning;
-                const source = isRainwater ? rainBarrel : workshopTap;
-                if (!available || !canReachSource(snapshot, source.position)) continue;
+                if (isTap && !sources.isTapRunning) continue;
+                if (isBarrel && stockMs < rainBarrel.rainMsPerServing) continue;
+
+                const source = waterSources[command.type];
+                if (!canReachSource(snapshot, source.position, sources.chunks)) continue;
 
                 const filled = fillBottle({
                     locations: next,
                     playerId,
                     itemId: command.itemId,
                     revision: command.revision,
-                    isRainwater,
+                    isRainwater: !isTap,
                 });
-                if (isRainwater && filled !== next)
+                if (isBarrel && filled !== next)
                     sources.rainStockMs = stockMs - rainBarrel.rainMsPerServing;
                 next = filled;
 
@@ -474,6 +487,10 @@ export class LocalWorldPickup {
                 continue;
             }
 
+            // The empty bottle is a projection of the two expired records until pickup commits.
+            const pickupLocation = location.type === 'expired' ? springBottle(next) : location;
+            if (pickupLocation === null || pickupLocation.item.itemId !== command.itemId) continue;
+
             const corpse =
                 location.type === 'corpse'
                     ? this.corpses.find(candidate => {
@@ -487,28 +504,28 @@ export class LocalWorldPickup {
                     ? crates.find(candidate => candidate.storageId === location.storageId)
                     : undefined;
             const sourcePosition =
-                location.type === 'ground'
-                    ? location.item.position
+                pickupLocation.type === 'ground'
+                    ? pickupLocation.item.position
                     : (corpse?.position ?? storage?.position ?? snapshot.player.position);
             const picked = pickUpItem({
                 powerCutoffMs: this.powerCutoffMs,
                 worldTimeMs: snapshot.worldTimeMs ?? 0,
                 ...(corpse === undefined ? {} : { corpse }),
                 ...(storage === undefined ? {} : { storage }),
-                location,
+                location: pickupLocation,
                 player: snapshot.player,
                 itemId: command.itemId,
                 obstacles: worldObstacles(
                     loadWorldChunks({
                         positions: [snapshot.player.position, sourcePosition],
-                        previousChunks: [],
+                        previousChunks: sources.chunks ?? [],
                     }),
                     snapshot.workshop,
                 ),
                 items,
             });
 
-            if (picked !== location)
+            if (picked !== pickupLocation)
                 next = next.map(candidate => (candidate === location ? picked : candidate));
         }
 
@@ -661,8 +678,16 @@ export class LocalWorldPickup {
                 item.position.xMeters - position.xMeters,
                 item.position.yMeters - position.yMeters,
             );
-        const ground = this.locations
-            .filter(location => location.type === 'ground')
+        const groundItems = this.locations.filter(location => location.type === 'ground');
+        if (
+            distance({ position: forestSpring.bottlePosition }) <=
+            worldLootSettings.visibilityMeters
+        ) {
+            const bottle = springBottle(this.locations);
+            if (bottle !== null) groundItems.push(bottle);
+        }
+
+        const ground = groundItems
             .filter(location => distance(location.item) <= worldLootSettings.visibilityMeters)
             .sort((first, second) => distance(first.item) - distance(second.item))[0];
         const playerId = movement.player.playerId;

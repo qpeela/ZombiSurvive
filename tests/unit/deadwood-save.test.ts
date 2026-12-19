@@ -7,6 +7,7 @@ import type { Client } from '@colyseus/core';
 import {
     corpseSettings,
     deadwood,
+    forestSpring,
     workshopCrate,
     workshopHearth,
     workshopWater,
@@ -17,7 +18,7 @@ import {
     pickupStateRequest,
     protocolVersion,
 } from '@zombi-survive/protocol';
-import { stepChopping, transferWeapon } from '@zombi-survive/simulation';
+import { springBottle, stepChopping, transferWeapon } from '@zombi-survive/simulation';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
@@ -488,3 +489,122 @@ test('death, respawn and 24 hours of stopped host time lose the bundle but keep 
         rmSync(folder, { recursive: true, force: true });
     }
 });
+
+test.each(['success', 'pickup failure', 'fill failure', 'death'])(
+    'two tabs recover and fill only one spring bottle, published after SQLite commit (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { locations } = oldWorld(path);
+        const { itemId } = workshopWater.item;
+        const isDying = outcome === 'death';
+        const seed = new SoloWorldStore(path);
+        const manifest = [...locations, ...chunkLootForKey('1,1').map(initialChunkLootLocation)];
+        const lost = manifest.map(location => {
+            const { item } = location;
+            if (item.kind !== 'waterBottle') return location;
+
+            return {
+                type: 'expired',
+                item: { kind: item.kind, itemId: item.itemId, revision: 3, servings: 1 },
+            } as const;
+        });
+        seed.saveCombat(
+            isDying ? { health: 1, bleedingTicks: 2, cooldownTicks: 0 } : seed.initialCombat,
+            lost,
+            forestSpring.position,
+        );
+        seed.close();
+
+        const isPickupFailure = outcome === 'pickup failure';
+        const isFillFailure = outcome === 'fill failure';
+        if (isPickupFailure || isFillFailure) {
+            const database = new DatabaseSync(path);
+            const condition = isFillFailure
+                ? "WHEN instr(NEW.item_location,'isRainwater') > 0"
+                : '';
+            database.exec(
+                `CREATE TRIGGER reject_spring BEFORE UPDATE OF item_location ON solo_world ${condition} BEGIN SELECT RAISE(ABORT, 'spring failure'); END`,
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, snapshot } = openRoom(store);
+        try {
+            const first = tab('first');
+            const second = tab('second');
+            const compete = (type: 'pickup-item' | 'collect-spring') => {
+                send.mockClear();
+                const command = { type, protocolVersion, inventoryVersion, itemId, revision: 4 };
+                for (const client of [first, second]) handlers.get(type)?.(client, command);
+                step();
+                expect(send).not.toHaveBeenCalled();
+            };
+            const bottles = (client: Client) =>
+                snapshot(client).items.filter(item => item.kind === 'waterBottle');
+            const empty = { kind: 'waterBottle', itemId, servings: 0, revision: 4 };
+            const filled = { ...empty, revision: 5, servings: 1, isRainwater: true };
+            compete('pickup-item');
+            expect(snapshot(second).groundItem).toMatchObject(empty);
+            expect(bottles(first)).toEqual([]);
+            vi.advanceTimersByTime(1);
+            if (!isPickupFailure) {
+                expect(snapshot(first).groundItem).toBeNull();
+                expect(bottles(second)).toMatchObject([empty]);
+                compete('collect-spring');
+                expect(bottles(first)).toMatchObject([empty]);
+                vi.advanceTimersByTime(1);
+            }
+
+            if (isPickupFailure || isFillFailure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'spring failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(bottles(second)).toMatchObject(isPickupFailure ? [] : [empty]);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(bottles(first)).toMatchObject(isDying ? [] : [filled]);
+                expect(bottles(second)).toEqual(bottles(first));
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const current = store.initialItemLocations.filter(
+                ({ item, type }) => item.kind === 'waterBottle' && type !== 'expired',
+            );
+            if (isPickupFailure) {
+                expect(current).toEqual([]);
+                expect(springBottle(store.initialItemLocations)?.item).toMatchObject(empty);
+            } else {
+                const expected = isFillFailure ? empty : filled;
+                expect(current).toMatchObject([
+                    { type: isDying ? 'corpse' : 'container', item: expected },
+                ]);
+                expect(springBottle(store.initialItemLocations)).toBeNull();
+            }
+
+            if (isDying) {
+                const deadline = store.initialCorpses[0]?.expiresAtMs;
+                if (deadline === undefined) throw new Error('Missing corpse');
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                store.close();
+                store = new SoloWorldStore(path, () => deadline - 1);
+                expect(springBottle(store.initialItemLocations)).toBeNull();
+                store.close();
+                store = new SoloWorldStore(path, () => deadline);
+                expect(store.initialWorldTimeMs).toBe(startMs + 6000);
+                expect(springBottle(store.initialItemLocations)?.item).toMatchObject({
+                    ...empty,
+                    revision: 6,
+                });
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);

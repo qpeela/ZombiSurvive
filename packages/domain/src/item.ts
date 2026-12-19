@@ -20,6 +20,7 @@ export type WaterBottle = {
     readonly itemId: string;
     readonly kind: 'waterBottle';
     readonly servings: 0 | 1;
+    /** Legacy save and wire flag for untreated water, from either the barrel or the spring. */
     readonly isRainwater?: true;
     /** Content revision for refills and treatment. Original bottles predate this field. */
     readonly revision?: number;
