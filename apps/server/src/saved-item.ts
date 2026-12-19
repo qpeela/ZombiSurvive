@@ -2,6 +2,7 @@ import {
     ammoSettings,
     clubMaxDurability,
     deadwood,
+    farmstead,
     fridge,
     garden,
     groceryCrate,
@@ -140,9 +141,14 @@ const readKnownItem = (
         return { kind, itemId };
     }
 
-    if (kind === 'apple' || kind === 'stew' || kind === 'tomato') {
+    if (kind === 'apple' || kind === 'stew' || kind === 'tomato' || kind === 'potato') {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
-        const isKnown = worldLoot.get(itemId)?.kind === (kind === 'tomato' ? 'seeds' : 'apple');
+        const source = worldLoot.get(itemId)?.kind;
+        const expectedSource = kind === 'tomato' ? 'seeds' : 'apple';
+        const isKnown =
+            kind === 'potato'
+                ? farmstead.rows.some(row => row.id === restockPointId(itemId))
+                : source === expectedSource;
         const isTime =
             typeof harvestedAtWorldMs === 'number' &&
             Number.isSafeInteger(harvestedAtWorldMs) &&
@@ -303,7 +309,7 @@ export const readSavedItems = (
     const saved: unknown = JSON.parse(value);
     if (!Array.isArray(saved)) return invalidItem();
     const restocked: GroundItem[] = [];
-    let bundles = 0;
+    let gathered = 0;
     const originalItems = new Map(worldLoot.map(item => [item.itemId, item]));
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
@@ -312,10 +318,12 @@ export const readSavedItems = (
         const pointId = restockPointId(itemId);
         if (pointId === null) continue;
 
-        if (pointId === deadwood.id) {
-            if (entry['item']['kind'] !== 'firewood') return invalidItem();
+        const isPotatoRow = farmstead.rows.some(row => row.id === pointId);
+        if (pointId === deadwood.id || isPotatoRow) {
+            const expectedKind = isPotatoRow ? 'potato' : 'firewood';
+            if (entry['item']['kind'] !== expectedKind) return invalidItem();
 
-            bundles++;
+            gathered++;
             continue;
         }
 
@@ -327,7 +335,7 @@ export const readSavedItems = (
 
         restocked.push({ ...point, itemId });
     }
-    const finiteItemCount = 4 + worldLoot.length + restocked.length + bundles;
+    const finiteItemCount = 4 + worldLoot.length + restocked.length + gathered;
     const hasCompleteManifest = saved.length === finiteItemCount + 1;
     const hasConsumedBandage = isConsumableBandage && saved.length === finiteItemCount;
     if (!hasCompleteManifest && !hasConsumedBandage) return invalidItem();
@@ -401,7 +409,8 @@ export const readSavedItems = (
         } else if (entry['type'] === 'consumed') {
             if (
                 !(
-                    (item.kind === 'firewood' && entry['storageId'] === undefined) ||
+                    ((item.kind === 'firewood' || item.kind === 'potato') &&
+                        entry['storageId'] === undefined) ||
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
                         item.kind === 'tomato' ||

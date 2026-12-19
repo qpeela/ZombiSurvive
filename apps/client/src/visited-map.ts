@@ -1,5 +1,6 @@
 import {
     deadwood,
+    farmstead,
     forestSpring,
     groceryStore,
     medicalOutpost,
@@ -33,7 +34,7 @@ const pointSites = [deadwood, workshopHearth, forestSpring].map(({ id, name, pos
         heightMeters: 2 * pickupSettings.rangeMeters,
     },
 }));
-const entrySites = [groceryStore, ...residentialStreet, ...pointSites];
+const entrySites = [groceryStore, farmstead, ...residentialStreet, ...pointSites];
 const mapLandmarks = [...worldLandmarks, ...pointSites];
 const isInside = (
     { xMeters, yMeters }: WorldPosition,

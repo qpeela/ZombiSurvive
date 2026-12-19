@@ -433,10 +433,13 @@ export class WorldTerrain {
                     .fillStyle(0xd1c4a1)
                     .fillRect(crateX - 3, crateY + 4, 6, 4);
             }
+            const isFarmstead = landmark.id === 'farmstead';
             this.drawLabel({
                 chunk,
-                x: x + (floor.widthMeters * pixelsPerMeter) / 2,
-                y: y - 22,
+                x: isFarmstead
+                    ? 480 + entrance.xMeters * pixelsPerMeter
+                    : x + (floor.widthMeters * pixelsPerMeter) / 2,
+                y: y - (isFarmstead ? 32 : 22),
                 name: landmark.name,
             });
         }

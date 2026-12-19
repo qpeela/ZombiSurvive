@@ -78,6 +78,7 @@ export class LocalWorldRoom extends Room {
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
     private readonly firewoodClients = new WeakSet<Client>();
+    private readonly potatoClients = new WeakSet<Client>();
     private readonly repair = new LocalWorldRepair();
     private readonly treatment = new LocalWorldTreatment();
     private readonly rest = new LocalWorldRest();
@@ -281,6 +282,7 @@ export class LocalWorldRoom extends Room {
         });
         const pickupSnapshot = (client: Client, snapshot: MovementSnapshot): PickupSnapshot => {
             const supportsFirewood = this.firewoodClients.has(client);
+            const supportsPotato = this.potatoClients.has(client);
             const { xMeters, yMeters } = snapshot.player.position;
             const isNearPile =
                 Math.hypot(
@@ -291,8 +293,12 @@ export class LocalWorldRoom extends Room {
             return {
                 ...this.pickup.snapshot(snapshot, {
                     supportsFirewood,
+                    supportsPotato,
                     chunks: movement.loadedChunks(),
                 }),
+                ...(supportsPotato && options.soloStore !== undefined
+                    ? this.lootTimers.potatoRowsNear(snapshot.player.position)
+                    : {}),
                 ...(supportsFirewood && isNearPile && options.soloStore !== undefined
                     ? {
                           deadwood: {
@@ -385,6 +391,7 @@ export class LocalWorldRoom extends Room {
             'eat-ration',
             'eat-tomato',
             'discard-tomato',
+            'discard-potato',
             'eat-stew',
             'discard-stew',
             'eat-apple',
@@ -395,6 +402,7 @@ export class LocalWorldRoom extends Room {
             'prepare-water',
             'plant-seeds',
             'harvest-tomato',
+            'harvest-potato',
             'water-garden',
             'light-hearth',
             'craft-bandage',
@@ -617,6 +625,7 @@ export class LocalWorldRoom extends Room {
             const stockMs = stockAt(this.worldTimeMs);
             const sources = {
                 ...this.cooking.snapshot(),
+                lootTimers: this.lootTimers,
                 isTapRunning: isWaterAvailable,
                 rainStockMs: stockMs,
                 workshop: nextWorkshop,
@@ -638,6 +647,7 @@ export class LocalWorldRoom extends Room {
                     const result =
                         kind === 'eat-tomato' ||
                         kind === 'discard-tomato' ||
+                        kind === 'discard-potato' ||
                         kind === 'eat-apple' ||
                         kind === 'discard-apple' ||
                         kind === 'eat-stew' ||
@@ -1022,13 +1032,12 @@ export class LocalWorldRoom extends Room {
                 throw new Error('Failed to save the returning player.');
             this.offlineVulnerabilityTicks = 0;
         }
-        if (
-            typeof options === 'object' &&
-            options !== null &&
-            'firewood' in options &&
-            options.firewood === true
-        )
-            this.firewoodClients.add(client);
+        if (typeof options === 'object' && options !== null) {
+            if ('firewood' in options && options.firewood === true)
+                this.firewoodClients.add(client);
+
+            if ('potato' in options && options.potato === true) this.potatoClients.add(client);
+        }
 
         this.movement?.join(client.sessionId, playerId);
         this.pickup.initializePlayer(playerId);

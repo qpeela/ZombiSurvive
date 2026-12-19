@@ -59,6 +59,7 @@ export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
 export type GardenCommand = Omit<UseBandageCommand, 'type'> &
     (
         | { readonly type: 'plant-seeds' | 'harvest-tomato' }
+        | { readonly type: 'harvest-potato'; readonly revision: number }
         | { readonly type: 'water-garden'; readonly revision: number; readonly cropId?: string }
     );
 export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
@@ -71,7 +72,7 @@ export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly revision: number;
 };
 export type AppleCommand = Omit<UseBandageCommand, 'type'> & {
-    readonly type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`;
+    readonly type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}` | 'discard-potato';
 };
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
@@ -120,6 +121,10 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly potatoRows?: readonly {
+        readonly rowId: string;
+        readonly readyAtWorldMs: number;
+    }[];
     readonly deadwood?: {
         readonly readyAtWorldMs: number;
         readonly isChopping: boolean;
@@ -159,7 +164,12 @@ const isItem = (value: unknown): value is Item => {
         if (value['kind'] !== 'club' || !isNonNegativeInteger(durability)) return false;
     }
 
-    if (value['kind'] === 'apple' || value['kind'] === 'stew' || value['kind'] === 'tomato') {
+    if (
+        value['kind'] === 'apple' ||
+        value['kind'] === 'stew' ||
+        value['kind'] === 'tomato' ||
+        value['kind'] === 'potato'
+    ) {
         const harvested = value['harvestedAtWorldMs'];
         const chilled = value['chilledAtWorldMs'];
         if (!isNonNegativeInteger(harvested)) return false;
@@ -311,6 +321,7 @@ export const isGardenCommand = (value: unknown): value is GardenCommand =>
     isId(value['itemId']) &&
     (value['type'] === 'plant-seeds' ||
         value['type'] === 'harvest-tomato' ||
+        (value['type'] === 'harvest-potato' && isNonNegativeInteger(value['revision'])) ||
         (value['type'] === 'water-garden' &&
             isNonNegativeInteger(value['revision']) &&
             (value['cropId'] === undefined || isId(value['cropId']))));
@@ -340,6 +351,7 @@ export const isAppleCommand = (value: unknown): value is AppleCommand =>
         value['type'] === 'discard-apple' ||
         value['type'] === 'eat-tomato' ||
         value['type'] === 'discard-tomato' ||
+        value['type'] === 'discard-potato' ||
         value['type'] === 'eat-stew' ||
         value['type'] === 'discard-stew') &&
     value['protocolVersion'] === protocolVersion &&
@@ -484,6 +496,19 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
             if (corpseIds.has(corpse['corpseId'])) return false;
             corpseIds.add(corpse['corpseId']);
             ids.push(...loot.map((item: Item) => item.itemId));
+        }
+    }
+
+    const rows = value['potatoRows'];
+    if (rows !== undefined) {
+        if (!Array.isArray(rows) || rows.length > 128) return false;
+        const rowIds = new Set<string>();
+        for (const row of rows as unknown[]) {
+            if (!isRecord(row) || !isId(row['rowId'])) return false;
+            if (!isNonNegativeInteger(row['readyAtWorldMs']) || rowIds.has(row['rowId']))
+                return false;
+
+            rowIds.add(row['rowId']);
         }
     }
 

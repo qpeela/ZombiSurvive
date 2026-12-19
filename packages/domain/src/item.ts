@@ -35,6 +35,7 @@ export type AppleItem = {
     readonly chilledAtWorldMs?: number;
 };
 export type TomatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'tomato' };
+export type PotatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'potato' };
 export type StewItem = Omit<AppleItem, 'kind'> & { readonly kind: 'stew' };
 export type ClubItem = {
     readonly itemId: string;
@@ -48,6 +49,7 @@ export type Item =
     | SeedsItem
     | ClubItem
     | TomatoItem
+    | PotatoItem
     | StewItem
     | AppleItem
     | BandageItem

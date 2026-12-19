@@ -1,6 +1,8 @@
-import { forestSpring } from '@zombi-survive/content';
+import { farmstead, forestSpring } from '@zombi-survive/content';
 import type { WorldChunk } from '@zombi-survive/domain';
 import type { GameObjects, Scene } from 'phaser';
+
+const trail = [...forestSpring.trail, ...farmstead.trail];
 
 // The trail bends at the chunk seam, so each section is drawn and released with its terrain.
 export const drawForestTrail = ({
@@ -12,7 +14,6 @@ export const drawForestTrail = ({
     chunk: WorldChunk;
     pixelsPerMeter: number;
 }): void => {
-    const { trail } = forestSpring;
     for (const [index, from] of trail.entries()) {
         const to = trail[index + 1];
         if (to === undefined) break;
@@ -107,5 +108,14 @@ export const createSpringMarker = (scene: Scene): GameObjects.Container => {
         })
         .setOrigin(0.5);
 
-    return scene.add.container(0, 0, [pool, label]).setVisible(false);
+    const sign = scene.add
+        .text(-48, 57, 'К хутору ↙', {
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            color: '#f0d195',
+            backgroundColor: '#30251c',
+        })
+        .setOrigin(0.5);
+
+    return scene.add.container(0, 0, [pool, label, sign]).setVisible(false);
 };

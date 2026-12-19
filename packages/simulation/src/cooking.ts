@@ -2,7 +2,7 @@ import { burner, workshopHearth } from '@zombi-survive/content';
 import type { ItemLocation, WorkshopState } from '@zombi-survive/domain';
 
 import { hearthRemainingMs } from './hearth.ts';
-import { isAppleSpoiled } from './needs.ts';
+import { isFoodSpoiled } from './needs.ts';
 import { drinkingBottle, findRainBottle } from './water.ts';
 
 type Kitchen = { readonly workshop: WorkshopState; readonly locations: readonly ItemLocation[] };
@@ -56,7 +56,7 @@ export const stepCooking = ({
 
     const apple = locations.find(location => location.item.itemId === itemId);
     if (apple?.type !== 'container' || apple.playerId !== playerId) return null;
-    if (apple.item.kind !== 'apple' || isAppleSpoiled(apple.item, worldTimeMs)) return null;
+    if (apple.item.kind !== 'apple' || isFoodSpoiled(apple.item, worldTimeMs)) return null;
 
     const bottle = locations.find(location => location.item.itemId === bottleId);
     if (bottle?.type !== 'container' || bottle.playerId !== playerId) return null;

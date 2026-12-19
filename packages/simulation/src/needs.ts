@@ -11,6 +11,7 @@ import {
     type WorldWeather,
 } from '@zombi-survive/content';
 import type {
+    Item,
     ItemLocation,
     PlayerNeeds,
     StaminaEffects,
@@ -158,7 +159,11 @@ export const eatRation = ({ needs, locations, itemId, playerId }: ConsumeSupply)
     };
 };
 
-type Harvest = { readonly harvestedAtWorldMs: number; readonly chilledAtWorldMs?: number };
+type Harvest = {
+    readonly kind?: Item['kind'];
+    readonly harvestedAtWorldMs: number;
+    readonly chilledAtWorldMs?: number;
+};
 
 /** Credit only the saved fraction of time spent in cold storage, once on removal. */
 export const effectiveHarvestMs = (
@@ -173,13 +178,22 @@ export const effectiveHarvestMs = (
     return item.harvestedAtWorldMs + coldMs - Math.ceil(coldMs / fridge.agingDivisor);
 };
 
-export const isAppleSpoiled = (
+export const foodSpoilsAtWorldMs = (
     item: Harvest,
     worldTimeMs: number,
     powerCutoffMs?: number,
-): boolean =>
-    worldTimeMs - effectiveHarvestMs(item, worldTimeMs, powerCutoffMs) >=
-    hungerSettings.appleShelfLifeMs;
+): number => {
+    const shelfLifeMs =
+        item.kind === 'potato' ? hungerSettings.potatoShelfLifeMs : hungerSettings.appleShelfLifeMs;
+
+    return effectiveHarvestMs(item, worldTimeMs, powerCutoffMs) + shelfLifeMs;
+};
+
+export const isFoodSpoiled = (
+    item: Harvest,
+    worldTimeMs: number,
+    powerCutoffMs?: number,
+): boolean => worldTimeMs >= foodSpoilsAtWorldMs(item, worldTimeMs, powerCutoffMs);
 
 export const useApple = ({
     needs,
@@ -190,7 +204,7 @@ export const useApple = ({
     kind,
 }: ConsumeSupply & {
     readonly worldTimeMs: number;
-    readonly kind: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`;
+    readonly kind: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}` | 'discard-potato';
 }): Consumption => {
     const apple = locations.find(location => location.item.itemId === itemId);
     if (apple?.type !== 'container' || apple.playerId !== playerId) return { needs, locations };
@@ -198,11 +212,12 @@ export const useApple = ({
     const { item } = apple;
     if (!('harvestedAtWorldMs' in item)) return { needs, locations };
     const isDiscard = kind === `discard-${item.kind}`;
-    if (!isDiscard && kind !== `eat-${item.kind}`) return { needs, locations };
+    const isMeal = item.kind !== 'potato' && kind === `eat-${item.kind}`;
+    if (!isDiscard && !isMeal) return { needs, locations };
 
     const relief =
         item.kind === 'stew' ? hungerSettings.stewReliefMs : hungerSettings.appleReliefMs;
-    if (isAppleSpoiled(item, worldTimeMs) !== isDiscard) return { needs, locations };
+    if (isFoodSpoiled(item, worldTimeMs) !== isDiscard) return { needs, locations };
 
     return {
         needs: isDiscard ? needs : { ...needs, hungerMs: Math.max(0, needs.hungerMs - relief) },

@@ -1,5 +1,7 @@
-import { deadwood, workshopCrate } from '@zombi-survive/content';
-import type { GroundItem, ItemLocation } from '@zombi-survive/domain';
+import { deadwood, farmstead, workshopCrate } from '@zombi-survive/content';
+import { type GroundItem, type ItemLocation, restockPointId } from '@zombi-survive/domain';
+
+const gatheredSources = [deadwood, ...farmstead.rows];
 
 const invalid = (): never => {
     throw new Error('Solo save contains invalid loot restock timers.');
@@ -27,7 +29,7 @@ export const readSavedRestocks = (
             )
             .map(point => point.itemId),
     );
-    known.add(deadwood.id);
+    for (const source of gatheredSources) known.add(source.id);
     const timers = new Map<string, number>();
     for (const entry of parsed as unknown[]) {
         if (!Array.isArray(entry) || entry.length !== 2) return invalid();
@@ -41,27 +43,30 @@ export const readSavedRestocks = (
     return timers;
 };
 
-/** A bundle keeps its canonical instance ID even after corpse expiry. */
-export const validateDeadwoodSave = ({
+/** Each harvested source keeps its latest instance ID even after corpse expiry. */
+export const validateGatheredItems = ({
     locations,
     restocks,
 }: {
     locations: readonly ItemLocation[];
     restocks: ReadonlyMap<string, number>;
 }): void => {
-    const deadline = restocks.get(deadwood.id);
-    let latest: number | undefined;
+    const latest = new Map<string, number>();
     for (const { item } of locations) {
-        if (item.kind !== 'firewood') continue;
+        if (item.kind !== 'firewood' && item.kind !== 'potato') continue;
 
+        const source = restockPointId(item.itemId);
+        if (source === null) return invalid();
         const time = Number(item.itemId.split(':').at(-1));
         // The saved deadline survives later changes to the replenishment interval.
         if (time <= 0) invalid();
 
-        latest = Math.max(latest ?? 0, time);
+        latest.set(source, Math.max(latest.get(source) ?? 0, time));
     }
 
-    if (deadline !== latest) invalid();
+    for (const { id } of gatheredSources) {
+        if (restocks.get(id) !== latest.get(id)) invalid();
+    }
 };
 
 export const writeSavedRestocks = (

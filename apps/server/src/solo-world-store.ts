@@ -57,7 +57,7 @@ import { readSavedCorpses } from './saved-corpse.ts';
 import { readSavedItem, readSavedItems, writeSavedItems } from './saved-item.ts';
 import {
     readSavedRestocks,
-    validateDeadwoodSave,
+    validateGatheredItems,
     writeSavedRestocks,
 } from './saved-loot-restock.ts';
 import {
@@ -666,7 +666,7 @@ export class SoloWorldStore {
                 ],
                 this.lootPoints(),
             );
-            validateDeadwoodSave({
+            validateGatheredItems({
                 locations: this.initialItemLocations,
                 restocks: this.initialLootRestocks,
             });

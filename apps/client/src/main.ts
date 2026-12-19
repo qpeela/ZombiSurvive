@@ -52,7 +52,7 @@ import {
     getDaylightPhase,
     getWorldWeather,
     hearthRemainingMs,
-    isAppleSpoiled,
+    isFoodSpoiled,
     isWarmedByHearth,
     placeInventoryItem,
     repairAmount,
@@ -79,6 +79,7 @@ import {
 } from './nearby-loot';
 import { createOutingJournal } from './outing-journal';
 import { createPlayerProfileControls } from './player-profile';
+import { potatoHarvestReason, readPotatoRows } from './potato-field';
 import { createRestHud } from './rest-hud';
 import { createVisitedMap } from './visited-map';
 import { formatWorldTime } from './world-clock';
@@ -185,6 +186,7 @@ const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
 const harvestButton = document.querySelector<HTMLButtonElement>('#harvest');
 const plotLabel = document.querySelector<HTMLElement>('#garden-status');
+const potatoLabel = document.querySelector<HTMLElement>('#potato-status');
 const springLabel = document.querySelector<HTMLElement>('#spring-status');
 const deadwoodLabel = document.querySelector<HTMLElement>('#deadwood-status');
 const hearthLabel = document.querySelector<HTMLElement>('#hearth-status');
@@ -302,6 +304,7 @@ if (
     !inventorySelector ||
     !harvestButton ||
     !plotLabel ||
+    !potatoLabel ||
     !springLabel ||
     !deadwoodLabel ||
     !hearthLabel ||
@@ -694,8 +697,18 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         ];
     }
 
-    if (kind === 'apple' || kind === 'stew' || kind === 'tomato') {
-        const isSpoiled = isAppleSpoiled(item, confirmedWorldTimeMs);
+    if (kind === 'apple' || kind === 'stew' || kind === 'tomato' || kind === 'potato') {
+        const isSpoiled = isFoodSpoiled(item, confirmedWorldTimeMs);
+        const discard: InventoryContextAction = {
+            id: 'discard',
+            label: 'Выбросить',
+            unavailable: null,
+            run: () => {
+                if (lifeState === 'alive') connection.useApple(itemId, `discard-${kind}`);
+            },
+        };
+        if (kind === 'potato') return isSpoiled ? [discard] : [];
+
         const eat: InventoryContextAction = {
             id: 'eat',
             label: 'Съесть',
@@ -706,17 +719,7 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         };
         if (!isSpoiled) return kind === 'apple' ? [eat, cookingAction(itemId)] : [eat];
 
-        return [
-            eat,
-            {
-                id: 'discard',
-                label: 'Выбросить',
-                unavailable: null,
-                run: () => {
-                    if (lifeState === 'alive') connection.useApple(itemId, `discard-${kind}`);
-                },
-            },
-        ];
+        return [eat, discard];
     }
 
     if (kind === 'ration') {
@@ -943,6 +946,21 @@ const updatePickup = (): void => {
         if (springLabel.textContent !== message) springLabel.textContent = message;
     }
 
+    const position = confirmedPosition;
+    const row = scene.potatoRows.find(candidate =>
+        isWithinPickupRange(position, candidate.position),
+    );
+    potatoLabel.hidden = row === undefined || lifeState !== 'alive' || !scene.canSee(row.position);
+    if (!potatoLabel.hidden && row !== undefined) {
+        const reason = potatoHarvestReason({
+            readyAtWorldMs: row.readyAtWorldMs,
+            worldTimeMs: confirmedWorldTimeMs,
+            items: inventoryItems,
+        });
+        const message = `${row.name} · ${reason ?? 'E — собрать картофель'}`;
+        if (potatoLabel.textContent !== message) potatoLabel.textContent = message;
+    }
+
     deadwoodLabel.hidden =
         !isAtDeadwood(confirmedPosition) ||
         lifeState !== 'alive' ||
@@ -1018,6 +1036,18 @@ const worldContext = createWorldContext({
                 id: storage.storageId,
                 position: storage.position,
                 label: storageName(storage.storageId),
+                item: null,
+            });
+        }
+
+        for (const row of scene.potatoRows) {
+            targets.push({
+                kind: 'harvest-potato',
+                id: `${row.id}:${String(row.readyAtWorldMs)}`,
+                itemId: row.id,
+                revision: row.readyAtWorldMs,
+                position: row.position,
+                label: `${row.name} · ${String(itemDefinitions.potato.weightGrams)} г`,
                 item: null,
             });
         }
@@ -1110,6 +1140,15 @@ const worldContext = createWorldContext({
                     item,
                     canReachLoot,
                 );
+            } else if (source.kind === 'harvest-potato') {
+                reason = potatoHarvestReason({
+                    readyAtWorldMs: source.revision,
+                    worldTimeMs: confirmedWorldTimeMs,
+                    items: inventoryItems,
+                });
+                const isGrowing = source.revision > confirmedWorldTimeMs;
+                if (isGrowing && reason !== null)
+                    reason = `Часть клубней осталась в земле. ${reason}`;
             } else if (source.kind === 'chop-firewood') {
                 reason = choppingReason();
             } else if (source.kind === 'light-hearth') {
@@ -1157,6 +1196,8 @@ const worldContext = createWorldContext({
         else if (kind === 'chop-firewood') {
             if (hands?.kind === 'axe')
                 connection.chopFirewood({ itemId: hands.itemId, readyAtWorldMs: Number(id) });
+        } else if (kind === 'harvest-potato') {
+            connection.harvestPotato({ itemId: source.itemId, revision: source.revision });
         } else if (kind === 'light-hearth') {
             const { itemId, revision } = source;
             if (itemId !== undefined) connection.lightHearth({ itemId, revision });
@@ -1201,7 +1242,7 @@ const updateWorldTime = (worldTimeMs?: number): void => {
     const expired = inventoryItems.some(
         item =>
             'harvestedAtWorldMs' in item &&
-            isAppleSpoiled(item, previous) !== isAppleSpoiled(item, confirmedWorldTimeMs),
+            isFoodSpoiled(item, previous) !== isFoodSpoiled(item, confirmedWorldTimeMs),
     );
     if (expired) inventoryUi.update(inventoryItems, lifeState === 'alive');
 
@@ -1378,6 +1419,8 @@ const connection = createWorldConnection(
         inventoryItems = [];
         plot = undefined;
         scene.gardenCrop = undefined;
+        scene.potatoRows = [];
+        potatoLabel.hidden = true;
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
@@ -1442,6 +1485,7 @@ const connection = createWorldConnection(
         pile = snapshot.deadwood;
         scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
         scene.gardenCrop = snapshot.gardenCrop;
+        scene.potatoRows = readPotatoRows(snapshot.potatoRows);
         cropId = snapshot.gardenCrop?.itemId ?? garden.seeds.itemId;
         plot =
             snapshot.gardenStatus === undefined

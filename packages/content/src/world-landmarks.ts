@@ -211,6 +211,34 @@ export const forestSpring = Object.freeze({
     ] as const),
 });
 
+// The old ruins occupy the west half of the yard. Both furrows are east of the wall.
+export const farmstead = Object.freeze({
+    id: 'farmstead',
+    name: 'Хутор',
+    chunkX: -1,
+    chunkY: 2,
+    entrance: Object.freeze({ xMeters: -64, yMeters: 121 }),
+    floor: Object.freeze({ minXMeters: -69, minYMeters: 123, widthMeters: 19, heightMeters: 10 }),
+    trail: Object.freeze([
+        Object.freeze({ xMeters: -53, yMeters: 110 }),
+        Object.freeze({ xMeters: -56, yMeters: 117 }),
+        Object.freeze({ xMeters: -57, yMeters: 123 }),
+    ] as const),
+    maturityMs: 48 * 3_600_000,
+    rows: Object.freeze([
+        Object.freeze({
+            id: 'potato-north',
+            name: 'Северный ряд',
+            position: Object.freeze({ xMeters: -54, yMeters: 126 }),
+        }),
+        Object.freeze({
+            id: 'potato-south',
+            name: 'Южный ряд',
+            position: Object.freeze({ xMeters: -54, yMeters: 130 }),
+        }),
+    ] as const),
+});
+
 const fridgePosition = Object.freeze({ xMeters: -69.5, yMeters: 67 });
 export const fridge = Object.freeze({
     id: 'kitchen-fridge',
@@ -235,6 +263,7 @@ export const storageName = (id: string): string => {
 
 export const worldLandmarks = Object.freeze([
     ...residentialStreet,
+    farmstead,
     groceryStore,
     militaryWarehouse,
     Object.freeze({

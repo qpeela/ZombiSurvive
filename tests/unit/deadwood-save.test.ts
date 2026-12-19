@@ -7,6 +7,7 @@ import type { Client } from '@colyseus/core';
 import {
     corpseSettings,
     deadwood,
+    farmstead,
     forestSpring,
     workshopCrate,
     workshopHearth,
@@ -70,10 +71,13 @@ const openRoom = (store: SoloWorldStore) => {
     });
     const onSaveError = vi.fn();
     const send = vi.fn<(type: string, value: unknown) => void>();
-    const tab = (sessionId: string, supportsFirewood = true) => {
+    const tab = (
+        sessionId: string,
+        capabilities: { firewood?: boolean; potato?: boolean } = { firewood: true, potato: true },
+    ) => {
         const client = { sessionId, auth: playerId, send } as unknown as Client;
         room.clients.push(client);
-        room.onJoin(client, supportsFirewood ? { firewood: true } : undefined);
+        room.onJoin(client, capabilities);
         return client;
     };
     const snapshot = (client: Client) => {
@@ -127,7 +131,7 @@ test.each([false, true])(
             expect(store.initialLootRestocks.has(deadwood.id)).toBe(false);
             const first = tab('first');
             const second = tab('second');
-            const legacy = tab('legacy', false);
+            const legacy = tab('legacy', {});
             const chop = (client: Client, sequence: number) =>
                 handlers.get('chop-firewood')?.(client, {
                     type: 'chop-firewood',
@@ -194,6 +198,125 @@ test.each([false, true])(
             } finally {
                 restored.close();
             }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'two tabs harvest one potato and publish the next deadline with the item (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { locations } = oldWorld(path);
+        const [north, south] = farmstead.rows;
+        const isDying = outcome === 'death';
+        const isFailure = outcome === 'SQLite failure';
+        const seed = new SoloWorldStore(path);
+        const oldLoot = chunkLootForKey('-1,2').map(initialChunkLootLocation);
+        seed.saveCombat(
+            isDying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+            [...locations, ...oldLoot],
+            north.position,
+        );
+        seed.close();
+        if (isFailure) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_harvest BEFORE UPDATE OF loot_restocks ON solo_world WHEN instr(NEW.loot_restocks,'potato-north') > 0 BEGIN SELECT RAISE(ABORT, 'harvest failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, snapshot } = openRoom(store);
+        try {
+            expect(store.initialWorld.position).toEqual(north.position);
+            const first = tab('first');
+            const second = tab('second');
+            const legacy = tab('legacy', { firewood: true });
+            const rows = (deadline: number) => [
+                { rowId: north.id, readyAtWorldMs: deadline },
+                { rowId: south.id, readyAtWorldMs: 0 },
+            ];
+            const potatoes = (client: Client) => {
+                const { items, corpses } = snapshot(client);
+
+                return [...items, ...(corpses ?? []).flatMap(body => body.items)].filter(
+                    item => item.kind === 'potato',
+                );
+            };
+            const command = {
+                type: 'harvest-potato',
+                inventoryVersion,
+                protocolVersion,
+                itemId: north.id,
+                revision: 0,
+            };
+            const harvest = handlers.get(command.type);
+            harvest?.(first, command);
+            harvest?.(second, command);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(first).potatoRows).toEqual(rows(0));
+            expect(potatoes(second)).toEqual([]);
+            vi.advanceTimersByTime(1);
+            const harvestedAtWorldMs = startMs + 3000;
+            const deadline = harvestedAtWorldMs + farmstead.maturityMs;
+            if (isFailure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'harvest failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(snapshot(second).potatoRows).toEqual(rows(0));
+                expect(potatoes(first)).toEqual([]);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(snapshot(first).potatoRows).toEqual(rows(deadline));
+                expect(potatoes(second)).toMatchObject([{ harvestedAtWorldMs }]);
+                expect(snapshot(legacy).potatoRows).toBeUndefined();
+                expect(potatoes(legacy)).toEqual([]);
+                harvest?.(first, command);
+                step();
+                vi.advanceTimersByTime(1);
+                expect(potatoes(first)).toEqual(potatoes(second));
+                expect(potatoes(first)).toHaveLength(1);
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const crop = () =>
+                store.initialItemLocations.filter(({ item }) => item.kind === 'potato');
+            expect(store.initialItemLocations).toEqual(expect.arrayContaining(oldLoot));
+            expect(store.initialLootRestocks.get(north.id)).toBe(isFailure ? undefined : deadline);
+            expect(store.initialLootRestocks.has(south.id)).toBe(false);
+            if (isFailure) {
+                expect(crop()).toEqual([]);
+                return;
+            }
+
+            expect(crop()).toMatchObject([{ type: isDying ? 'corpse' : 'container' }]);
+            if (isDying) {
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                const stopped = store.initialWorldTimeMs;
+                store.close();
+                vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+                store = new SoloWorldStore(path);
+                expect(crop()).toMatchObject([{ type: 'expired' }]);
+                expect(store.initialCorpses).toEqual([]);
+                expect(store.initialWorldTimeMs).toBe(stopped);
+                expect(store.initialLootRestocks.get(north.id)).toBe(deadline);
+            }
+
+            store.close();
+            const database = new DatabaseSync(path);
+            database.exec("UPDATE solo_world SET loot_restocks = '[]'");
+            database.close();
+            expect(() => new SoloWorldStore(path)).toThrow('invalid loot restock');
         } finally {
             room.onDispose();
             store.close();
