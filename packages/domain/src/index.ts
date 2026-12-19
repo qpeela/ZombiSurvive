@@ -14,6 +14,7 @@ export {
     type ClubItem,
     copyItem,
     type GroundItem,
+    isPotatoProduct,
     type Item,
     type PistolItem,
 } from './item.ts';

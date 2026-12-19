@@ -1,15 +1,19 @@
-import { burner, hungerSettings, workshopHearth } from '@zombi-survive/content';
+import { burner, farmstead, hungerSettings, workshopHearth } from '@zombi-survive/content';
 import { isWorkshopState } from '@zombi-survive/domain';
 import {
     inventoryVersion,
+    isAppleCommand,
     isBoilWaterCommand,
     isCookCommand,
     protocolVersion,
 } from '@zombi-survive/protocol';
 import {
+    advanceNeeds,
     drinkWater,
     fillBottle,
     findInventorySpace,
+    foodSpoilsAtWorldMs,
+    harvestPotato,
     initialPlayerNeeds,
     inventoryWeightGrams,
     playerInventory,
@@ -81,6 +85,145 @@ const boiling = {
     worldTimeMs: boil.hearthUntilWorldMs - 1,
     ticks: workshopHearth.boilTicks,
 } as const;
+
+const hour = 3_600_000;
+const potato = {
+    ...fruit,
+    item: { kind: 'potato', itemId: 'tuber', harvestedAtWorldMs: 0 },
+} as const;
+const stewCommand = {
+    ...command,
+    itemId: potato.item.itemId,
+    hearthUntilWorldMs: 49 * hour,
+};
+const batch = {
+    ...stewCommand,
+    locations: [potato, bottle],
+    workshop: { ...workshop, burnerFuel: 0, hearthUntilWorldMs: stewCommand.hearthUntilWorldMs },
+    playerId,
+    ticks: workshopHearth.cookTicks,
+    worldTimeMs: 48 * hour - 3000,
+} as const;
+
+test('potato stew fits a full 2000 g pack and a serving offsets 30 hours of hunger exactly once', () => {
+    const others = Array.from({ length: 10 }, (_, index) => {
+        const other = index < 7 ? potato : bottle;
+        const cell = { column: (index + 2) % 4, row: Math.floor((index + 2) / 4) };
+
+        return { ...other, cell, item: { ...other.item, itemId: String(index) } };
+    });
+    const packed = [...others, ...batch.locations];
+    expect(inventoryWeightGrams(playerInventory(packed, playerId))).toBe(2000);
+    const result = stepCooking({ ...batch, locations: packed });
+    if (result === null) throw new Error('Expected potato stew');
+    const { itemId, worldTimeMs } = batch;
+    const item = { kind: 'potato-stew', itemId, harvestedAtWorldMs: worldTimeMs } as const;
+    expect(result.workshop).toBe(batch.workshop);
+    expect(result.locations).toEqual([
+        ...others,
+        { ...potato, item },
+        { ...bottle, item: { ...bottle.item, servings: 0, revision: 2 } },
+    ]);
+    expect(inventoryWeightGrams(playerInventory(result.locations, playerId))).toBe(2000);
+    expect(stepCooking({ ...batch, ...result })).toBeNull();
+    const expiry = worldTimeMs + 12 * hour;
+    expect(foodSpoilsAtWorldMs(item, worldTimeMs)).toBe(expiry);
+    const chilled = { ...item, chilledAtWorldMs: worldTimeMs };
+    expect(foodSpoilsAtWorldMs(chilled, expiry, worldTimeMs + 8 * hour)).toBe(expiry + 6 * hour);
+    const needs = advanceNeeds(initialPlayerNeeds, 41 * hour);
+    const eat = {
+        ...result,
+        itemId,
+        playerId,
+        needs,
+        kind: 'eat-potato-stew',
+        worldTimeMs: expiry - 1,
+    } as const;
+    expect(isAppleCommand({ ...command, type: eat.kind })).toBe(true);
+    const eaten = useApple(eat);
+    expect(eaten.needs).toEqual({
+        ...needs,
+        hungerMs: advanceNeeds(initialPlayerNeeds, 11 * hour).hungerMs,
+    });
+    expect(useApple({ ...eat, ...eaten })).toEqual(eaten);
+    expect(useApple({ ...eat, kind: 'eat-stew' }).locations).toBe(result.locations);
+    expect(useApple({ ...eat, playerId: 'other' }).locations).toBe(result.locations);
+    expect(useApple({ ...eat, worldTimeMs: expiry }).locations).toBe(result.locations);
+    const discard = { ...eat, kind: 'discard-potato-stew' } as const;
+    expect(useApple(discard).locations).toBe(result.locations);
+    const discarded = useApple({ ...discard, worldTimeMs: expiry });
+    expect(discarded.locations).toEqual(eaten.locations);
+    expect(discarded.needs).toBe(needs);
+});
+
+test('the last step requires the original fresh tuber, fire and clean serving in the same pack', () => {
+    expect(isCookCommand(stewCommand)).toBe(true);
+    for (const hearthUntilWorldMs of [-1, 0, null, 1.5, '1', Infinity]) {
+        expect(isCookCommand({ ...stewCommand, hearthUntilWorldMs })).toBe(false);
+    }
+
+    expect(stepCooking({ ...batch, ticks: batch.ticks - 1 })?.locations).toBe(batch.locations);
+    expect(stepCooking({ ...batch, worldTimeMs: 48 * hour })).toBeNull();
+    expect(stepCooking({ ...batch, workshop })).toBeNull();
+    expect(stepCooking({ ...batch, hearthUntilWorldMs: 50 * hour })).toBeNull();
+    expect(
+        stepCooking({
+            ...batch,
+            worldTimeMs: batch.hearthUntilWorldMs,
+            locations: [
+                { ...potato, item: { ...potato.item, harvestedAtWorldMs: 2 * hour } },
+                bottle,
+            ],
+        }),
+    ).toBeNull();
+    expect(
+        stepCooking({ ...request, itemId: batch.itemId, locations: batch.locations }),
+    ).toBeNull();
+    expect(stepCooking({ ...batch, itemId: fruit.item.itemId, locations })).toBeNull();
+    expect(stepCooking({ ...batch, revision: 0 })).toBeNull();
+    for (const contents of [
+        [potato],
+        [bottle],
+        [potato, rain],
+        [potato, { ...bottle, item: { ...bottle.item, servings: 0 } }],
+        [{ ...potato, playerId: 'other' }, bottle],
+        [potato, { ...bottle, playerId: 'other' }],
+        [{ type: 'storage', storageId: 'crate', item: potato.item }, bottle],
+    ] as const) {
+        expect(stepCooking({ ...batch, locations: contents })).toBeNull();
+    }
+});
+
+test('a later harvest keeps stored stew but retires spent batches from the same row', () => {
+    const rowId = farmstead.rows[0].id;
+    const first = harvestPotato({
+        rowId,
+        playerId,
+        revision: 0,
+        readyAtWorldMs: 0,
+        worldTimeMs: 0,
+        locations: [],
+    });
+    const itemId = first?.locations[0]?.item.itemId;
+    if (first === null || itemId === undefined) throw new Error('Expected potato');
+    const meal = stepCooking({ ...batch, itemId, locations: [...first.locations, bottle] });
+    const item = meal?.locations[0]?.item;
+    if (item?.kind !== 'potato-stew') throw new Error('Expected stew');
+    const next = {
+        rowId,
+        playerId,
+        revision: first.readyAtWorldMs,
+        readyAtWorldMs: first.readyAtWorldMs,
+        worldTimeMs: first.readyAtWorldMs,
+    };
+    const stored = { type: 'storage', item, storageId: 'crate' } as const;
+    expect(harvestPotato({ ...next, locations: [stored] })?.locations[0]).toEqual(stored);
+    for (const type of ['consumed', 'expired'] as const) {
+        const result = harvestPotato({ ...next, locations: [{ type, item }] });
+        expect(result?.locations).toMatchObject([{ item: { kind: 'potato' } }]);
+        expect(result?.locations[0]?.item.itemId).not.toBe(itemId);
+    }
+});
 
 test('boiling binds the bottle and fire to one valid sequence', () => {
     expect(isBoilWaterCommand(boil)).toBe(true);
@@ -204,6 +347,13 @@ test('missing fuel, stale or untreated water, expiry and changed ownership prese
 
 describe.each([
     {
+        action: stewCommand,
+        site: workshopHearth,
+        ingredients: batch.locations,
+        kitchen: batch.workshop,
+        ticks: workshopHearth.cookTicks,
+    },
+    {
         action: command,
         site: burner,
         ingredients: locations,
@@ -217,7 +367,7 @@ describe.each([
         kitchen: boiling.workshop,
         ticks: workshopHearth.boilTicks,
     },
-])('$action.type', ({ action, site, ingredients, kitchen, ticks }) => {
+])('$action.type · $action.itemId', ({ action, site, ingredients, kitchen, ticks }) => {
     const chunks = loadWorldChunks({ positions: [site.position], previousChunks: [] });
     test.each(['movement', 'damage', 'cancel', 'disconnect', 'distance'])(
         'stops on %s and rejects replay',

@@ -27,6 +27,7 @@ import {
     isWorkshopCommand,
     localWorldRoomId,
     type MovementSnapshot,
+    perishableFoodActions,
     type PickupSnapshot,
     pickupStateRequest,
 } from '@zombi-survive/protocol';
@@ -79,6 +80,7 @@ export class LocalWorldRoom extends Room {
     private readonly chopping = new LocalWorldChopping();
     private readonly firewoodClients = new WeakSet<Client>();
     private readonly potatoClients = new WeakSet<Client>();
+    private readonly potatoStewClients = new WeakSet<Client>();
     private readonly repair = new LocalWorldRepair();
     private readonly treatment = new LocalWorldTreatment();
     private readonly rest = new LocalWorldRest();
@@ -294,6 +296,7 @@ export class LocalWorldRoom extends Room {
                 ...this.pickup.snapshot(snapshot, {
                     supportsFirewood,
                     supportsPotato,
+                    supportsPotatoStew: this.potatoStewClients.has(client),
                     chunks: movement.loadedChunks(),
                 }),
                 ...(supportsPotato && options.soloStore !== undefined
@@ -389,13 +392,7 @@ export class LocalWorldRoom extends Room {
         for (const command of [
             'drink-water',
             'eat-ration',
-            'eat-tomato',
-            'discard-tomato',
-            'discard-potato',
-            'eat-stew',
-            'discard-stew',
-            'eat-apple',
-            'discard-apple',
+            ...perishableFoodActions,
             'fill-bottle',
             'collect-rain',
             'collect-spring',
@@ -645,13 +642,7 @@ export class LocalWorldRoom extends Room {
                         playerId: soloPlayerId,
                     };
                     const result =
-                        kind === 'eat-tomato' ||
-                        kind === 'discard-tomato' ||
-                        kind === 'discard-potato' ||
-                        kind === 'eat-apple' ||
-                        kind === 'discard-apple' ||
-                        kind === 'eat-stew' ||
-                        kind === 'discard-stew'
+                        kind !== 'drink-water' && kind !== 'eat-ration'
                             ? useApple({ ...input, kind, worldTimeMs: this.worldTimeMs })
                             : (kind === 'drink-water' ? drinkWater : eatRation)(input);
                     this.needs = result.needs;
@@ -1037,6 +1028,8 @@ export class LocalWorldRoom extends Room {
                 this.firewoodClients.add(client);
 
             if ('potato' in options && options.potato === true) this.potatoClients.add(client);
+            if ('potatoStew' in options && options.potatoStew === true)
+                this.potatoStewClients.add(client);
         }
 
         this.movement?.join(client.sessionId, playerId);

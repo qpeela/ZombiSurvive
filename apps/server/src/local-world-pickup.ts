@@ -456,13 +456,7 @@ export class LocalWorldPickup {
             if (
                 command.type === 'drink-water' ||
                 command.type === 'eat-ration' ||
-                command.type === 'eat-apple' ||
-                command.type === 'eat-tomato' ||
-                command.type === 'discard-tomato' ||
-                command.type === 'discard-potato' ||
-                command.type === 'eat-stew' ||
-                command.type === 'discard-stew' ||
-                command.type === 'discard-apple'
+                isAppleCommand(command)
             ) {
                 next = consume({
                     snapshot,
@@ -696,20 +690,23 @@ export class LocalWorldPickup {
         {
             supportsFirewood = true,
             supportsPotato = true,
+            supportsPotatoStew = true,
             chunks = [],
         }: {
             supportsFirewood?: boolean;
             supportsPotato?: boolean;
+            supportsPotatoStew?: boolean;
             chunks?: readonly WorldChunk[];
         } = {},
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
         const locations =
-            supportsFirewood && supportsPotato
+            supportsFirewood && supportsPotato && supportsPotatoStew
                 ? this.locations
                 : this.locations.filter(({ item }) => {
                       if (item.kind === 'firewood') return supportsFirewood;
                       if (item.kind === 'potato') return supportsPotato;
+                      if (item.kind === 'potato-stew') return supportsPotatoStew;
 
                       return true;
                   });

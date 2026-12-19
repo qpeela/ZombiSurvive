@@ -204,7 +204,8 @@ export const useApple = ({
     kind,
 }: ConsumeSupply & {
     readonly worldTimeMs: number;
-    readonly kind: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}` | 'discard-potato';
+    readonly kind:
+        `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato' | 'potato-stew'}` | 'discard-potato';
 }): Consumption => {
     const apple = locations.find(location => location.item.itemId === itemId);
     if (apple?.type !== 'container' || apple.playerId !== playerId) return { needs, locations };
@@ -215,8 +216,8 @@ export const useApple = ({
     const isMeal = item.kind !== 'potato' && kind === `eat-${item.kind}`;
     if (!isDiscard && !isMeal) return { needs, locations };
 
-    const relief =
-        item.kind === 'stew' ? hungerSettings.stewReliefMs : hungerSettings.appleReliefMs;
+    const isStew = item.kind === 'stew' || item.kind === 'potato-stew';
+    const relief = isStew ? hungerSettings.stewReliefMs : hungerSettings.appleReliefMs;
     if (isFoodSpoiled(item, worldTimeMs) !== isDiscard) return { needs, locations };
 
     return {

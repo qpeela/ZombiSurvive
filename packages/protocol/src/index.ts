@@ -68,6 +68,7 @@ export {
     isUseBandageCommand,
     type LightHearthCommand,
     type LootRestock,
+    perishableFoodActions,
     type PickupCommand,
     type PickupSnapshot,
     pickupStateRequest,

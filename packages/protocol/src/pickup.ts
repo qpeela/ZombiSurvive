@@ -3,6 +3,7 @@ import {
     type GroundItem,
     type InventoryCell,
     type InventoryItem,
+    isPotatoProduct,
     isWeaponId,
     type Item,
     type WorldPosition,
@@ -38,6 +39,8 @@ export type ChopFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
 export type CookCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'cook-stew';
     readonly bottleId: string;
+    /** A potato requires this specific fire. The original apple recipe uses the burner. */
+    readonly hearthUntilWorldMs?: number;
     readonly revision: number;
     readonly sequence: number;
 };
@@ -71,8 +74,19 @@ export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly tabletId: string;
     readonly revision: number;
 };
+export const perishableFoodActions = [
+    'eat-apple',
+    'discard-apple',
+    'eat-tomato',
+    'discard-tomato',
+    'discard-potato',
+    'eat-potato-stew',
+    'discard-potato-stew',
+    'eat-stew',
+    'discard-stew',
+] as const;
 export type AppleCommand = Omit<UseBandageCommand, 'type'> & {
-    readonly type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}` | 'discard-potato';
+    readonly type: (typeof perishableFoodActions)[number];
 };
 export type EatRationCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'eat-ration';
@@ -168,7 +182,7 @@ const isItem = (value: unknown): value is Item => {
         value['kind'] === 'apple' ||
         value['kind'] === 'stew' ||
         value['kind'] === 'tomato' ||
-        value['kind'] === 'potato'
+        isPotatoProduct(value['kind'])
     ) {
         const harvested = value['harvestedAtWorldMs'];
         const chilled = value['chilledAtWorldMs'];
@@ -281,6 +295,8 @@ export const isCookCommand = (value: unknown): value is CookCommand =>
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']) &&
     isId(value['bottleId']) &&
+    (value['hearthUntilWorldMs'] === undefined ||
+        (isNonNegativeInteger(value['hearthUntilWorldMs']) && value['hearthUntilWorldMs'] > 0)) &&
     isNonNegativeInteger(value['revision']) &&
     isNonNegativeInteger(value['sequence']) &&
     value['sequence'] > 0;
@@ -347,13 +363,7 @@ export const isPrepareWaterCommand = (value: unknown): value is PrepareWaterComm
 
 export const isAppleCommand = (value: unknown): value is AppleCommand =>
     isRecord(value) &&
-    (value['type'] === 'eat-apple' ||
-        value['type'] === 'discard-apple' ||
-        value['type'] === 'eat-tomato' ||
-        value['type'] === 'discard-tomato' ||
-        value['type'] === 'discard-potato' ||
-        value['type'] === 'eat-stew' ||
-        value['type'] === 'discard-stew') &&
+    perishableFoodActions.some(action => action === value['type']) &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);

@@ -7,7 +7,7 @@ import {
     itemDisplayName,
     itemWeightGrams,
 } from '@zombi-survive/content';
-import type { InventoryCell, InventoryItem } from '@zombi-survive/domain';
+import { type InventoryCell, type InventoryItem, isPotatoProduct } from '@zombi-survive/domain';
 import {
     foodSpoilsAtWorldMs,
     inventoryWeightGrams,
@@ -33,13 +33,18 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
     if ('harvestedAtWorldMs' in item) {
         const isSpoiled = isFoodSpoiled(item, worldTimeMs);
         details.push(isSpoiled ? 'Испорчено' : 'Свежее');
-        if (item.kind === 'potato' && !isSpoiled) {
-            const hours = hungerSettings.potatoShelfLifeMs / 3_600_000;
+        if (!isSpoiled && isPotatoProduct(item.kind)) {
+            if (item.kind === 'potato') {
+                const hours = hungerSettings.potatoShelfLifeMs / 3_600_000;
+                details.push(`Хранится ${String(hours)} ч`);
+            } else {
+                const { stewReliefMs, growthDivisor } = hungerSettings;
+                const hours = (stewReliefMs * growthDivisor) / 3_600_000;
+                details.push(`Утоляет голод на ${String(hours)} ч`);
+            }
+
             const deadline = foodSpoilsAtWorldMs(item, worldTimeMs);
-            details.push(
-                `Хранится ${String(hours)} ч`,
-                `Испортится · ${formatWorldTime(deadline)}`,
-            );
+            details.push(`Испортится · ${formatWorldTime(deadline)}`);
         }
     }
 

@@ -1,5 +1,10 @@
 import { deadwood, farmstead, workshopCrate } from '@zombi-survive/content';
-import { type GroundItem, type ItemLocation, restockPointId } from '@zombi-survive/domain';
+import {
+    type GroundItem,
+    isPotatoProduct,
+    type ItemLocation,
+    restockPointId,
+} from '@zombi-survive/domain';
 
 const gatheredSources = [deadwood, ...farmstead.rows];
 
@@ -53,7 +58,7 @@ export const validateGatheredItems = ({
 }): void => {
     const latest = new Map<string, number>();
     for (const { item } of locations) {
-        if (item.kind !== 'firewood' && item.kind !== 'potato') continue;
+        if (item.kind !== 'firewood' && !isPotatoProduct(item.kind)) continue;
 
         const source = restockPointId(item.itemId);
         if (source === null) return invalid();
