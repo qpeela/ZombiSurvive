@@ -67,6 +67,7 @@ export { harvestPotato } from './potato.ts';
 export { reloadPistol } from './reload.ts';
 export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';
+export { plankBundleId, sawFirewood } from './sawmill.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';
 export {
     fillBottle,

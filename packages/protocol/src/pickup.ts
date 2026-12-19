@@ -21,6 +21,9 @@ export type UseBandageCommand = {
 export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'craft-bandage';
 };
+export type SawFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'saw-firewood';
+};
 export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'light-hearth';
     readonly revision: number;
@@ -135,6 +138,7 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly hasSawmill?: true;
     readonly potatoRows?: readonly {
         readonly rowId: string;
         readonly readyAtWorldMs: number;
@@ -230,6 +234,7 @@ const isItem = (value: unknown): value is Item => {
     }
     return (
         value['kind'] === 'firewood' ||
+        value['kind'] === 'plank' ||
         value['kind'] === 'seeds' ||
         value['kind'] === 'cloth' ||
         value['kind'] === 'repairKit' ||
@@ -254,6 +259,13 @@ export const isUseBandageCommand = (value: unknown): value is UseBandageCommand 
 export const isCraftBandageCommand = (value: unknown): value is CraftBandageCommand =>
     isRecord(value) &&
     value['type'] === 'craft-bandage' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']);
+
+export const isSawFirewoodCommand = (value: unknown): value is SawFirewoodCommand =>
+    isRecord(value) &&
+    value['type'] === 'saw-firewood' &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
@@ -508,6 +520,8 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
             ids.push(...loot.map((item: Item) => item.itemId));
         }
     }
+
+    if ('hasSawmill' in value && value['hasSawmill'] !== true) return false;
 
     const rows = value['potatoRows'];
     if (rows !== undefined) {

@@ -1,5 +1,6 @@
 import {
     burner,
+    farmstead,
     forestSpring,
     fridge,
     garden,
@@ -7,6 +8,7 @@ import {
     groceryStore,
     medicalOutpost,
     rainBarrel,
+    sawmill,
     sleepingBag,
     workbench,
     workshopBench,
@@ -31,6 +33,7 @@ import { drawForestTrail } from './forest-spring.js';
 import { drawLandmarkFloor } from './landmark-floor.js';
 
 const pixelsPerMeter = 24;
+const forestTrails = [[...forestSpring.trail, ...farmstead.trail], sawmill.trail];
 const chunkId = (chunk: WorldChunk): string => `${String(chunk.chunkX)},${String(chunk.chunkY)}`;
 const chunkMetadata = (chunk: WorldChunk) => ({
     seed: chunk.seed,
@@ -214,7 +217,9 @@ export class WorldTerrain {
                 chunk.sizeMeters * pixelsPerMeter,
             );
 
-        drawForestTrail({ graphics, chunk, pixelsPerMeter });
+        for (const trail of forestTrails) {
+            drawForestTrail({ graphics, chunk, pixelsPerMeter, trail });
+        }
 
         const isOutpost =
             chunk.chunkX === medicalOutpost.chunkX && chunk.chunkY === medicalOutpost.chunkY;

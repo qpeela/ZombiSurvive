@@ -9,6 +9,7 @@ import {
     initialGroundItem,
     isGroceryStock,
     pistolSettings,
+    sawmill,
     workshopCrate,
 } from '@zombi-survive/content';
 import {
@@ -22,7 +23,7 @@ import {
     type ItemLocation,
     restockPointId,
 } from '@zombi-survive/domain';
-import { placeInventoryItem, startTomatoRegrowth } from '@zombi-survive/simulation';
+import { placeInventoryItem, plankBundleId, startTomatoRegrowth } from '@zombi-survive/simulation';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -136,6 +137,9 @@ const readKnownItem = (
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
     if ('durability' in item && kind !== 'club') return invalidItem();
+    // Board IDs and complete batches are checked against the entire manifest below.
+    if (kind === 'plank') return { kind, itemId };
+
     if (kind === 'firewood') {
         if (restockPointId(itemId) !== deadwood.id) return invalidItem();
 
@@ -309,12 +313,22 @@ export const readSavedItems = (
     const saved: unknown = JSON.parse(value);
     if (!Array.isArray(saved)) return invalidItem();
     const restocked: GroundItem[] = [];
+    const sawnBundles = new Map<string, number>();
     let gathered = 0;
     const originalItems = new Map(worldLoot.map(item => [item.itemId, item]));
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const itemId = entry['item']['itemId'];
         if (typeof itemId !== 'string') return invalidItem();
+        if (entry['item']['kind'] === 'plank') {
+            const bundleId = plankBundleId(itemId);
+            if (bundleId === null || restockPointId(bundleId) !== deadwood.id) return invalidItem();
+
+            sawnBundles.set(bundleId, (sawnBundles.get(bundleId) ?? 0) + 1);
+            gathered++;
+            continue;
+        }
+
         const pointId = restockPointId(itemId);
         if (pointId === null) continue;
 
@@ -534,6 +548,10 @@ export const readSavedItems = (
         finiteItemCount
     )
         return invalidItem();
+    for (const [bundleId, count] of sawnBundles) {
+        if (count !== sawmill.planksPerBundle || ids.has(bundleId)) return invalidItem();
+    }
+
     if (worldLoot.some(item => !ids.has(item.itemId))) return invalidItem();
     if (!isLegacyGarden && originalItems.has(garden.seeds.itemId)) validateGarden(locations);
 

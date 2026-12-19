@@ -15,6 +15,7 @@ import {
     pistolSettings,
     rainBarrel,
     restSettings,
+    sawmill,
     sleepingBag,
     storageName,
     workbench,
@@ -56,6 +57,7 @@ import {
     isWarmedByHearth,
     placeInventoryItem,
     repairAmount,
+    sawFirewood,
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
 
@@ -189,6 +191,7 @@ const plotLabel = document.querySelector<HTMLElement>('#garden-status');
 const potatoLabel = document.querySelector<HTMLElement>('#potato-status');
 const springLabel = document.querySelector<HTMLElement>('#spring-status');
 const deadwoodLabel = document.querySelector<HTMLElement>('#deadwood-status');
+const sawmillLabel = document.querySelector<HTMLElement>('#sawmill-status');
 const hearthLabel = document.querySelector<HTMLElement>('#hearth-status');
 const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
 const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
@@ -307,6 +310,7 @@ if (
     !potatoLabel ||
     !springLabel ||
     !deadwoodLabel ||
+    !sawmillLabel ||
     !hearthLabel ||
     !cancelCooking ||
     !cancelRepair ||
@@ -387,18 +391,33 @@ let hands: Item | null = null;
 let pile: PickupSnapshot['deadwood'];
 const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
+const isAtSawmill = (position: WorldPosition): boolean =>
+    scene.hasSawmill && isWithinPickupRange(position, sawmill.position);
 const isAtHearth = (position: WorldPosition): boolean =>
     lastMovement?.workshop !== undefined && isWithinPickupRange(position, workshopHearth.position);
 const isAtSpring = (position: WorldPosition): boolean =>
     lastMovement?.workshop !== undefined && isWithinPickupRange(position, forestSpring.position);
 const visitedPoint = (position: WorldPosition): string | null => {
     if (isAtDeadwood(position)) return deadwood.id;
+    if (isAtSawmill(position)) return sawmill.id;
     if (isAtSpring(position)) return forestSpring.id;
 
     return isAtHearth(position) ? workshopHearth.id : null;
 };
 const firewoodId = (): string | undefined =>
     inventoryItems.find(item => item.kind === 'firewood')?.itemId;
+const { planksPerBundle } = sawmill;
+const { weightGrams: plankWeightGrams } = itemDefinitions.plank;
+const outputWeightGrams = planksPerBundle * plankWeightGrams;
+const sawmillRecipe = `Ручная пила · ${String(planksPerBundle)} доски по ${String(plankWeightGrams)} г (${String(outputWeightGrams)} г)`;
+const sawingReason = (itemId: string | undefined): string | null => {
+    if (itemId === undefined) return 'Для распила нужна связка дров в рюкзаке.';
+    if (sawFirewood(inventoryItems, itemId) !== null) return null;
+
+    const { columns, rows } = itemDefinitions.plank;
+
+    return `Освободите место для обеих досок · каждая ${String(columns)} × ${String(rows)}. Место связки учтено.`;
+};
 const hearthReason = (): string | null => {
     const remaining = hearthRemainingMs(lastMovement?.workshop, confirmedWorldTimeMs);
     if (remaining > 0) {
@@ -997,6 +1016,14 @@ const updatePickup = (): void => {
         if (deadwoodLabel.textContent !== message) deadwoodLabel.textContent = message;
     }
 
+    sawmillLabel.hidden =
+        !isAtSawmill(position) || lifeState !== 'alive' || !scene.canSee(sawmill.position);
+    if (!sawmillLabel.hidden) {
+        const count = inventoryItems.filter(item => item.kind === 'plank').length;
+        const message = `Лесопилка · E — ручная пила · Досок в рюкзаке: ${String(count)}`;
+        if (sawmillLabel.textContent !== message) sawmillLabel.textContent = message;
+    }
+
     const isWarm = isWarmedByHearth({
         workshop: lastMovement?.workshop,
         position: confirmedPosition,
@@ -1082,6 +1109,18 @@ const worldContext = createWorldContext({
                 id: String(pile.readyAtWorldMs),
                 position: deadwood.position,
                 label: deadwood.name,
+                item: null,
+            });
+        }
+
+        if (scene.hasSawmill) {
+            const itemId = firewoodId();
+            targets.push({
+                kind: 'saw-firewood',
+                id: itemId ?? sawmill.id,
+                itemId,
+                position: sawmill.position,
+                label: sawmillRecipe,
                 item: null,
             });
         }
@@ -1175,6 +1214,8 @@ const worldContext = createWorldContext({
                     reason = `Часть клубней осталась в земле. ${reason}`;
             } else if (source.kind === 'chop-firewood') {
                 reason = choppingReason();
+            } else if (source.kind === 'saw-firewood') {
+                reason = sawingReason(source.itemId);
             } else if (source.kind === 'light-hearth') {
                 reason = hearthReason();
             } else if (isDoor && workshop?.doorHealth === 0) {
@@ -1220,6 +1261,8 @@ const worldContext = createWorldContext({
         else if (kind === 'chop-firewood') {
             if (hands?.kind === 'axe')
                 connection.chopFirewood({ itemId: hands.itemId, readyAtWorldMs: Number(id) });
+        } else if (kind === 'saw-firewood') {
+            if (source.itemId !== undefined) connection.sawFirewood(source.itemId);
         } else if (kind === 'harvest-potato') {
             connection.harvestPotato({ itemId: source.itemId, revision: source.revision });
         } else if (kind === 'light-hearth') {
@@ -1448,6 +1491,8 @@ const connection = createWorldConnection(
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
+        scene.hasSawmill = false;
+        sawmillLabel.hidden = true;
         springLabel.hidden = true;
         hearthLabel.hidden = true;
         plotLabel.hidden = true;
@@ -1507,6 +1552,7 @@ const connection = createWorldConnection(
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
+        scene.hasSawmill = snapshot.hasSawmill === true;
         scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
         scene.gardenCrop = snapshot.gardenCrop;
         scene.potatoRows = readPotatoRows(snapshot.potatoRows);

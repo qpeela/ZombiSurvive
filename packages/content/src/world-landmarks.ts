@@ -182,6 +182,21 @@ export const deadwood = Object.freeze({
     restockMs: 8 * 3_600_000,
 });
 
+const sawmillPosition = Object.freeze({ xMeters: -51, yMeters: 44 });
+export const sawmill = Object.freeze({
+    id: 'sawmill',
+    name: 'Лесопилка',
+    position: sawmillPosition,
+    trail: Object.freeze([
+        deadwood.position,
+        Object.freeze({ xMeters: -53, yMeters: 32 }),
+        Object.freeze({ xMeters: -52, yMeters: 36 }),
+        Object.freeze({ xMeters: -51, yMeters: 40 }),
+        sawmillPosition,
+    ] as const),
+    planksPerBundle: 2,
+});
+
 const gardenPosition = Object.freeze({ xMeters: -57, yMeters: 70 });
 export const garden = Object.freeze({
     position: gardenPosition,
