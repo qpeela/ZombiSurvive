@@ -61,6 +61,18 @@ const entranceLabels = { free: 'свободен', occupied: 'занят', hidde
 type Section = BaseSite['sections'][number];
 type Slot = { readonly section: Section; readonly state: keyof typeof entranceLabels };
 
+const directions = { north: 'Север', south: 'Юг', west: 'Запад', east: 'Восток' };
+export const wallTitle = (section: Section): string =>
+    `${directions[section.side]} · секция ${String(section.number)} · ${String(itemDefinitions.plank.weightGrams)} г`;
+
+export const nearestDeckPoint = (
+    { footprint }: BaseSite,
+    player: WorldPosition,
+): WorldPosition => ({
+    xMeters: Math.max(footprint.minXMeters, Math.min(footprint.maxXMeters, player.xMeters)),
+    yMeters: Math.max(footprint.minYMeters, Math.min(footprint.maxYMeters, player.yMeters)),
+});
+
 export const inspectSections = ({
     site,
     visibleOccupants,
@@ -131,7 +143,55 @@ const drawSlot = (
     }
 };
 
-const drawDeck = (drawing: GameObjects.Graphics, site: BaseSite, scale: number): void => {
+const drawWall = (drawing: GameObjects.Graphics, section: Section, scale: number): void => {
+    const left = Math.round(section.minXMeters * scale);
+    const top = Math.round(section.minYMeters * scale);
+    const width = Math.round((section.maxXMeters - section.minXMeters) * scale);
+    const height = Math.round((section.maxYMeters - section.minYMeters) * scale);
+    const horizontal = width > height;
+    const length = Math.max(width, height);
+    const depth = Math.min(width, height);
+    const timber = (
+        offset: number,
+        inset: number,
+        span: number,
+        thickness: number,
+        color: number,
+    ) => {
+        drawing.fillStyle(color);
+        if (horizontal) drawing.fillRect(left + offset, top + inset, span, thickness);
+        else drawing.fillRect(left + inset, top + offset, thickness, span);
+    };
+
+    drawing.fillStyle(0x17130f, 0.6).fillRect(left, top + 4, width + 2, height);
+    timber(0, -1, length, depth + 2, 0x281b15);
+    for (let offset = 0; offset < length; offset += 8) {
+        const face = offset % 16 === 0 ? 0xb77b46 : 0x956039;
+        timber(offset, 0, 7, depth - 1, face);
+        timber(offset, 0, 7, 2, 0xe7b874);
+        timber(offset + 2, 3, 2, 2, 0x4a3728);
+    }
+
+    for (const end of [0, length - 5]) {
+        timber(end, -2, 5, depth + 4, 0x34261c);
+        timber(end + 1, -1, 3, depth + 1, 0x865638);
+        timber(end + 1, -1, 3, 2, 0xffce88);
+    }
+};
+
+type Deck = {
+    readonly site: BaseSite;
+    readonly sectionIds: readonly string[];
+    readonly player: WorldPosition;
+    readonly isEntranceVisible: boolean;
+    readonly hint: Section | undefined;
+};
+
+const drawDeck = (
+    drawing: GameObjects.Graphics,
+    { site, sectionIds }: Deck,
+    scale: number,
+): void => {
     const left = site.floor.minXMeters * scale;
     const top = site.floor.minYMeters * scale;
     const width = widthMeters * scale;
@@ -159,7 +219,14 @@ const drawDeck = (drawing: GameObjects.Graphics, site: BaseSite, scale: number):
         }
     }
 
-    for (const section of site.sections) drawSlot(drawing, { section, state: 'built' }, scale);
+    for (const section of site.sections) {
+        if (!sectionIds.includes(section.id)) drawSlot(drawing, { section, state: 'built' }, scale);
+    }
+
+    for (const section of site.sections) {
+        if (!section.isEntrance && sectionIds.includes(section.id))
+            drawWall(drawing, section, scale);
+    }
 };
 
 export const createBaseSiteMarker = (
@@ -168,7 +235,7 @@ export const createBaseSiteMarker = (
 ): {
     hide: () => void;
     showStake: (site: BaseSite, player: WorldPosition, isTaken: boolean) => void;
-    showDeck: (site: BaseSite, player: WorldPosition, isEntranceVisible: boolean) => void;
+    showDeck: (deck: Deck) => void;
     showPlan: (site: BaseSite, slots: readonly Slot[]) => string;
 } => {
     const drawing = scene.add.graphics().setPosition(480, 270).setVisible(false);
@@ -221,21 +288,35 @@ export const createBaseSiteMarker = (
                 .setText(title)
                 .setPosition(x, y + offset);
         },
-        showDeck: (site, player, isEntranceVisible) => {
+        showDeck: deck => {
+            const { site, player, hint, isEntranceVisible, sectionIds } = deck;
             stake.setVisible(false);
             drawing.setVisible(true);
             const dx = (player.xMeters - site.position.xMeters) * scale;
             const dy = (player.yMeters - site.position.yMeters) * scale;
             const isInFront = Math.abs(dx) < 38 && Math.abs(dy - 45) < 44;
             const labelX = site.position.xMeters * scale + (isInFront ? 56 : 0);
-            label
-                .setVisible(isEntranceVisible)
-                .setText('Вход')
-                .setPosition(480 + labelX, 270 + site.position.yMeters * scale + 45);
-            if (signature === site.id) return;
+            if (hint !== undefined) {
+                const offset = player.yMeters < hint.position.yMeters ? 24 : -26;
+                label
+                    .setVisible(true)
+                    .setText('E · Стена')
+                    .setPosition(
+                        480 + hint.position.xMeters * scale,
+                        270 + hint.position.yMeters * scale + offset,
+                    );
+            } else {
+                label
+                    .setVisible(isEntranceVisible)
+                    .setText('Вход')
+                    .setPosition(480 + labelX, 270 + site.position.yMeters * scale + 45);
+            }
 
-            signature = site.id;
-            drawDeck(drawing, site, scale);
+            const next = [site.id, ...sectionIds].join(',');
+            if (signature === next) return;
+
+            signature = next;
+            drawDeck(drawing, deck, scale);
         },
         showPlan: (site, slots) => {
             stake.setVisible(false);

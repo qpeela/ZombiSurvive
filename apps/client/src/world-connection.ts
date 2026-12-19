@@ -10,6 +10,7 @@ import type {
 import {
     type AppleCommand,
     type BoilWaterCommand,
+    type BuildWallCommand,
     type ChopFirewoodCommand,
     type CookCommand,
     type FillBottleCommand,
@@ -127,6 +128,7 @@ export const createWorldConnection = (
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
     sawFirewood: (itemId: string) => void;
     layFoundation: (target: Pick<LayFoundationCommand, 'siteId' | 'plankIds'>) => void;
+    buildWall: (target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
     cook: (
         target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision' | 'hearthUntilWorldMs'>,
@@ -671,6 +673,7 @@ export const createWorldConnection = (
             | Omit<BoilWaterCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LightHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -832,6 +835,9 @@ export const createWorldConnection = (
         },
         layFoundation: target => {
             useInventoryItem({ type: 'lay-foundation', ...target });
+        },
+        buildWall: target => {
+            useInventoryItem({ type: 'build-wall', ...target });
         },
         lightHearth: target => {
             useInventoryItem({ type: 'light-hearth', ...target });

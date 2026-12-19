@@ -243,11 +243,16 @@ export class LocalWorldRoom extends Room {
                 workshop: state,
                 player,
                 zombies: this.zombie.spawnBlockers(),
-                obstacles: movement.obstaclesFor(state),
+                obstacles: movement.obstaclesFor(state, this.pickup.baseWalls),
             };
         };
         const worldSnapshot = (snapshot: MovementSnapshot): MovementSnapshot => {
-            const base = { ...snapshot, worldTimeMs: this.worldTimeMs };
+            const { baseWalls } = this.pickup;
+            const base = {
+                ...snapshot,
+                worldTimeMs: this.worldTimeMs,
+                ...(baseWalls === undefined ? {} : { baseWalls }),
+            };
             if (workshop === undefined) return base;
 
             const { position } = snapshot.player;
@@ -408,13 +413,17 @@ export class LocalWorldRoom extends Room {
             'water-garden',
             'light-hearth',
             'lay-foundation',
+            'build-wall',
             'saw-firewood',
             'craft-bandage',
         ]) {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
-                const needsPlanks = command === 'saw-firewood' || command === 'lay-foundation';
+                const needsPlanks =
+                    command === 'saw-firewood' ||
+                    command === 'lay-foundation' ||
+                    command === 'build-wall';
                 if (needsPlanks && !this.plankClients.has(client)) return;
                 if (
                     typeof value === 'object' &&
@@ -598,6 +607,7 @@ export class LocalWorldRoom extends Room {
                 playerId => this.combat.health(playerId),
                 playerId => this.pickup.weightGrams(playerId),
                 nextWorkshop,
+                this.pickup.baseWalls,
             );
 
             if (workshop !== undefined && command !== undefined && !isDoor) {
@@ -616,6 +626,9 @@ export class LocalWorldRoom extends Room {
                         ...movement.snapshot(client.sessionId),
                         worldTimeMs: this.worldTimeMs,
                         ...(nextWorkshop === undefined ? {} : { workshop: nextWorkshop }),
+                        ...(this.pickup.baseWalls === undefined
+                            ? {}
+                            : { baseWalls: this.pickup.baseWalls }),
                     },
                 ]),
             );
@@ -686,10 +699,16 @@ export class LocalWorldRoom extends Room {
                     this.visitedLootChunks.add(id);
                 }
             }
+            // A new wall must already stop pursuit and shots during the placement tick.
+            const nextWalls = this.pickup.stagedWalls();
+            const didBuildWall =
+                (nextWalls?.sectionIds.length ?? 0) >
+                (this.pickup.baseWalls?.sectionIds.length ?? 0);
             const zombie = this.zombie.step(
                 snapshots,
                 playerId => this.combat.health(playerId) > 0,
                 nextWorkshop,
+                nextWalls,
             );
             this.melee.step({
                 ...zombie,
@@ -962,6 +981,7 @@ export class LocalWorldRoom extends Room {
                 try {
                     if (
                         didChangeWorkshop ||
+                        didBuildWall ||
                         didRest ||
                         didShutOff ||
                         didDrawRain ||
@@ -975,7 +995,9 @@ export class LocalWorldRoom extends Room {
                         store.saveCombat(
                             nextCombat,
                             itemSave ?? undefined,
-                            didChangeWorkshop ? movement.soloPosition() : deathPosition,
+                            didChangeWorkshop || didBuildWall
+                                ? movement.soloPosition()
+                                : deathPosition,
                             isDying || expiredCorpses !== null ? nextCorpses : undefined,
                             zombieSave ?? undefined,
                             positionSave ?? undefined,

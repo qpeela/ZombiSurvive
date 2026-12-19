@@ -16,6 +16,7 @@ import {
     workshopWater,
 } from '@zombi-survive/content';
 import {
+    firearmVersion,
     inventoryVersion,
     isPickupSnapshot,
     pickupStateRequest,
@@ -579,6 +580,178 @@ test.each(['success', 'SQLite failure', 'death'])(
                 expect(store.initialCorpses).toEqual([]);
                 expect(store.initialWorldTimeMs).toBe(startMs + 3000);
                 expect(planks()).toEqual(deck);
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'wall, player position and a simultaneous shot share the same commit (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { playerId, result } = chopBundle(path);
+        const items = playerInventory(result.locations, playerId);
+        const bundle = items.find(item => item.kind === 'firewood');
+        if (bundle === undefined) throw new Error('Missing firewood');
+        const boards = sawFirewood(items, bundle.itemId);
+        const first = boards?.[0];
+        const second = boards?.[1];
+        if (first === undefined || second === undefined) throw new Error('Missing boards');
+
+        const siteId = baseSites[1].id;
+        const deck = [1, 2].map(number => ({
+            type: 'foundation' as const,
+            siteId,
+            item: {
+                kind: 'plank' as const,
+                itemId: `deadwood:restock:${String(startMs)}:plank:${String(number)}`,
+            },
+        }));
+        const pistol = {
+            kind: 'pistol' as const,
+            itemId: 'pistol-v1:0:0',
+            rounds: 2,
+            magazineCapacity: 8,
+        };
+        const equipment = result.locations
+            .filter(location => location.item.itemId !== bundle.itemId)
+            .map(location => {
+                if (location.type === 'hands')
+                    return { type: 'expired' as const, item: location.item };
+                if (location.item.itemId === pistol.itemId)
+                    return { type: 'hands' as const, playerId, item: pistol };
+
+                return location;
+            });
+        const stock = [first, second].map(({ cell, ...item }) => ({
+            type: 'container' as const,
+            playerId,
+            cell,
+            item,
+        }));
+        const seed = new SoloWorldStore(path);
+        const isDying = outcome === 'death';
+        const failed = outcome === 'SQLite failure';
+        // The last position checkpoint would be inside the wall if placement only saved items.
+        const start = { xMeters: -48, yMeters: 135.4 };
+        const zombie = { xMeters: -48, yMeters: 134.4 };
+        seed.saveCombat(
+            isDying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+            [...equipment, ...deck, ...stock],
+            start,
+            undefined,
+            undefined,
+            new Map([['slow-zombie-1', zombie]]),
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, result.readyAtWorldMs]]) },
+        );
+        seed.close();
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_wall BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'\"wall\"') > 0 BEGIN SELECT RAISE(ABORT, 'wall failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
+        try {
+            const client = tab('builder');
+            const other = tab('other');
+            handlers.get('movement-input')?.(client, {
+                type: 'movement-input',
+                protocolVersion,
+                sequence: 1,
+                direction: { x: 0, y: 1 },
+                isSneaking: false,
+                isSprinting: false,
+            });
+            handlers.get('build-wall')?.(client, {
+                type: 'build-wall',
+                inventoryVersion,
+                protocolVersion,
+                siteId,
+                sectionId: 'north-1',
+                itemId: first.itemId,
+            });
+            handlers.get('shoot-pistol')?.(other, {
+                type: 'shoot-pistol',
+                protocolVersion,
+                firearmVersion,
+                itemId: pistol.itemId,
+                weaponRevision: 0,
+                aim: { x: 0, y: -1 },
+            });
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(other).items).toContainEqual(first);
+            vi.advanceTimersByTime(1);
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'wall failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(snapshot(client).items).toContainEqual(first);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(send).toHaveBeenCalledWith(
+                    'movement-snapshot',
+                    expect.objectContaining({ baseWalls: { siteId, sectionIds: ['north-1'] } }),
+                );
+                expect(send).toHaveBeenCalledWith(
+                    'shot-action',
+                    expect.objectContaining({
+                        impact: { outcome: 'miss', position: { xMeters: -48, yMeters: 135.2 } },
+                    }),
+                );
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const walls = () =>
+                store.initialItemLocations.filter(location => location.type === 'wall');
+            const spare = () =>
+                store.initialItemLocations.find(location => location.item.itemId === second.itemId);
+            expect(store.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
+            expect(store.initialLootRestocks.get(deadwood.id)).toBe(result.readyAtWorldMs);
+            expect(store.initialZombiePositions.get('slow-zombie-1')).toEqual(zombie);
+            expect(store.initialZombieHealth.has('slow-zombie-1')).toBe(false);
+            if (failed) {
+                expect(store.initialWorld.position).toEqual(start);
+                expect(walls()).toEqual([]);
+                expect(store.initialItemLocations).toEqual(expect.arrayContaining(stock));
+                return;
+            }
+
+            expect(store.initialWorld.position.yMeters).toBeCloseTo(135.6);
+            const wall = {
+                type: 'wall',
+                siteId,
+                sectionId: 'north-1',
+                item: { kind: 'plank', itemId: first.itemId },
+            };
+            expect(walls()).toEqual([wall]);
+            if (isDying) {
+                expect(spare()?.type).toBe('corpse');
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                store.close();
+                vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+                store = new SoloWorldStore(path);
+                expect(store.initialCorpses).toEqual([]);
+                expect(spare()?.type).toBe('expired');
+                expect(walls()).toEqual([wall]);
+                expect(store.initialWorldTimeMs).toBe(startMs + 3000);
+            } else {
+                expect(spare()?.type).toBe('container');
+                store.savePosition(start);
+                store.close();
+                expect(() => new SoloWorldStore(path)).toThrow('occupied wall section');
             }
         } finally {
             room.onDispose();

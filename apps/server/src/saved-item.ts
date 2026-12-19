@@ -115,7 +115,8 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
-    if (location.type === 'foundation') return { ...location, item: { ...location.item } };
+    if (location.type === 'foundation' || location.type === 'wall')
+        return { ...location, item: { ...location.item } };
     if (location.type === 'planted') return { ...location, item: { ...location.item } };
     if (location.type === 'consumed') return { ...location, item: { ...location.item } };
     if (location.type === 'expired') return { ...location, item: { ...location.item } };
@@ -367,6 +368,7 @@ export const readSavedItems = (
     let itemsInCrate = 0;
     let foundationSiteId: string | undefined;
     let installedPlanks = 0;
+    const wallIds = new Set<string>();
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
@@ -381,7 +383,7 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (entry['type'] === 'foundation') {
+        if (entry['type'] === 'foundation' || entry['type'] === 'wall') {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'plank') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -391,8 +393,20 @@ export const readSavedItems = (
             if (hasOwner || 'cell' in entry || 'position' in rawItem) return invalidItem();
 
             foundationSiteId = site.id;
-            installedPlanks++;
-            location = { type: 'foundation', siteId: site.id, item };
+            if (entry['type'] === 'wall') {
+                const section = site.sections.find(
+                    candidate => candidate.id === entry['sectionId'],
+                );
+                if (section === undefined || section.isEntrance || wallIds.has(section.id))
+                    return invalidItem();
+
+                wallIds.add(section.id);
+                location = { type: 'wall', siteId: site.id, sectionId: section.id, item };
+            } else {
+                if ('sectionId' in entry) return invalidItem();
+                installedPlanks++;
+                location = { type: 'foundation', siteId: site.id, item };
+            }
         } else if (entry['type'] === 'planted') {
             if (
                 item.kind !== 'seeds' ||
@@ -565,7 +579,8 @@ export const readSavedItems = (
         finiteItemCount
     )
         return invalidItem();
-    if (installedPlanks !== 0 && installedPlanks !== foundation.planks) return invalidItem();
+    if (foundationSiteId !== undefined && installedPlanks !== foundation.planks)
+        return invalidItem();
 
     for (const [bundleId, count] of sawnBundles) {
         if (count !== sawmill.planksPerBundle || ids.has(bundleId)) return invalidItem();

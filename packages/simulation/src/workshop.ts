@@ -5,6 +5,7 @@ import {
     workshopWindow,
 } from '@zombi-survive/content';
 import type {
+    BaseWalls,
     WorkshopAction,
     WorkshopState,
     WorldChunk,
@@ -12,13 +13,18 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 
+import { wallObstacles } from './base-walls.ts';
 import { distanceBetween } from './zombie-navigation.ts';
 
 export const worldObstacles = (
     chunks: readonly WorldChunk[],
     workshop?: WorkshopState,
+    baseWalls?: BaseWalls,
 ): readonly WorldObstacle[] => {
     const walls = chunks.flatMap(chunk => chunk.obstacles);
+    if (baseWalls !== undefined && baseWalls.sectionIds.length > 0)
+        walls.push(...wallObstacles(baseWalls, chunks));
+
     const loaded = chunks.some(chunk => chunk.chunkX === -1 && chunk.chunkY === 0);
     if (!loaded || workshop === undefined) return walls;
 

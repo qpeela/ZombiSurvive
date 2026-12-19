@@ -56,13 +56,20 @@ import {
     hearthRemainingMs,
     isFoodSpoiled,
     isWarmedByHearth,
+    nearbyWallSections,
     placeInventoryItem,
     repairAmount,
     sawFirewood,
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
 
-import { foundationCost, foundationReason, isNearPlan, nearbyBaseSite } from './base-site';
+import {
+    foundationCost,
+    foundationReason,
+    isNearPlan,
+    nearbyBaseSite,
+    wallTitle,
+} from './base-site';
 import { BootScene } from './boot-scene';
 import { createCharacterHud } from './character-hud';
 import { createControlPanels } from './control-panels';
@@ -406,6 +413,7 @@ let repairingClubId: string | undefined;
 let hands: Item | null = null;
 let pile: PickupSnapshot['deadwood'];
 let blockedSiteId: PickupSnapshot['blockedSiteId'];
+let blockedSectionIds: PickupSnapshot['blockedSectionIds'];
 const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
 const isAtSawmill = (position: WorldPosition): boolean =>
@@ -1193,6 +1201,23 @@ const worldContext = createWorldContext({
         }
 
         if (scene.hasSawmill) {
+            const walls = scene.baseWalls;
+            if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
+                const plankId = carriedPlanks()[0]?.itemId;
+                for (const section of nearbyWallSections(walls, position)) {
+                    targets.push({
+                        kind: 'build-wall',
+                        id: `${walls.siteId}:${section.id}:${plankId ?? ''}`,
+                        siteId: walls.siteId,
+                        sectionId: section.id,
+                        itemId: plankId,
+                        position: section.position,
+                        label: wallTitle(section),
+                        item: null,
+                    });
+                }
+            }
+
             const site = nearbyBaseSite(position);
             if (
                 site !== undefined &&
@@ -1312,6 +1337,10 @@ const worldContext = createWorldContext({
                 reason = choppingReason();
             } else if (source.kind === 'saw-firewood') {
                 reason = sawingReason(source.itemId);
+            } else if (source.kind === 'build-wall') {
+                if (blockedSectionIds?.includes(source.sectionId) === true)
+                    reason = 'Место занято. Освободите полосу для стены.';
+                else if (source.itemId === undefined) reason = 'Нужна 1 доска в рюкзаке.';
             } else if (source.kind === 'light-hearth') {
                 reason = hearthReason();
             } else if (isDoor && workshop?.doorHealth === 0) {
@@ -1362,6 +1391,9 @@ const worldContext = createWorldContext({
             previewTitle.textContent = `${source.site.name} · Один дом на мир`;
             previewPanel.hidden = false;
             updatePreview();
+        } else if (kind === 'build-wall') {
+            const { siteId, sectionId, itemId } = source;
+            if (itemId !== undefined) connection.buildWall({ siteId, sectionId, itemId });
         } else if (kind === 'saw-firewood') {
             if (source.itemId !== undefined) connection.sawFirewood(source.itemId);
         } else if (kind === 'harvest-potato') {
@@ -1519,6 +1551,7 @@ const connection = createWorldConnection(
             const { snapshot } = state;
             lastMovement = snapshot;
             scene.workshop = snapshot.workshop;
+            scene.baseWalls = snapshot.baseWalls;
             characterHud.setMovement(snapshot.player);
             updateWorldTime(snapshot.worldTimeMs);
             prediction.accept(snapshot, performance.now());
@@ -1561,6 +1594,7 @@ const connection = createWorldConnection(
         lifeRevision = null;
         lastMovement = null;
         scene.workshop = undefined;
+        scene.baseWalls = undefined;
         respawnButton.disabled = true;
         deathScreen.hidden = true;
         prediction.reset();
@@ -1597,6 +1631,7 @@ const connection = createWorldConnection(
         scene.hasSawmill = false;
         scene.foundationSiteId = undefined;
         blockedSiteId = undefined;
+        blockedSectionIds = undefined;
         sawmillLabel.hidden = true;
         springLabel.hidden = true;
         hearthLabel.hidden = true;
@@ -1660,6 +1695,7 @@ const connection = createWorldConnection(
         scene.hasSawmill = snapshot.hasSawmill === true;
         scene.foundationSiteId = snapshot.foundationSiteId;
         blockedSiteId = snapshot.blockedSiteId;
+        blockedSectionIds = snapshot.blockedSectionIds;
         scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
         scene.gardenCrop = snapshot.gardenCrop;
         scene.potatoRows = readPotatoRows(snapshot.potatoRows);

@@ -33,9 +33,12 @@ import {
     clearWindowSill,
     expireCorpses,
     initialPlayerNeeds,
+    installedWalls,
+    isFootprintOccupied,
     overlapsObstacle,
     type RainCollector,
     startTomatoRegrowth,
+    wallObstacles,
 } from '@zombi-survive/simulation';
 import {
     initialExpandedLoot,
@@ -753,6 +756,26 @@ export class SoloWorldStore {
             )
                 throw new Error('Invalid saved workshop.');
             this.initialWorkshop = workshop;
+
+            const walls = installedWalls(this.initialItemLocations);
+            if (walls !== undefined && walls.sectionIds.length > 0) {
+                const zombies = [...this.initialZombiePositions]
+                    .filter(([id]) => this.initialZombieHealth.get(id) !== 0)
+                    .map(([, position]) => position);
+                for (const footprint of wallObstacles(walls)) {
+                    if (
+                        isFootprintOccupied({
+                            footprint,
+                            player: this.initialWorld.position,
+                            zombies,
+                            locations: this.initialItemLocations,
+                            corpses: this.initialCorpses,
+                            chunks: [],
+                        })
+                    )
+                        throw new Error('Solo save contains an occupied wall section.');
+                }
+            }
 
             if (version !== currentSaveVersion) {
                 this.database.exec(`PRAGMA user_version = ${String(currentSaveVersion)}`);

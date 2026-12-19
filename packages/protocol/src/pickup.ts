@@ -24,6 +24,11 @@ export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
 export type SawFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'saw-firewood';
 };
+export type BuildWallCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'build-wall';
+    readonly siteId: string;
+    readonly sectionId: string;
+};
 export type LayFoundationCommand = {
     readonly type: 'lay-foundation';
     readonly protocolVersion: typeof protocolVersion;
@@ -149,6 +154,7 @@ export type PickupSnapshot = {
     /** Absent on legacy hosts, null while both sites are available. */
     readonly foundationSiteId?: string | null;
     readonly blockedSiteId?: string;
+    readonly blockedSectionIds?: readonly string[];
     readonly potatoRows?: readonly {
         readonly rowId: string;
         readonly readyAtWorldMs: number;
@@ -278,6 +284,15 @@ export const isSawFirewoodCommand = (value: unknown): value is SawFirewoodComman
     value['type'] === 'saw-firewood' &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']);
+
+export const isBuildWallCommand = (value: unknown): value is BuildWallCommand =>
+    isRecord(value) &&
+    value['type'] === 'build-wall' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['siteId']) &&
+    isId(value['sectionId']) &&
     isId(value['itemId']);
 
 export const isLayFoundationCommand = (value: unknown): value is LayFoundationCommand => {
@@ -549,6 +564,12 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     if (siteId !== undefined && siteId !== null && !isId(siteId)) return false;
     if ('blockedSiteId' in value && (siteId !== null || !isId(value['blockedSiteId'])))
         return false;
+
+    const blocked = value['blockedSectionIds'];
+    if (blocked !== undefined) {
+        if (!isId(siteId) || !Array.isArray(blocked) || blocked.length > 9) return false;
+        if (!blocked.every(isId) || new Set(blocked).size !== blocked.length) return false;
+    }
 
     const rows = value['potatoRows'];
     if (rows !== undefined) {

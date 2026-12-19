@@ -1,5 +1,4 @@
 import {
-    type BaseSite,
     baseSites,
     farmstead,
     forestSpring,
@@ -16,6 +15,7 @@ import {
     worldLootSettings,
 } from '@zombi-survive/content';
 import {
+    type BaseWalls,
     type Corpse,
     isWeaponId,
     type Item,
@@ -23,10 +23,12 @@ import {
     type WeaponId,
     type WorkshopState,
     type WorldChunk,
+    type WorldObstacle,
     type WorldPosition,
 } from '@zombi-survive/domain';
 import {
     type AppleCommand,
+    type BuildWallCommand,
     type CraftBandageCommand,
     type DrinkWaterCommand,
     type EatRationCommand,
@@ -35,6 +37,7 @@ import {
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
+    isBuildWallCommand,
     isCraftBandageCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
@@ -64,6 +67,7 @@ import {
 } from '@zombi-survive/protocol';
 import {
     addStarterWeapons,
+    buildWall,
     canReachPickupPosition,
     craftBandage,
     equipmentWeightGrams,
@@ -72,10 +76,12 @@ import {
     gardenCrop,
     harvestPotato,
     harvestTomato,
+    installedWalls,
+    isFootprintOccupied,
     isPositionVisible,
-    isSiteOccupied,
     layFoundation,
     lightHearth,
+    nearbyWallSections,
     pickUpItem,
     placeInventoryItem,
     plantSeeds,
@@ -110,7 +116,7 @@ export const canReachSource = (
     return canReachPickupPosition({
         from,
         to,
-        obstacles: worldObstacles(chunks, snapshot.workshop),
+        obstacles: worldObstacles(chunks, snapshot.workshop, snapshot.baseWalls),
     });
 };
 
@@ -152,6 +158,7 @@ type ItemCommand =
     | LightHearthCommand
     | SawFirewoodCommand
     | LayFoundationCommand
+    | BuildWallCommand
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
@@ -167,6 +174,7 @@ type UseItem = (input: {
 
 export class LocalWorldPickup {
     private locations: readonly ItemLocation[];
+    private committedWalls: BaseWalls | undefined;
     private readonly requiresCommit: boolean;
     private pendingSave: readonly ItemLocation[] | null = null;
     private isSaveTaken = false;
@@ -193,6 +201,15 @@ export class LocalWorldPickup {
         this.locations = (initialLocations ?? [{ type: 'ground', item: initialGroundItem }]).map(
             copyItemLocation,
         );
+        this.committedWalls = installedWalls(this.locations);
+    }
+
+    get baseWalls(): BaseWalls | undefined {
+        return this.committedWalls;
+    }
+
+    stagedWalls(): BaseWalls | undefined {
+        return this.pendingSave === null ? this.committedWalls : installedWalls(this.pendingSave);
     }
 
     setCorpses(corpses: readonly Corpse[]): void {
@@ -244,6 +261,7 @@ export class LocalWorldPickup {
         if (this.pendingSave === null || !this.isSaveTaken) return;
 
         this.locations = this.pendingSave;
+        this.committedWalls = installedWalls(this.locations);
         this.pendingSave = null;
         this.isSaveTaken = false;
     }
@@ -262,6 +280,7 @@ export class LocalWorldPickup {
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
             isLayFoundationCommand(value) ||
+            isBuildWallCommand(value) ||
             isLightHearthCommand(value) ||
             isSawFirewoodCommand(value) ||
             isGardenCommand(value) ||
@@ -414,6 +433,22 @@ export class LocalWorldPickup {
                 continue;
             }
 
+            if (command.type === 'build-wall') {
+                if (!this.requiresCommit) continue;
+
+                next = buildWall({
+                    player: snapshot.player,
+                    siteId: command.siteId,
+                    sectionId: command.sectionId,
+                    itemId: command.itemId,
+                    locations: next,
+                    chunks: sources.chunks ?? [],
+                    zombies: this.getZombies(),
+                    corpses: this.corpses,
+                });
+                continue;
+            }
+
             if (command.type === 'lay-foundation') {
                 if (!this.requiresCommit) continue;
 
@@ -424,7 +459,7 @@ export class LocalWorldPickup {
                 const player = snapshot.player.position;
                 if (
                     this.siteOccupied({
-                        site,
+                        footprint: site.footprint,
                         player,
                         locations: next,
                         chunks: sources.chunks ?? [],
@@ -614,6 +649,7 @@ export class LocalWorldPickup {
                         previousChunks: sources.chunks ?? [],
                     }),
                     snapshot.workshop,
+                    next === this.locations ? this.committedWalls : installedWalls(next),
                 ),
                 items,
             });
@@ -687,6 +723,7 @@ export class LocalWorldPickup {
             if (
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
+                location.type === 'wall' ||
                 location.type === 'consumed' ||
                 location.type === 'planted'
             )
@@ -713,20 +750,39 @@ export class LocalWorldPickup {
     }
 
     private siteOccupied(input: {
-        site: BaseSite;
+        footprint: WorldObstacle;
         player: WorldPosition;
         locations: readonly ItemLocation[];
         chunks: readonly WorldChunk[];
     }): boolean {
-        return isSiteOccupied({ ...input, zombies: this.getZombies(), corpses: this.corpses });
+        return isFootprintOccupied({ ...input, zombies: this.getZombies(), corpses: this.corpses });
     }
 
     private foundationStatus(
         player: WorldPosition,
         chunks: readonly WorldChunk[],
-    ): Pick<PickupSnapshot, 'foundationSiteId' | 'blockedSiteId'> {
-        const installed = this.locations.find(location => location.type === 'foundation');
-        if (installed !== undefined) return { foundationSiteId: installed.siteId };
+    ): Pick<PickupSnapshot, 'foundationSiteId' | 'blockedSiteId' | 'blockedSectionIds'> {
+        const installed = this.committedWalls;
+        if (installed !== undefined) {
+            const nearby = nearbyWallSections(installed, player);
+            if (nearby.length === 0) return { foundationSiteId: installed.siteId };
+
+            const zombies = this.getZombies();
+            const blockedSectionIds = nearby
+                .filter(footprint =>
+                    isFootprintOccupied({
+                        footprint,
+                        player,
+                        zombies,
+                        chunks,
+                        locations: this.locations,
+                        corpses: this.corpses,
+                    }),
+                )
+                .map(section => section.id);
+
+            return { foundationSiteId: installed.siteId, blockedSectionIds };
+        }
 
         const site = baseSites.find(
             ({ position }) =>
@@ -735,7 +791,12 @@ export class LocalWorldPickup {
         );
         if (
             site !== undefined &&
-            this.siteOccupied({ site, player, chunks, locations: this.locations })
+            this.siteOccupied({
+                footprint: site.footprint,
+                player,
+                chunks,
+                locations: this.locations,
+            })
         )
             return { foundationSiteId: null, blockedSiteId: site.id };
 
@@ -766,7 +827,7 @@ export class LocalWorldPickup {
             observer: position,
             target: crate.position,
             phase: null,
-            obstacles: worldObstacles(chunks, snapshot.workshop),
+            obstacles: worldObstacles(chunks, snapshot.workshop, snapshot.baseWalls),
         });
         if (!isVisible) return;
 

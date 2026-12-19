@@ -34,6 +34,7 @@ const planSite = ({
 
         return Object.freeze({
             id: `${side}-${String(index)}`,
+            number: index + 1,
             side,
             isEntrance: side === 'south' && index === 1,
             position: Object.freeze({ xMeters: x, yMeters: y }),

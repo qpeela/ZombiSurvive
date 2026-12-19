@@ -20,6 +20,7 @@ import {
     worldLandmarks,
 } from '@zombi-survive/content';
 import type {
+    BaseWalls,
     WorkshopState,
     WorldChunk,
     WorldObstacle,
@@ -47,6 +48,7 @@ const chunkMetadata = (chunk: WorldChunk) => ({
 export class WorldTerrain {
     obstacles: readonly WorldObstacle[] = [];
     private workshop: WorkshopState | undefined;
+    private wallSignature = '';
     private chunks: readonly WorldChunk[] = [];
     private readonly labels = new Map<string, GameObjects.Text[]>();
     private readonly graphics = new Map<string, GameObjects.Graphics>();
@@ -56,7 +58,7 @@ export class WorldTerrain {
         this.scene = scene;
     }
 
-    update(position: WorldPosition | null, workshop?: WorkshopState): void {
+    update(position: WorldPosition | null, workshop?: WorkshopState, baseWalls?: BaseWalls): void {
         const chunks = loadWorldChunks({
             positions: position === null ? [] : [position],
             previousChunks: this.chunks,
@@ -70,7 +72,9 @@ export class WorldTerrain {
             workshop?.curtainClosed !== this.workshop?.curtainClosed ||
             workshop?.windowOpen !== this.workshop?.windowOpen;
         this.workshop = workshop;
-        if (chunks === this.chunks && !workshopChanged) {
+        const signature =
+            baseWalls === undefined ? '' : [baseWalls.siteId, ...baseWalls.sectionIds].join(',');
+        if (chunks === this.chunks && !workshopChanged && signature === this.wallSignature) {
             this.updateVisibility(position);
             return;
         }
@@ -95,7 +99,8 @@ export class WorldTerrain {
         }
 
         this.chunks = chunks;
-        this.obstacles = worldObstacles(chunks, workshop);
+        this.wallSignature = signature;
+        this.obstacles = worldObstacles(chunks, workshop, baseWalls);
         const canvas = this.scene.game.canvas;
         canvas.dataset['worldChunks'] = JSON.stringify(chunks.map(chunkMetadata));
         canvas.dataset['obstacles'] = JSON.stringify(this.obstacles);

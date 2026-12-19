@@ -1,3 +1,8 @@
+export type BaseWalls = {
+    readonly siteId: string;
+    readonly sectionIds: readonly string[];
+};
+
 export type WorldObstacle = {
     readonly id: string;
     readonly isTransparent?: true;
