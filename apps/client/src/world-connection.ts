@@ -125,7 +125,9 @@ export const createWorldConnection = (
     eatRation: (itemId: string) => void;
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
-    cook: (target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision'>) => void;
+    cook: (
+        target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision' | 'hearthUntilWorldMs'>,
+    ) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
     harvest: (itemId: string) => void;
@@ -211,7 +213,11 @@ export const createWorldConnection = (
 
         try {
             const room: Room<unknown> = await Promise.race([
-                client.joinById<unknown>(localWorldRoomId, { firewood: true, potato: true }),
+                client.joinById<unknown>(localWorldRoomId, {
+                    firewood: true,
+                    potato: true,
+                    potatoStew: true,
+                }),
                 interrupted,
             ]);
             client.completeJoin();

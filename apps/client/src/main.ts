@@ -403,6 +403,7 @@ const hearthReason = (): string | null => {
     const remaining = hearthRemainingMs(lastMovement?.workshop, confirmedWorldTimeMs);
     if (remaining > 0) {
         const status = `Очаг греет ещё ${String(Math.ceil(remaining / 60_000))} мин`;
+        if (cookingItem?.kind === 'potato') return `Варится похлёбка… · ${status}`;
 
         return cookingItem?.kind === 'waterBottle' ? `Кипячение воды… · ${status}` : status;
     }
@@ -504,53 +505,76 @@ const repairActions = (item: InventoryItem): readonly InventoryContextAction[] =
     ];
 };
 
-const cookingAction = (itemId: string): InventoryContextAction => {
-    const water = inventoryItems.find(
-        item => item.kind === 'waterBottle' && item.servings === 1 && item.isRainwater !== true,
-    );
-    const reason = (): string | null => {
-        if (cookingItem !== undefined) return 'Готовка уже идёт.';
-        if (
-            confirmedPosition === null ||
-            !isWithinPickupRange(confirmedPosition, burner.position) ||
-            !canReachLoot(confirmedPosition, burner.position)
-        )
-            return 'Подойдите к горелке слева от крана в мастерской.';
-        if (lastMovement?.workshop?.burnerFuel === 0) return 'Топливо закончилось.';
-        if (water === undefined) return 'Нужна бутылка питьевой воды.';
+const hearthCookingReason = (hearthUntilWorldMs: number): string | null => {
+    if (cookingItem !== undefined) return 'Готовка уже идёт.';
+    if (confirmedPosition === null || !isAtHearth(confirmedPosition))
+        return 'Подойдите к очагу справа от навеса.';
+    if (!canReachLoot(confirmedPosition, workshopHearth.position)) return 'Путь к очагу перекрыт.';
+    if (hearthUntilWorldMs <= confirmedWorldTimeMs) return 'Разожгите очаг одной связкой дров.';
 
-        return null;
-    };
+    return null;
+};
+
+const burnerCookingReason = (): string | null => {
+    if (cookingItem !== undefined) return 'Готовка уже идёт.';
+    if (
+        confirmedPosition === null ||
+        !isWithinPickupRange(confirmedPosition, burner.position) ||
+        !canReachLoot(confirmedPosition, burner.position)
+    )
+        return 'Подойдите к горелке слева от крана в мастерской.';
+    if (lastMovement?.workshop?.burnerFuel === 0) return 'Топливо закончилось.';
+
+    return null;
+};
+
+const cookingAction = ({
+    itemId,
+    kind,
+}: Extract<InventoryItem, { kind: 'apple' | 'potato' }>): InventoryContextAction => {
+    const isPotato = kind === 'potato';
+    const hearthUntilWorldMs = isPotato
+        ? (lastMovement?.workshop?.hearthUntilWorldMs ?? 0)
+        : undefined;
+    const sourceReason =
+        hearthUntilWorldMs === undefined
+            ? burnerCookingReason()
+            : hearthCookingReason(hearthUntilWorldMs);
+    const water = inventoryItems.find(item => {
+        if (item.kind !== 'waterBottle') return false;
+
+        return item.servings === 1 && item.isRainwater !== true;
+    });
+    const revision = water?.kind === 'waterBottle' ? (water.revision ?? 0) : 0;
+    const waterReason = water === undefined ? 'Нужна бутылка питьевой воды.' : null;
 
     return {
-        id: 'cook',
-        label: 'Сварить яблочную похлёбку',
-        confirmation: 'Потратить яблоко, воду и заряд горелки',
-        unavailable: reason(),
+        id: `cook-${water?.itemId ?? ''}-${String(revision)}-${String(hearthUntilWorldMs ?? 0)}`,
+        label: isPotato ? 'Сварить картофельную похлёбку' : 'Сварить яблочную похлёбку',
+        confirmation: isPotato
+            ? 'Потратить картофелину и порцию питьевой воды'
+            : 'Потратить яблоко, воду и заряд горелки',
+        unavailable: sourceReason ?? waterReason,
         run: () => {
-            if (lifeState === 'alive' && water?.kind === 'waterBottle')
-                connection.cook({ itemId, bottleId: water.itemId, revision: water.revision ?? 0 });
+            if (lifeState !== 'alive' || water === undefined) return;
+
+            connection.cook({
+                itemId,
+                bottleId: water.itemId,
+                revision,
+                ...(hearthUntilWorldMs === undefined ? {} : { hearthUntilWorldMs }),
+            });
         },
     };
 };
 
 const boilingAction = (itemId: string, revision: number): InventoryContextAction => {
     const hearthUntilWorldMs = lastMovement?.workshop?.hearthUntilWorldMs ?? 0;
-    const reason = (): string | null => {
-        if (cookingItem !== undefined) return 'Готовка уже идёт.';
-        if (confirmedPosition === null || !isAtHearth(confirmedPosition))
-            return 'Подойдите к очагу справа от навеса.';
-        if (!canReachLoot(confirmedPosition, workshopHearth.position))
-            return 'Путь к очагу перекрыт.';
-        if (hearthUntilWorldMs <= confirmedWorldTimeMs) return 'Разожгите очаг одной связкой дров.';
-
-        return null;
-    };
 
     return {
         id: `boil-${String(revision)}-${String(hearthUntilWorldMs)}`,
         label: 'Вскипятить на очаге',
-        unavailable: reason(),
+        unavailable: hearthCookingReason(hearthUntilWorldMs),
         run: () => {
             if (lifeState === 'alive')
                 connection.boilWater({ itemId, revision, hearthUntilWorldMs });
@@ -697,27 +721,27 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         ];
     }
 
-    if (kind === 'apple' || kind === 'stew' || kind === 'tomato' || kind === 'potato') {
+    if ('harvestedAtWorldMs' in item) {
         const isSpoiled = isFoodSpoiled(item, confirmedWorldTimeMs);
         const discard: InventoryContextAction = {
             id: 'discard',
             label: 'Выбросить',
             unavailable: null,
             run: () => {
-                if (lifeState === 'alive') connection.useApple(itemId, `discard-${kind}`);
+                if (lifeState === 'alive') connection.useApple(itemId, `discard-${item.kind}`);
             },
         };
-        if (kind === 'potato') return isSpoiled ? [discard] : [];
+        if (item.kind === 'potato') return isSpoiled ? [discard] : [cookingAction(item)];
 
         const eat: InventoryContextAction = {
             id: 'eat',
             label: 'Съесть',
             unavailable: isSpoiled ? 'Еда испорчена.' : null,
             run: () => {
-                if (lifeState === 'alive') connection.useApple(itemId, `eat-${kind}`);
+                if (lifeState === 'alive') connection.useApple(itemId, `eat-${item.kind}`);
             },
         };
-        if (!isSpoiled) return kind === 'apple' ? [eat, cookingAction(itemId)] : [eat];
+        if (!isSpoiled) return item.kind === 'apple' ? [eat, cookingAction(item)] : [eat];
 
         return [eat, discard];
     }

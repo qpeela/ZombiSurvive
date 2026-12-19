@@ -63,7 +63,7 @@ export class LocalWorldCooking {
         }
 
         const { command } = active;
-        const source = command.type === 'boil-water' ? workshopHearth : burner;
+        const source = command.hearthUntilWorldMs === undefined ? burner : workshopHearth;
         const { playerId, position } = snapshot.player;
         const moved =
             position.xMeters !== active.origin.xMeters ||

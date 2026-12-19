@@ -6,6 +6,7 @@ import type {
     GroundItem,
     Item,
     PotatoItem,
+    PotatoStewItem,
     RationItem,
     RepairKit,
     SeedsItem,
@@ -38,6 +39,7 @@ export type ItemLocation =
               | AppleItem
               | TomatoItem
               | PotatoItem
+              | PotatoStewItem
               | StewItem
               | BandageItem
               | FirewoodItem

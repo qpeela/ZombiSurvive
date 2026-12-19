@@ -1,5 +1,5 @@
 import { farmstead } from '@zombi-survive/content';
-import { type ItemLocation, restockPointId } from '@zombi-survive/domain';
+import { isPotatoProduct, type ItemLocation, restockPointId } from '@zombi-survive/domain';
 
 import { playerInventory } from './equipment.ts';
 import { findInventorySpace } from './inventory.ts';
@@ -38,7 +38,7 @@ export const harvestPotato = ({
     // Keep the latest record per row for save validation, plus all surviving items.
     const retained = locations.filter(location => {
         const isSpent = location.type === 'expired' || location.type === 'consumed';
-        if (!isSpent || location.item.kind !== 'potato') return true;
+        if (!isSpent || !isPotatoProduct(location.item.kind)) return true;
 
         return restockPointId(location.item.itemId) !== rowId;
     });

@@ -19,7 +19,12 @@ import {
     pickupStateRequest,
     protocolVersion,
 } from '@zombi-survive/protocol';
-import { springBottle, stepChopping, transferWeapon } from '@zombi-survive/simulation';
+import {
+    harvestPotato,
+    springBottle,
+    stepChopping,
+    transferWeapon,
+} from '@zombi-survive/simulation';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
@@ -73,7 +78,11 @@ const openRoom = (store: SoloWorldStore) => {
     const send = vi.fn<(type: string, value: unknown) => void>();
     const tab = (
         sessionId: string,
-        capabilities: { firewood?: boolean; potato?: boolean } = { firewood: true, potato: true },
+        capabilities: { firewood?: boolean; potato?: boolean; potatoStew?: boolean } = {
+            firewood: true,
+            potato: true,
+            potatoStew: true,
+        },
     ) => {
         const client = { sessionId, auth: playerId, send } as unknown as Client;
         room.clients.push(client);
@@ -555,6 +564,138 @@ test.each(['success', 'SQLite failure', 'death'])(
             expect(store.initialWorkshop.hearthUntilWorldMs).toBe(hearthUntilWorldMs);
             if (!isFailure)
                 expect(store.initialWorldTimeMs).toBe(startMs + workshopHearth.boilTicks * 3000);
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'two cooks share one potato, serving and commit (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { playerId, locations } = oldWorld(path);
+        const rowId = farmstead.rows[0].id;
+        const bottle = {
+            kind: 'waterBottle',
+            itemId: workshopWater.item.itemId,
+            servings: 1,
+        } as const;
+        const harvest = harvestPotato({
+            rowId,
+            playerId,
+            revision: 0,
+            readyAtWorldMs: 0,
+            worldTimeMs: startMs,
+            locations: locations.map(location =>
+                location.item.itemId === bottle.itemId
+                    ? { type: 'container', playerId, cell: { column: 0, row: 0 }, item: bottle }
+                    : location,
+            ),
+        });
+        const potato = harvest?.locations.at(-1)?.item;
+        if (harvest === null || potato?.kind !== 'potato') throw new Error('Missing harvest');
+        const { itemId } = potato;
+        const { cookTicks, position } = workshopHearth;
+        const hearthUntilWorldMs = startMs + workshopHearth.burnDurationMs;
+        const isDying = outcome === 'death';
+        const isFailure = outcome === 'SQLite failure';
+        const seed = new SoloWorldStore(path);
+        seed.saveCombat(
+            isDying
+                ? { health: 1, bleedingTicks: cookTicks, cooldownTicks: 0 }
+                : seed.initialCombat,
+            harvest.locations,
+            position,
+            undefined,
+            undefined,
+            undefined,
+            {
+                worldTimeMs: startMs,
+                workshop: { ...seed.initialWorkshop, hearthUntilWorldMs },
+                restocks: new Map([[rowId, harvest.readyAtWorldMs]]),
+            },
+        );
+        seed.close();
+        if (isFailure) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_stew BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'potato-stew') > 0 BEGIN SELECT RAISE(ABORT, 'stew failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, snapshot } = openRoom(store);
+        try {
+            const first = tab('first');
+            const second = tab('second');
+            const legacy = tab('legacy', { firewood: true, potato: true });
+            const command = {
+                type: 'cook-stew',
+                protocolVersion,
+                inventoryVersion,
+                sequence: 1,
+                itemId,
+                bottleId: bottle.itemId,
+                revision: 0,
+                hearthUntilWorldMs,
+            };
+            const cook = handlers.get(command.type);
+            const food = (client: Client) =>
+                snapshot(client).items.filter(
+                    item => item.itemId === itemId || item.itemId === bottle.itemId,
+                );
+            cook?.(first, { ...command, lifeRevision: 1, sequence: 2, revision: 1 });
+            cook?.(first, command);
+            cook?.(second, command);
+            for (let tick = 1; tick < cookTicks; tick++) {
+                step();
+                vi.advanceTimersByTime(1);
+            }
+            expect(snapshot(second).cookingId).toBe(itemId);
+            expect(food(legacy)).toMatchObject([bottle, potato]);
+            send.mockClear();
+            cook?.(first, command);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(food(second)).toMatchObject([bottle, potato]);
+            vi.advanceTimersByTime(1);
+            const empty = { ...bottle, servings: 0, revision: 1 };
+            const meal = {
+                kind: 'potato-stew',
+                itemId,
+                harvestedAtWorldMs: startMs + cookTicks * 3000,
+            };
+            if (isFailure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'stew failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(food(first)).toMatchObject([bottle, potato]);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(food(first)).toMatchObject(isDying ? [] : [empty, meal]);
+                expect(food(second)).toEqual(food(first));
+                expect(food(legacy)).toMatchObject(isDying ? [] : [empty]);
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const saved = store.initialItemLocations.filter(
+                ({ item }) => item.itemId === itemId || item.itemId === bottle.itemId,
+            );
+            expect(saved.map(location => location.item)).toEqual(
+                outcome === 'success' ? [empty, meal] : [bottle, potato],
+            );
+            const type = isDying ? 'corpse' : 'container';
+            expect(saved.map(location => location.type)).toEqual([type, type]);
+            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(hearthUntilWorldMs);
+            expect(store.initialLootRestocks.get(rowId)).toBe(harvest.readyAtWorldMs);
         } finally {
             room.onDispose();
             store.close();

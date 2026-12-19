@@ -8,6 +8,18 @@ import { drinkingBottle, findRainBottle } from './water.ts';
 type Kitchen = { readonly workshop: WorkshopState; readonly locations: readonly ItemLocation[] };
 
 /** A new fire cannot finish a batch started on a previous one. */
+const isSameFire = ({
+    workshop,
+    hearthUntilWorldMs,
+    worldTimeMs,
+}: {
+    readonly workshop: WorkshopState;
+    readonly hearthUntilWorldMs: number;
+    readonly worldTimeMs: number;
+}): boolean =>
+    workshop.hearthUntilWorldMs === hearthUntilWorldMs &&
+    hearthRemainingMs(workshop, worldTimeMs) > 0;
+
 export const stepBoiling = (
     input: Kitchen & {
         readonly playerId: string;
@@ -18,9 +30,8 @@ export const stepBoiling = (
         readonly worldTimeMs: number;
     },
 ): Kitchen | null => {
-    const { workshop, locations, hearthUntilWorldMs, worldTimeMs, ticks, revision } = input;
-    if (workshop.hearthUntilWorldMs !== hearthUntilWorldMs) return null;
-    if (hearthRemainingMs(workshop, worldTimeMs) === 0) return null;
+    const { workshop, locations, ticks, revision } = input;
+    if (!isSameFire(input)) return null;
 
     const bottle = findRainBottle(input);
     if (bottle === null) return null;
@@ -42,6 +53,7 @@ export const stepCooking = ({
     itemId,
     bottleId,
     revision,
+    hearthUntilWorldMs,
     ticks,
     worldTimeMs,
 }: Kitchen & {
@@ -49,14 +61,20 @@ export const stepCooking = ({
     readonly itemId: string;
     readonly bottleId: string;
     readonly revision: number;
+    readonly hearthUntilWorldMs?: number;
     readonly ticks: number;
     readonly worldTimeMs: number;
 }): Kitchen | null => {
-    if (workshop.burnerFuel === 0) return null;
+    const isHearth = hearthUntilWorldMs !== undefined;
+    if (isHearth) {
+        if (!isSameFire({ workshop, hearthUntilWorldMs, worldTimeMs })) return null;
+    } else if (workshop.burnerFuel === 0) return null;
 
-    const apple = locations.find(location => location.item.itemId === itemId);
-    if (apple?.type !== 'container' || apple.playerId !== playerId) return null;
-    if (apple.item.kind !== 'apple' || isFoodSpoiled(apple.item, worldTimeMs)) return null;
+    const ingredient = locations.find(location => location.item.itemId === itemId);
+    if (ingredient?.type !== 'container' || ingredient.playerId !== playerId) return null;
+    const expectedKind = isHearth ? 'potato' : 'apple';
+    if (ingredient.item.kind !== expectedKind || isFoodSpoiled(ingredient.item, worldTimeMs))
+        return null;
 
     const bottle = locations.find(location => location.item.itemId === bottleId);
     if (bottle?.type !== 'container' || bottle.playerId !== playerId) return null;
@@ -66,16 +84,18 @@ export const stepCooking = ({
         return null;
     if ((water.revision ?? 0) !== revision || !Number.isSafeInteger(revision + 1)) return null;
 
-    if (ticks < burner.cookTicks) return { workshop, locations };
+    const source = isHearth ? workshopHearth : burner;
+    if (ticks < source.cookTicks) return { workshop, locations };
 
-    // The meal fits the fruit cell. Its extra 80 g come from the emptied bottle.
+    // Both meals fit the ingredient's cell. The emptied bottle contributes the extra 80 g.
+    const kind = isHearth ? 'potato-stew' : 'stew';
     return {
-        workshop: { ...workshop, burnerFuel: 0 },
+        workshop: isHearth ? workshop : { ...workshop, burnerFuel: 0 },
         locations: locations.map((location): ItemLocation => {
-            if (location === apple)
+            if (location === ingredient)
                 return {
-                    ...apple,
-                    item: { kind: 'stew', itemId, harvestedAtWorldMs: worldTimeMs },
+                    ...ingredient,
+                    item: { kind, itemId, harvestedAtWorldMs: worldTimeMs },
                 };
             if (location === bottle)
                 return { ...bottle, item: { ...water, servings: 0, revision: revision + 1 } };

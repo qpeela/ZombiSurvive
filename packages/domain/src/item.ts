@@ -36,6 +36,7 @@ export type AppleItem = {
 };
 export type TomatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'tomato' };
 export type PotatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'potato' };
+export type PotatoStewItem = Omit<AppleItem, 'kind'> & { readonly kind: 'potato-stew' };
 export type StewItem = Omit<AppleItem, 'kind'> & { readonly kind: 'stew' };
 export type ClubItem = {
     readonly itemId: string;
@@ -50,6 +51,7 @@ export type Item =
     | ClubItem
     | TomatoItem
     | PotatoItem
+    | PotatoStewItem
     | StewItem
     | AppleItem
     | BandageItem
@@ -62,6 +64,12 @@ export type Item =
     | PistolItem
     | AmmoStack;
 export type GroundItem = Item & { readonly position: WorldPosition };
+
+/** Both forms retain the harvested tuber's identity and row timer. */
+export const isPotatoProduct = (
+    kind: unknown,
+): kind is PotatoItem['kind'] | PotatoStewItem['kind'] =>
+    kind === 'potato' || kind === 'potato-stew';
 
 /** Copy item state without retaining a ground position or inventory cell. */
 export const copyItem = (item: Item): Item => {

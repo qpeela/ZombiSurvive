@@ -16,6 +16,7 @@ import {
     type GroundItem,
     type InventoryItem,
     isMeleeWeaponId,
+    isPotatoProduct,
     isWeaponId,
     type Item,
     type ItemLocation,
@@ -141,14 +142,13 @@ const readKnownItem = (
         return { kind, itemId };
     }
 
-    if (kind === 'apple' || kind === 'stew' || kind === 'tomato' || kind === 'potato') {
+    if (kind === 'apple' || kind === 'stew' || kind === 'tomato' || isPotatoProduct(kind)) {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
         const source = worldLoot.get(itemId)?.kind;
         const expectedSource = kind === 'tomato' ? 'seeds' : 'apple';
-        const isKnown =
-            kind === 'potato'
-                ? farmstead.rows.some(row => row.id === restockPointId(itemId))
-                : source === expectedSource;
+        const isKnown = isPotatoProduct(kind)
+            ? farmstead.rows.some(row => row.id === restockPointId(itemId))
+            : source === expectedSource;
         const isTime =
             typeof harvestedAtWorldMs === 'number' &&
             Number.isSafeInteger(harvestedAtWorldMs) &&
@@ -320,8 +320,9 @@ export const readSavedItems = (
 
         const isPotatoRow = farmstead.rows.some(row => row.id === pointId);
         if (pointId === deadwood.id || isPotatoRow) {
-            const expectedKind = isPotatoRow ? 'potato' : 'firewood';
-            if (entry['item']['kind'] !== expectedKind) return invalidItem();
+            const kind = entry['item']['kind'];
+            const isExpected = isPotatoRow ? isPotatoProduct(kind) : kind === 'firewood';
+            if (!isExpected) return invalidItem();
 
             gathered++;
             continue;
@@ -409,7 +410,9 @@ export const readSavedItems = (
         } else if (entry['type'] === 'consumed') {
             if (
                 !(
-                    ((item.kind === 'firewood' || item.kind === 'potato') &&
+                    ((item.kind === 'firewood' ||
+                        item.kind === 'potato' ||
+                        item.kind === 'potato-stew') &&
                         entry['storageId'] === undefined) ||
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
