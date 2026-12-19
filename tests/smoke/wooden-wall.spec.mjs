@@ -190,3 +190,142 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('build one gate, use both faces and come home through the open entrance after a crash', async ({
+    page,
+    context,
+}, testInfo) => {
+    test.setTimeout(120_000);
+    const directory = mkdtempSync(join(tmpdir(), 'zombi-gate-'));
+    const path = join(directory, 'world.sqlite');
+    const seed = new SoloWorldStore(path);
+    seed.savePosition(deadwood.position, 0);
+    seed.close();
+    const canvas = page.locator('canvas');
+    const reason = page.locator('#world-context-reason');
+    const gate = /"id":"south-1"/;
+    const install = tab => tab.getByRole('button', { name: 'Поставить калитку · 1 доска' });
+    const toggle = async open => {
+        await use(page, mill.position);
+        const name = open ? 'Открыть калитку' : 'Закрыть калитку';
+        await page.getByRole('button', { name }).click();
+        await expect(page.locator('#world-context')).toBeHidden();
+        if (open) await expect(canvas).not.toHaveAttribute('data-obstacles', gate);
+        else await expect(canvas).toHaveAttribute('data-obstacles', gate);
+    };
+    const inventory = async grams => {
+        await openInventory(page);
+        await expect(page.locator('#inventory-message')).toContainText(`${grams} / 2000 г`);
+        const boards = page.getByRole('button', { name: /^Переместить: Доска/ });
+        const ids = await boards.evaluateAll(nodes => nodes.map(node => node.dataset.itemId));
+        await page.locator('#toggle-inventory').click();
+        return ids;
+    };
+    let host;
+    try {
+        host = await startSurvival(page, path, { fast: true });
+        await clickEquipmentAction(page, 'Экипировать топор');
+        await sawPair(page);
+        await walk(page, [-61, 53]);
+        await use(page, mill.position);
+        await page.getByRole('button', { name: 'Осмотреть площадку' }).click();
+        await page.getByRole('button', { name: 'Уложить основание' }).click();
+        await expect(canvas).toHaveAttribute('data-base-site', 'sawmill-site:foundation');
+        await use(page, mill.position);
+        await expect(install(page)).toBeDisabled();
+        await expect(reason).toContainText('Нужна 1 доска');
+        await page.keyboard.press('Escape');
+        await walk(page, [-51, 43], [-52, 37], [-54, 29]);
+        await host.until(9);
+        await sawPair(page);
+        const ids = await inventory(1600);
+        expect(ids).toHaveLength(2);
+        await walk(page, [-61, 52]);
+        await use(page, mill.position);
+        await expect(install(page)).toBeDisabled();
+        await expect(reason).toContainText('Проём занят');
+        await page.keyboard.press('Escape');
+        await walk(page, [-61, 53]);
+
+        const second = await context.newPage();
+        await second.goto(page.url());
+        for (const tab of [page, second]) {
+            await expect(tab.locator('canvas')).toHaveAttribute(
+                'data-base-site',
+                'sawmill-site:foundation',
+            );
+            await use(tab, mill.position);
+            await expect(install(tab)).toBeEnabled();
+        }
+        await host.hold(true);
+        await Promise.all([install(page).click(), install(second).click()]);
+        await host.hold(false);
+        for (const tab of [page, second]) {
+            await expect(tab.locator('canvas')).toHaveAttribute('data-obstacles', gate);
+            await expect(tab.locator('#world-context')).toBeHidden();
+        }
+        await second.close();
+        expect(await inventory(1350)).toEqual(ids.slice(1));
+        await clickWorld({ page, position: { xMeters: -61, yMeters: 51 } });
+        await expect
+            .poll(async () => Number(await page.getByRole('status').getAttribute('data-y-meters')))
+            .toBeCloseTo(52.55, 7);
+        await walk(page, [-61, 53]);
+        await page.screenshot({ path: testInfo.outputPath('closed.png') });
+        await toggle(true);
+        await walk(page, [-61, 52]);
+        await use(page, mill.position);
+        await expect(page.getByRole('button', { name: 'Закрыть калитку' })).toBeDisabled();
+        await expect(reason).toContainText('Проём занят');
+        await page.keyboard.press('Escape');
+        await walk(page, [-61, 51]);
+        await toggle(false);
+        await toggle(true);
+        await host.stop('SIGKILL');
+
+        const saved = new SoloWorldStore(path);
+        saved.close();
+        expect(saved.initialItemLocations.filter(row => row.type === 'gate')).toEqual([
+            {
+                type: 'gate',
+                siteId: mill.id,
+                item: { kind: 'plank', itemId: ids[0] },
+                isOpen: true,
+                revision: 3,
+            },
+        ]);
+        expect(saved.initialWorld.position.yMeters).toBeCloseTo(51, 1);
+        expect(saved.initialLootRestocks.get(deadwood.id)).toBeGreaterThan(
+            saved.initialWorldTimeMs,
+        );
+        host = await startSurvival(page, path, { held: true, fast: true });
+        expect((await host.hold(false)).worldTimeMs).toBe(saved.initialWorldTimeMs);
+        const road = [61, 70, 79, 88, 97, 106, 115, 124, 130, 139, 148, 157, 163].map(y => [
+            -54,
+            y,
+        ]);
+        await walk(page, [-61, 54], ...road);
+        await expect(canvas).not.toHaveAttribute('data-world-chunks', /"chunkY":1/);
+        await host.until(13);
+        await page.reload();
+        await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
+        await expect(page.locator('#map-landmarks')).toContainText(mill.name);
+        await walk(page, ...road.toReversed().slice(1), [-61, 54], [-61, 53]);
+        await expect(canvas).toHaveAttribute('data-daylight-phase', 'night');
+        await aimWorld({ page, position: mill.position });
+        await page.locator('#game').press('l');
+        await expect(canvas).toHaveAttribute('data-flashlight-on', 'true');
+        await use(page, mill.position);
+        await expect(page.getByRole('button', { name: 'Закрыть калитку' })).toBeEnabled();
+        await page.screenshot({ path: testInfo.outputPath('open.png') });
+        await page.keyboard.press('Escape');
+        await toggle(false);
+        await toggle(true);
+        await walk(page, [-61, 51]);
+        expect(await inventory(1350)).toEqual(ids.slice(1));
+        await expect(page.locator('#health')).toHaveJSProperty('value', 100);
+    } finally {
+        await host?.stop();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

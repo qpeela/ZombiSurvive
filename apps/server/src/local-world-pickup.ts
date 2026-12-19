@@ -34,6 +34,7 @@ import {
     type EatRationCommand,
     type FillBottleCommand,
     type GardenCommand,
+    type GateCommand,
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
@@ -43,6 +44,7 @@ import {
     isEatRationCommand,
     isFillBottleCommand,
     isGardenCommand,
+    isGateCommand,
     isInventoryMoveCommand,
     isLayFoundationCommand,
     isLightHearthCommand,
@@ -69,6 +71,7 @@ import {
     addStarterWeapons,
     buildWall,
     canReachPickupPosition,
+    changeGate,
     craftBandage,
     equipmentWeightGrams,
     expireCorpses,
@@ -159,6 +162,7 @@ type ItemCommand =
     | SawFirewoodCommand
     | LayFoundationCommand
     | BuildWallCommand
+    | GateCommand
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
@@ -281,6 +285,7 @@ export class LocalWorldPickup {
         if (
             isLayFoundationCommand(value) ||
             isBuildWallCommand(value) ||
+            isGateCommand(value) ||
             isLightHearthCommand(value) ||
             isSawFirewoodCommand(value) ||
             isGardenCommand(value) ||
@@ -433,19 +438,30 @@ export class LocalWorldPickup {
                 continue;
             }
 
-            if (command.type === 'build-wall') {
+            const isGate =
+                command.type === 'build-gate' ||
+                command.type === 'open-gate' ||
+                command.type === 'close-gate';
+            if (command.type === 'build-wall' || isGate) {
                 if (!this.requiresCommit) continue;
 
-                next = buildWall({
+                const construction = {
                     player: snapshot.player,
                     siteId: command.siteId,
-                    sectionId: command.sectionId,
                     itemId: command.itemId,
                     locations: next,
                     chunks: sources.chunks ?? [],
                     zombies: this.getZombies(),
                     corpses: this.corpses,
-                });
+                };
+                next =
+                    command.type === 'build-wall'
+                        ? buildWall({ ...construction, sectionId: command.sectionId })
+                        : changeGate({
+                              ...construction,
+                              type: command.type,
+                              revision: command.revision,
+                          });
                 continue;
             }
 
@@ -724,6 +740,7 @@ export class LocalWorldPickup {
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
                 location.type === 'wall' ||
+                location.type === 'gate' ||
                 location.type === 'consumed' ||
                 location.type === 'planted'
             )

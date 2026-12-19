@@ -16,6 +16,7 @@ import {
     type FillBottleCommand,
     type FirearmSnapshot,
     firearmVersion,
+    type GateCommand,
     type HealthSnapshot,
     initialStateRequest,
     inventoryVersion,
@@ -129,6 +130,7 @@ export const createWorldConnection = (
     sawFirewood: (itemId: string) => void;
     layFoundation: (target: Pick<LayFoundationCommand, 'siteId' | 'plankIds'>) => void;
     buildWall: (target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId'>) => void;
+    changeGate: (target: Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
     cook: (
         target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision' | 'hearthUntilWorldMs'>,
@@ -674,6 +676,7 @@ export const createWorldConnection = (
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LightHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -839,6 +842,7 @@ export const createWorldConnection = (
         buildWall: target => {
             useInventoryItem({ type: 'build-wall', ...target });
         },
+        changeGate: useInventoryItem,
         lightHearth: target => {
             useInventoryItem({ type: 'light-hearth', ...target });
         },

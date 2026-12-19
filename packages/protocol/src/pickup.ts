@@ -29,6 +29,11 @@ export type BuildWallCommand = Omit<UseBandageCommand, 'type'> & {
     readonly siteId: string;
     readonly sectionId: string;
 };
+export type GateCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'build-gate' | 'open-gate' | 'close-gate';
+    readonly siteId: string;
+    readonly revision: number;
+};
 export type LayFoundationCommand = {
     readonly type: 'lay-foundation';
     readonly protocolVersion: typeof protocolVersion;
@@ -294,6 +299,21 @@ export const isBuildWallCommand = (value: unknown): value is BuildWallCommand =>
     isId(value['siteId']) &&
     isId(value['sectionId']) &&
     isId(value['itemId']);
+
+export const isGateCommand = (value: unknown): value is GateCommand => {
+    if (!isRecord(value)) return false;
+
+    const type = value['type'];
+    const isCurrent =
+        value['protocolVersion'] === protocolVersion &&
+        value['inventoryVersion'] === inventoryVersion;
+    if (!isCurrent || !isId(value['siteId']) || !isId(value['itemId'])) return false;
+
+    if (type === 'build-gate') return value['revision'] === 0;
+    const isChange = type === 'open-gate' || type === 'close-gate';
+
+    return isChange && isNonNegativeInteger(value['revision']);
+};
 
 export const isLayFoundationCommand = (value: unknown): value is LayFoundationCommand => {
     if (!isRecord(value) || value['type'] !== 'lay-foundation') return false;

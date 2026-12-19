@@ -115,7 +115,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
-    if (location.type === 'foundation' || location.type === 'wall')
+    if (location.type === 'foundation' || location.type === 'wall' || location.type === 'gate')
         return { ...location, item: { ...location.item } };
     if (location.type === 'planted') return { ...location, item: { ...location.item } };
     if (location.type === 'consumed') return { ...location, item: { ...location.item } };
@@ -369,6 +369,7 @@ export const readSavedItems = (
     let foundationSiteId: string | undefined;
     let installedPlanks = 0;
     const wallIds = new Set<string>();
+    let hasGate = false;
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
@@ -383,7 +384,11 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (entry['type'] === 'foundation' || entry['type'] === 'wall') {
+        if (
+            entry['type'] === 'foundation' ||
+            entry['type'] === 'wall' ||
+            entry['type'] === 'gate'
+        ) {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'plank') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -393,7 +398,17 @@ export const readSavedItems = (
             if (hasOwner || 'cell' in entry || 'position' in rawItem) return invalidItem();
 
             foundationSiteId = site.id;
-            if (entry['type'] === 'wall') {
+            if (entry['type'] === 'gate') {
+                const isOpen = entry['isOpen'];
+                const revision = entry['revision'];
+                if (hasGate || 'sectionId' in entry || typeof isOpen !== 'boolean')
+                    return invalidItem();
+                if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
+                    return invalidItem();
+
+                hasGate = true;
+                location = { type: 'gate', siteId: site.id, item, isOpen, revision };
+            } else if (entry['type'] === 'wall') {
                 const section = site.sections.find(
                     candidate => candidate.id === entry['sectionId'],
                 );

@@ -20,7 +20,7 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
-export { buildWall, isFootprintOccupied, layFoundation } from './foundation.ts';
+export { buildWall, changeGate, isFootprintOccupied, layFoundation } from './foundation.ts';
 export {
     gardenCrop,
     gardenStatus,

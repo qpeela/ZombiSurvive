@@ -73,7 +73,9 @@ export class WorldTerrain {
             workshop?.windowOpen !== this.workshop?.windowOpen;
         this.workshop = workshop;
         const signature =
-            baseWalls === undefined ? '' : [baseWalls.siteId, ...baseWalls.sectionIds].join(',');
+            baseWalls === undefined
+                ? ''
+                : [baseWalls.siteId, baseWalls.gate?.isOpen, ...baseWalls.sectionIds].join(',');
         if (chunks === this.chunks && !workshopChanged && signature === this.wallSignature) {
             this.updateVisibility(position);
             return;

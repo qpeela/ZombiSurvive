@@ -179,17 +179,62 @@ const drawWall = (drawing: GameObjects.Graphics, section: Section, scale: number
     }
 };
 
+const drawGate = (
+    drawing: GameObjects.Graphics,
+    { position }: BaseSite,
+    scale: number,
+    isOpen: boolean,
+): void => {
+    const x = position.xMeters * scale;
+    const y = position.yMeters * scale;
+    const width = isOpen ? 7 : scale;
+
+    for (const side of [-1, 1]) {
+        const hinge = x + side * scale;
+        const left = side < 0 ? hinge : hinge - width;
+        drawing
+            .fillStyle(0x17130f, 0.6)
+            .fillRect(left, y - 2, width, 11)
+            .fillStyle(0x281b15)
+            .fillRect(left, y - 6, width, 12)
+            .fillStyle(0x995831)
+            .fillRect(left + 1, y - 5, width - 2, 9)
+            .fillStyle(0xe4ae6d)
+            .fillRect(left + 1, y - 5, width - 2, 2)
+            .fillStyle(0x3c5453)
+            .fillRect(hinge - 3, y - 8, 6, 16)
+            .fillStyle(0x9fd2c2)
+            .fillRect(hinge - 2, y - 7, 4, 4);
+        if (!isOpen) {
+            drawing
+                .lineStyle(3, 0x4d3021)
+                .lineBetween(hinge - side * 4, y + 3, x + side * 2, y - 4);
+        }
+    }
+
+    if (!isOpen) {
+        drawing
+            .fillStyle(0x243333)
+            .fillRect(x - 6, y - 3, 12, 7)
+            .fillStyle(0xc3e6cf)
+            .fillRect(x - 5, y - 2, 10, 3)
+            .fillStyle(0xd89635)
+            .fillRect(x - 2, y, 4, 5);
+    }
+};
+
 type Deck = {
     readonly site: BaseSite;
     readonly sectionIds: readonly string[];
     readonly player: WorldPosition;
     readonly isEntranceVisible: boolean;
+    readonly isGateOpen: boolean | undefined;
     readonly hint: Section | undefined;
 };
 
 const drawDeck = (
     drawing: GameObjects.Graphics,
-    { site, sectionIds }: Deck,
+    { site, sectionIds, isGateOpen }: Deck,
     scale: number,
 ): void => {
     const left = site.floor.minXMeters * scale;
@@ -220,6 +265,7 @@ const drawDeck = (
     }
 
     for (const section of site.sections) {
+        if (section.isEntrance && isGateOpen === false) continue;
         if (!sectionIds.includes(section.id)) drawSlot(drawing, { section, state: 'built' }, scale);
     }
 
@@ -227,6 +273,8 @@ const drawDeck = (
         if (!section.isEntrance && sectionIds.includes(section.id))
             drawWall(drawing, section, scale);
     }
+
+    if (isGateOpen !== undefined) drawGate(drawing, site, scale, isGateOpen);
 };
 
 export const createBaseSiteMarker = (
@@ -297,13 +345,18 @@ export const createBaseSiteMarker = (
             const isInFront = Math.abs(dx) < 38 && Math.abs(dy - 45) < 44;
             const labelX = site.position.xMeters * scale + (isInFront ? 56 : 0);
             if (hint !== undefined) {
-                const offset = player.yMeters < hint.position.yMeters ? 24 : -26;
+                // Keep the entrance, the player's name and the weapon clear at contact.
+                const gateOffset = dx < 0 ? 78 : -78;
+                const offsetX = hint.isEntrance ? gateOffset : 0;
+                const offsetY =
+                    hint.isEntrance || player.yMeters < hint.position.yMeters ? 24 : -26;
+
                 label
                     .setVisible(true)
-                    .setText('E · Стена')
+                    .setText(hint.isEntrance ? 'E · Калитка' : 'E · Стена')
                     .setPosition(
-                        480 + hint.position.xMeters * scale,
-                        270 + hint.position.yMeters * scale + offset,
+                        480 + hint.position.xMeters * scale + offsetX,
+                        270 + hint.position.yMeters * scale + offsetY,
                     );
             } else {
                 label
@@ -312,7 +365,7 @@ export const createBaseSiteMarker = (
                     .setPosition(480 + labelX, 270 + site.position.yMeters * scale + 45);
             }
 
-            const next = [site.id, ...sectionIds].join(',');
+            const next = [site.id, deck.isGateOpen, ...sectionIds].join(',');
             if (signature === next) return;
 
             signature = next;

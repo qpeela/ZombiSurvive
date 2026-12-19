@@ -230,6 +230,12 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
         const ids = walls['sectionIds'];
         if (!Array.isArray(ids) || ids.length > 9 || !ids.every(isId)) return false;
         if (new Set(ids).size !== ids.length) return false;
+
+        const gate = walls['gate'];
+        if (gate !== undefined && gate !== null) {
+            if (!isRecord(gate) || !isId(gate['itemId'])) return false;
+            if (typeof gate['isOpen'] !== 'boolean' || !isTick(gate['revision'])) return false;
+        }
     }
 
     if (value['workshop'] !== undefined && !isWorkshopState(value['workshop'])) return false;

@@ -17,12 +17,18 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     if (deck.some(plank => plank.siteId !== siteId)) return undefined;
 
     const sectionIds: string[] = [];
+    let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
         if (location.type === 'wall' && location.siteId === siteId)
             sectionIds.push(location.sectionId);
+
+        if (location.type === 'gate' && location.siteId === siteId) {
+            const { item, isOpen, revision } = location;
+            gate = { itemId: item.itemId, isOpen, revision };
+        }
     }
 
-    return { siteId, sectionIds };
+    return { siteId, sectionIds, gate };
 };
 
 type Section = BaseSite['sections'][number];
@@ -35,9 +41,11 @@ export const nearbyWallSections = (walls: BaseWalls, player: WorldPosition): rea
 
     return site.sections
         .filter(section => {
-            const isOpen = !section.isEntrance && !walls.sectionIds.includes(section.id);
+            const isAvailable = section.isEntrance
+                ? walls.gate !== undefined
+                : !walls.sectionIds.includes(section.id);
 
-            return isOpen && distance(section) <= pickupSettings.rangeMeters;
+            return isAvailable && distance(section) <= pickupSettings.rangeMeters;
         })
         .sort((first, second) => distance(first) - distance(second));
 };
@@ -59,11 +67,9 @@ export const wallObstacles = (
     });
     if (loaded === false) return [];
 
-    const built = site.sections.filter(section => {
-        const isInstalled = walls.sectionIds.includes(section.id);
-
-        return !section.isEntrance && isInstalled;
-    });
+    const built = site.sections.filter(section =>
+        section.isEntrance ? walls.gate?.isOpen === false : walls.sectionIds.includes(section.id),
+    );
 
     // Sight and melee ignore a tangent face. Overlap only inside an installed neighbour
     // so a ray exactly along the joint meets solid wood without narrowing any gap.

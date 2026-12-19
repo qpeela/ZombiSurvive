@@ -22,8 +22,7 @@ export const worldObstacles = (
     baseWalls?: BaseWalls,
 ): readonly WorldObstacle[] => {
     const walls = chunks.flatMap(chunk => chunk.obstacles);
-    if (baseWalls !== undefined && baseWalls.sectionIds.length > 0)
-        walls.push(...wallObstacles(baseWalls, chunks));
+    if (baseWalls !== undefined) walls.push(...wallObstacles(baseWalls, chunks));
 
     const loaded = chunks.some(chunk => chunk.chunkX === -1 && chunk.chunkY === 0);
     if (!loaded || workshop === undefined) return walls;

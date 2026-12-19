@@ -57,6 +57,9 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
         return null;
     }
 
+    const gate = value.baseWalls?.gate;
+    const gateState = gate === null || gate === undefined ? gate : { ...gate };
+
     return {
         type: value.type,
         protocolVersion: value.protocolVersion,
@@ -68,6 +71,7 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                   baseWalls: {
                       siteId: value.baseWalls.siteId,
                       sectionIds: [...value.baseWalls.sectionIds],
+                      ...(gateState === undefined ? {} : { gate: gateState }),
                   },
               }),
         ...(value.workshop === undefined ? {} : { workshop: { ...value.workshop } }),

@@ -589,9 +589,14 @@ test.each(['success', 'SQLite failure', 'death'])(
     },
 );
 
-test.each(['success', 'SQLite failure', 'death'])(
-    'wall, player position and a simultaneous shot share the same commit (%s)',
-    outcome => {
+test.each(
+    ['success', 'SQLite failure', 'death'].flatMap(outcome => [
+        { type: 'wall', y: 135, outcome },
+        { type: 'gate', y: 139, outcome },
+    ]),
+)(
+    '$type, player position and a simultaneous shot share the same commit ($outcome)',
+    ({ type, y, outcome }) => {
         vi.useFakeTimers();
         const folder = directory();
         const path = join(folder, 'world.sqlite');
@@ -636,11 +641,12 @@ test.each(['success', 'SQLite failure', 'death'])(
             item,
         }));
         const seed = new SoloWorldStore(path);
+        const isGate = type === 'gate';
         const isDying = outcome === 'death';
         const failed = outcome === 'SQLite failure';
-        // The last position checkpoint would be inside the wall if placement only saved items.
-        const start = { xMeters: -48, yMeters: 135.4 };
-        const zombie = { xMeters: -48, yMeters: 134.4 };
+        // The last position checkpoint would be inside the barrier if placement only saved items.
+        const start = { xMeters: -48, yMeters: y + 0.4 };
+        const zombie = { xMeters: -48, yMeters: y - 0.6 };
         seed.saveCombat(
             isDying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
             [...equipment, ...deck, ...stock],
@@ -654,7 +660,7 @@ test.each(['success', 'SQLite failure', 'death'])(
         if (failed) {
             const database = new DatabaseSync(path);
             database.exec(
-                "CREATE TRIGGER reject_wall BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'\"wall\"') > 0 BEGIN SELECT RAISE(ABORT, 'wall failure'); END",
+                `CREATE TRIGGER reject_build BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'"${type}"') > 0 BEGIN SELECT RAISE(ABORT, 'build failure'); END`,
             );
             database.close();
         }
@@ -672,12 +678,13 @@ test.each(['success', 'SQLite failure', 'death'])(
                 isSneaking: false,
                 isSprinting: false,
             });
-            handlers.get('build-wall')?.(client, {
-                type: 'build-wall',
+            const action = isGate ? 'build-gate' : 'build-wall';
+            handlers.get(action)?.(client, {
+                type: action,
                 inventoryVersion,
                 protocolVersion,
                 siteId,
-                sectionId: 'north-1',
+                ...(isGate ? { revision: 0 } : { sectionId: 'north-1' }),
                 itemId: first.itemId,
             });
             handlers.get('shoot-pistol')?.(other, {
@@ -694,7 +701,7 @@ test.each(['success', 'SQLite failure', 'death'])(
             vi.advanceTimersByTime(1);
             if (failed) {
                 expect(onSaveError).toHaveBeenCalledWith(
-                    expect.objectContaining({ message: 'wall failure' }),
+                    expect.objectContaining({ message: 'build failure' }),
                 );
                 expect(send).not.toHaveBeenCalled();
                 expect(snapshot(client).items).toContainEqual(first);
@@ -702,20 +709,28 @@ test.each(['success', 'SQLite failure', 'death'])(
                 expect(onSaveError).not.toHaveBeenCalled();
                 expect(send).toHaveBeenCalledWith(
                     'movement-snapshot',
-                    expect.objectContaining({ baseWalls: { siteId, sectionIds: ['north-1'] } }),
+                    expect.objectContaining({
+                        baseWalls: {
+                            siteId,
+                            sectionIds: isGate ? [] : ['north-1'],
+                            gate: isGate
+                                ? { itemId: first.itemId, isOpen: false, revision: 0 }
+                                : null,
+                        },
+                    }),
                 );
                 expect(send).toHaveBeenCalledWith(
                     'shot-action',
                     expect.objectContaining({
-                        impact: { outcome: 'miss', position: { xMeters: -48, yMeters: 135.2 } },
+                        impact: { outcome: 'miss', position: { xMeters: -48, yMeters: y + 0.2 } },
                     }),
                 );
             }
 
             store.close();
             store = new SoloWorldStore(path);
-            const walls = () =>
-                store.initialItemLocations.filter(location => location.type === 'wall');
+            const installed = () =>
+                store.initialItemLocations.filter(location => location.type === type);
             const spare = () =>
                 store.initialItemLocations.find(location => location.item.itemId === second.itemId);
             expect(store.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
@@ -724,19 +739,19 @@ test.each(['success', 'SQLite failure', 'death'])(
             expect(store.initialZombieHealth.has('slow-zombie-1')).toBe(false);
             if (failed) {
                 expect(store.initialWorld.position).toEqual(start);
-                expect(walls()).toEqual([]);
+                expect(installed()).toEqual([]);
                 expect(store.initialItemLocations).toEqual(expect.arrayContaining(stock));
                 return;
             }
 
-            expect(store.initialWorld.position.yMeters).toBeCloseTo(135.6);
-            const wall = {
-                type: 'wall',
+            expect(store.initialWorld.position.yMeters).toBeCloseTo(y + 0.6);
+            const barrier = {
+                type,
                 siteId,
-                sectionId: 'north-1',
+                ...(isGate ? { revision: 0, isOpen: false } : { sectionId: 'north-1' }),
                 item: { kind: 'plank', itemId: first.itemId },
             };
-            expect(walls()).toEqual([wall]);
+            expect(installed()).toEqual([barrier]);
             if (isDying) {
                 expect(spare()?.type).toBe('corpse');
                 store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
@@ -745,7 +760,7 @@ test.each(['success', 'SQLite failure', 'death'])(
                 store = new SoloWorldStore(path);
                 expect(store.initialCorpses).toEqual([]);
                 expect(spare()?.type).toBe('expired');
-                expect(walls()).toEqual([wall]);
+                expect(installed()).toEqual([barrier]);
                 expect(store.initialWorldTimeMs).toBe(startMs + 3000);
             } else {
                 expect(spare()?.type).toBe('container');
@@ -1343,6 +1358,106 @@ test.each(['success', 'pickup failure', 'fill failure', 'death'])(
                     revision: 6,
                 });
             }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each([false, true])(
+    'closing as the player steps out commits the new position and gate together (failure: %s)',
+    failed => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const seed = new SoloWorldStore(path);
+        const siteId = baseSites[0].id;
+        const deadline = startMs + deadwood.restockMs;
+        const plank = (timeMs: number, index: number) => ({
+            kind: 'plank' as const,
+            itemId: `deadwood:restock:${String(timeMs)}:plank:${String(index)}`,
+        });
+        const gate = {
+            type: 'gate' as const,
+            siteId,
+            item: plank(deadline, 1),
+            isOpen: true,
+            revision: 1,
+        };
+        const position = { xMeters: -61, yMeters: 52.4 };
+        seed.savePosition(position, startMs);
+        seed.saveItemLocations(
+            [
+                ...seed.initialItemLocations,
+                { type: 'foundation', siteId, item: plank(startMs, 1) },
+                { type: 'foundation', siteId, item: plank(startMs, 2) },
+                gate,
+                { type: 'wall', siteId, sectionId: 'south-0', item: plank(deadline, 2) },
+            ],
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, deadline]]) },
+        );
+        seed.close();
+
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_close BEFORE UPDATE OF item_location ON solo_world BEGIN SELECT RAISE(ABORT, 'close failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, send, onSaveError } = openRoom(store);
+        try {
+            const client = tab('walker');
+            const command = {
+                type: 'close-gate',
+                protocolVersion,
+                inventoryVersion,
+                siteId,
+                itemId: gate.item.itemId,
+                revision: 1,
+            };
+            handlers.get('movement-input')?.(client, {
+                type: 'movement-input',
+                protocolVersion,
+                sequence: 1,
+                direction: { x: 0, y: 1 },
+                isSneaking: false,
+                isSprinting: false,
+            });
+            handlers.get('close-gate')?.(client, command);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(1);
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'close failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(send).toHaveBeenCalledWith(
+                    'movement-snapshot',
+                    expect.objectContaining({
+                        baseWalls: {
+                            siteId,
+                            sectionIds: ['south-0'],
+                            gate: { itemId: command.itemId, isOpen: false, revision: 2 },
+                        },
+                    }),
+                );
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            expect(store.initialItemLocations.find(row => row.type === 'gate')).toEqual(
+                failed ? gate : { ...gate, isOpen: false, revision: 2 },
+            );
+            expect(store.initialWorld.position.yMeters).toBeCloseTo(failed ? 52.4 : 52.6);
+            expect(store.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
         } finally {
             room.onDispose();
             store.close();
