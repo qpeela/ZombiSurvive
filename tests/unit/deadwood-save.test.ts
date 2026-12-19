@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { Client } from '@colyseus/core';
 import {
+    baseSites,
     corpseSettings,
     deadwood,
     farmstead,
@@ -22,6 +23,8 @@ import {
 } from '@zombi-survive/protocol';
 import {
     harvestPotato,
+    playerInventory,
+    sawFirewood,
     springBottle,
     stepChopping,
     transferWeapon,
@@ -461,6 +464,121 @@ test.each(['success', 'SQLite failure', 'death'])(
                 expect(boards()).toMatchObject([{ type: 'expired' }, { type: 'expired' }]);
                 expect(store.initialCorpses).toEqual([]);
                 expect(store.initialWorldTimeMs).toBe(stopped);
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'one foundation at the farm is committed with its boards, clock and life (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { playerId, result } = chopBundle(path);
+        const isDying = outcome === 'death';
+        const isFailure = outcome === 'SQLite failure';
+        const farm = baseSites[1];
+        const items = playerInventory(result.locations, playerId);
+        const bundle = items.find(item => item.kind === 'firewood');
+        if (bundle === undefined) throw new Error('Missing firewood');
+        const boards = sawFirewood(items, bundle.itemId);
+        if (boards === null) throw new Error('Missing boards');
+
+        const oldLoot = chunkLootForKey('-1,2').map(initialChunkLootLocation);
+        const packed = boards.map(({ cell, ...item }) => ({
+            type: 'container' as const,
+            item,
+            cell,
+            playerId,
+        }));
+        const seed = new SoloWorldStore(path);
+        seed.saveCombat(
+            isDying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+            [
+                ...result.locations.filter(location => location.item.itemId !== bundle.itemId),
+                ...oldLoot,
+                ...packed,
+            ],
+            { ...farm.position, yMeters: farm.position.yMeters + 1 },
+            undefined,
+            undefined,
+            undefined,
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, result.readyAtWorldMs]]) },
+        );
+        seed.close();
+        if (isFailure) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_deck BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'foundation') > 0 BEGIN SELECT RAISE(ABORT, 'foundation failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, snapshot } = openRoom(store);
+        try {
+            const first = tab('first');
+            const second = tab('second');
+            const legacy = tab('legacy', {});
+            const command = {
+                type: 'lay-foundation',
+                siteId: farm.id,
+                inventoryVersion,
+                protocolVersion,
+                plankIds: boards.map(item => item.itemId),
+            };
+            const lay = handlers.get(command.type);
+            lay?.(first, command);
+            lay?.(second, command);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(first).foundationSiteId).toBeNull();
+            expect(snapshot(second).items).toEqual(expect.arrayContaining([...boards]));
+            vi.advanceTimersByTime(1);
+            if (isFailure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'foundation failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(snapshot(second).foundationSiteId).toBeNull();
+                expect(snapshot(first).items).toEqual(expect.arrayContaining([...boards]));
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                for (const client of [first, second]) {
+                    const state = snapshot(client);
+                    expect(state.foundationSiteId).toBe(farm.id);
+                    expect(state.items.some(item => item.kind === 'plank')).toBe(false);
+                }
+
+                expect(snapshot(legacy).foundationSiteId).toBeUndefined();
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const planks = () =>
+                store.initialItemLocations.filter(({ item }) => item.kind === 'plank');
+            const deck = packed.map(({ item }) => ({ type: 'foundation', siteId: farm.id, item }));
+            expect(planks()).toEqual(isFailure ? packed : deck);
+            expect(store.initialItemLocations).toEqual(expect.arrayContaining(oldLoot));
+            expect(store.initialWorldTimeMs).toBe(isFailure ? startMs : startMs + 3000);
+            expect(store.initialLootRestocks.get(deadwood.id)).toBe(result.readyAtWorldMs);
+            if (isDying) {
+                expect(store.initialCorpses).toHaveLength(1);
+                expect(
+                    store.initialItemLocations.some(location => location.type === 'corpse'),
+                ).toBe(true);
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                store.close();
+                vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+                store = new SoloWorldStore(path);
+                expect(store.initialCorpses).toEqual([]);
+                expect(store.initialWorldTimeMs).toBe(startMs + 3000);
+                expect(planks()).toEqual(deck);
             }
         } finally {
             room.onDispose();

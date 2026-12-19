@@ -1,4 +1,6 @@
 import {
+    type BaseSite,
+    baseSites,
     farmstead,
     forestSpring,
     fridge,
@@ -39,6 +41,7 @@ import {
     isFillBottleCommand,
     isGardenCommand,
     isInventoryMoveCommand,
+    isLayFoundationCommand,
     isLightHearthCommand,
     isMeleeCommand,
     isPickupCommand,
@@ -46,6 +49,7 @@ import {
     isSawFirewoodCommand,
     isStoreItemCommand,
     isUseBandageCommand,
+    type LayFoundationCommand,
     type LightHearthCommand,
     type MeleeCommand,
     type MovementSnapshot,
@@ -69,6 +73,8 @@ import {
     harvestPotato,
     harvestTomato,
     isPositionVisible,
+    isSiteOccupied,
+    layFoundation,
     lightHearth,
     pickUpItem,
     placeInventoryItem,
@@ -145,6 +151,7 @@ type ItemCommand =
     | GardenCommand
     | LightHearthCommand
     | SawFirewoodCommand
+    | LayFoundationCommand
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
@@ -169,13 +176,16 @@ export class LocalWorldPickup {
     private corpses: readonly Corpse[] = [];
     private readonly powerCutoffMs: number;
     private readonly now: () => number;
+    private readonly getZombies: () => readonly WorldPosition[];
 
     constructor(
         initialLocations?: readonly ItemLocation[],
         corpses: readonly Corpse[] = [],
         now: () => number = Date.now,
         powerCutoffMs: number = Infinity,
+        getZombies: () => readonly WorldPosition[] = () => [],
     ) {
+        this.getZombies = getZombies;
         this.powerCutoffMs = powerCutoffMs;
         this.now = now;
         this.setCorpses(corpses);
@@ -251,6 +261,7 @@ export class LocalWorldPickup {
 
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
+            isLayFoundationCommand(value) ||
             isLightHearthCommand(value) ||
             isSawFirewoodCommand(value) ||
             isGardenCommand(value) ||
@@ -400,6 +411,33 @@ export class LocalWorldPickup {
                 if (command.type === 'water-garden') next = waterGarden({ ...command, ...input });
                 else if (command.type === 'plant-seeds') next = plantSeeds(input);
                 else next = harvestTomato(input);
+                continue;
+            }
+
+            if (command.type === 'lay-foundation') {
+                if (!this.requiresCommit) continue;
+
+                const site = baseSites.find(candidate => candidate.id === command.siteId);
+                if (site === undefined || !canReachSource(snapshot, site.position, sources.chunks))
+                    continue;
+
+                const player = snapshot.player.position;
+                if (
+                    this.siteOccupied({
+                        site,
+                        player,
+                        locations: next,
+                        chunks: sources.chunks ?? [],
+                    })
+                )
+                    continue;
+
+                next = layFoundation({
+                    site,
+                    locations: next,
+                    playerId,
+                    plankIds: command.plankIds,
+                });
                 continue;
             }
 
@@ -648,6 +686,7 @@ export class LocalWorldPickup {
         const next = source.map(location => {
             if (
                 location.item.itemId !== item.itemId ||
+                location.type === 'foundation' ||
                 location.type === 'consumed' ||
                 location.type === 'planted'
             )
@@ -671,6 +710,36 @@ export class LocalWorldPickup {
         const hands = playerHands(this.locations, movement.player.playerId);
 
         return hands !== null && isWeaponId(hands.kind) ? hands.kind : null;
+    }
+
+    private siteOccupied(input: {
+        site: BaseSite;
+        player: WorldPosition;
+        locations: readonly ItemLocation[];
+        chunks: readonly WorldChunk[];
+    }): boolean {
+        return isSiteOccupied({ ...input, zombies: this.getZombies(), corpses: this.corpses });
+    }
+
+    private foundationStatus(
+        player: WorldPosition,
+        chunks: readonly WorldChunk[],
+    ): Pick<PickupSnapshot, 'foundationSiteId' | 'blockedSiteId'> {
+        const installed = this.locations.find(location => location.type === 'foundation');
+        if (installed !== undefined) return { foundationSiteId: installed.siteId };
+
+        const site = baseSites.find(
+            ({ position }) =>
+                Math.hypot(position.xMeters - player.xMeters, position.yMeters - player.yMeters) <=
+                pickupSettings.rangeMeters,
+        );
+        if (
+            site !== undefined &&
+            this.siteOccupied({ site, player, chunks, locations: this.locations })
+        )
+            return { foundationSiteId: null, blockedSiteId: site.id };
+
+        return { foundationSiteId: null };
     }
 
     private visibleStorage(
@@ -773,6 +842,9 @@ export class LocalWorldPickup {
         const gardenStatus = isRegrowth ? 'harvested' : (crop?.status ?? 'empty');
 
         return {
+            ...(supportsPlanks && this.requiresCommit
+                ? this.foundationStatus(position, chunks)
+                : {}),
             ...(crop === undefined ? {} : { gardenCrop: crop }),
             ...(canReachSource(movement, garden.position, chunks) ? { gardenStatus } : {}),
             ...(storage === undefined ? {} : { storage }),

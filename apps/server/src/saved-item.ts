@@ -1,8 +1,10 @@
 import {
     ammoSettings,
+    baseSites,
     clubMaxDurability,
     deadwood,
     farmstead,
+    foundation,
     fridge,
     garden,
     groceryCrate,
@@ -113,6 +115,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
+    if (location.type === 'foundation') return { ...location, item: { ...location.item } };
     if (location.type === 'planted') return { ...location, item: { ...location.item } };
     if (location.type === 'consumed') return { ...location, item: { ...location.item } };
     if (location.type === 'expired') return { ...location, item: { ...location.item } };
@@ -362,6 +365,8 @@ export const readSavedItems = (
     let hasHands = false;
     let itemsInFridge = 0;
     let itemsInCrate = 0;
+    let foundationSiteId: string | undefined;
+    let installedPlanks = 0;
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
@@ -376,7 +381,19 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (entry['type'] === 'planted') {
+        if (entry['type'] === 'foundation') {
+            const site = baseSites.find(candidate => candidate.id === entry['siteId']);
+            if (site === undefined || item.kind !== 'plank') return invalidItem();
+            if (foundationSiteId !== undefined && foundationSiteId !== site.id)
+                return invalidItem();
+
+            const hasOwner = 'playerId' in entry || 'storageId' in entry || 'corpseId' in entry;
+            if (hasOwner || 'cell' in entry || 'position' in rawItem) return invalidItem();
+
+            foundationSiteId = site.id;
+            installedPlanks++;
+            location = { type: 'foundation', siteId: site.id, item };
+        } else if (entry['type'] === 'planted') {
             if (
                 item.kind !== 'seeds' ||
                 rawItem['position'] !== undefined ||
@@ -548,6 +565,8 @@ export const readSavedItems = (
         finiteItemCount
     )
         return invalidItem();
+    if (installedPlanks !== 0 && installedPlanks !== foundation.planks) return invalidItem();
+
     for (const [bundleId, count] of sawnBundles) {
         if (count !== sawmill.planksPerBundle || ids.has(bundleId)) return invalidItem();
     }

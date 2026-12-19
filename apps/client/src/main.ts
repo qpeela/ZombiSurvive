@@ -6,6 +6,7 @@ import {
     clubMaxDurability,
     deadwood,
     forestSpring,
+    foundation,
     fridge,
     garden,
     itemDefinitions,
@@ -61,7 +62,7 @@ import {
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
 
-import { foundationCost, isNearPlan, nearbyBaseSite } from './base-site';
+import { foundationCost, foundationReason, isNearPlan, nearbyBaseSite } from './base-site';
 import { BootScene } from './boot-scene';
 import { createCharacterHud } from './character-hud';
 import { createControlPanels } from './control-panels';
@@ -210,6 +211,8 @@ const previewPanel = document.querySelector<HTMLElement>('#base-preview');
 const previewTitle = document.querySelector<HTMLElement>('#base-title');
 const previewCost = document.querySelector<HTMLElement>('#base-cost');
 const previewAvailability = document.querySelector<HTMLElement>('#base-availability');
+const buildReason = document.querySelector<HTMLElement>('#foundation-reason');
+const buildButton = document.querySelector<HTMLButtonElement>('#lay-foundation');
 const cancelPreview = document.querySelector<HTMLButtonElement>('#cancel-preview');
 const respawnButton = document.querySelector<HTMLButtonElement>('#respawn');
 const deathScreen = document.querySelector<HTMLElement>('#death-screen');
@@ -335,6 +338,8 @@ if (
     !previewTitle ||
     !previewCost ||
     !previewAvailability ||
+    !buildReason ||
+    !buildButton ||
     !cancelPreview ||
     !respawnButton
 ) {
@@ -400,6 +405,7 @@ let cookingItem: InventoryItem | undefined;
 let repairingClubId: string | undefined;
 let hands: Item | null = null;
 let pile: PickupSnapshot['deadwood'];
+let blockedSiteId: PickupSnapshot['blockedSiteId'];
 const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
 const isAtSawmill = (position: WorldPosition): boolean =>
@@ -985,29 +991,60 @@ const closePreview = (): boolean => {
 
     scene.previewSite = undefined;
     previewPanel.hidden = true;
-    if (document.activeElement === cancelPreview) container.focus({ preventScroll: true });
+    if (previewPanel.contains(document.activeElement)) container.focus({ preventScroll: true });
 
     return true;
 };
 cancelPreview.addEventListener('click', closePreview);
-const plankCount = (): number => inventoryItems.filter(item => item.kind === 'plank').length;
+const carriedPlanks = (): readonly InventoryItem[] =>
+    inventoryItems.filter(item => item.kind === 'plank');
 const updatePreview = (): void => {
     const site = scene.previewSite;
     if (site === undefined) return;
 
     const isAvailable = lifeState === 'alive' && scene.hasSawmill;
-    if (!isAvailable || confirmedPosition === null || !isNearPlan(site, confirmedPosition)) {
+    const isBuilt = scene.foundationSiteId === site.id;
+    if (
+        !isAvailable ||
+        isBuilt ||
+        confirmedPosition === null ||
+        !isNearPlan(site, confirmedPosition)
+    ) {
         closePreview();
 
         return;
     }
 
-    const cost = `${foundationCost} · В рюкзаке ${String(plankCount())}`;
+    const count = carriedPlanks().length;
+    const cost = `${foundationCost} · В рюкзаке ${String(count)}`;
     if (previewCost.textContent !== cost) previewCost.textContent = cost;
     if (previewAvailability.textContent !== scene.previewStatus) {
         previewAvailability.textContent = scene.previewStatus;
     }
+
+    buildButton.hidden = scene.foundationSiteId === undefined;
+    const reason = foundationReason({
+        site,
+        position: confirmedPosition,
+        count,
+        foundationSiteId: scene.foundationSiteId,
+        blockedSiteId,
+    });
+    buildButton.disabled = reason !== null;
+    buildReason.hidden = reason === null;
+    if (buildReason.textContent !== (reason ?? '')) buildReason.textContent = reason ?? '';
 };
+const onLayFoundation = (): void => {
+    updatePreview();
+    const site = scene.previewSite;
+    if (site === undefined || buildButton.disabled) return;
+
+    const plankIds = carriedPlanks()
+        .slice(0, foundation.planks)
+        .map(item => item.itemId);
+    connection.layFoundation({ siteId: site.id, plankIds });
+};
+buildButton.addEventListener('click', onLayFoundation);
 const updatePickup = (): void => {
     updatePreview();
     if (!hasPickupSnapshot || confirmedPosition === null) {
@@ -1062,7 +1099,7 @@ const updatePickup = (): void => {
     sawmillLabel.hidden =
         !isAtSawmill(position) || lifeState !== 'alive' || !scene.canSee(sawmill.position);
     if (!sawmillLabel.hidden) {
-        const message = `Лесопилка · E — ручная пила · Досок в рюкзаке: ${String(plankCount())}`;
+        const message = `Лесопилка · E — ручная пила · Досок в рюкзаке: ${String(carriedPlanks().length)}`;
         if (sawmillLabel.textContent !== message) sawmillLabel.textContent = message;
     }
 
@@ -1157,7 +1194,11 @@ const worldContext = createWorldContext({
 
         if (scene.hasSawmill) {
             const site = nearbyBaseSite(position);
-            if (site !== undefined && scene.previewSite === undefined) {
+            if (
+                site !== undefined &&
+                site.id !== scene.foundationSiteId &&
+                scene.previewSite === undefined
+            ) {
                 // In an exact tie with a body, E can inspect the stake, then open the body.
                 targets.unshift({
                     kind: 'inspect-site',
@@ -1554,6 +1595,8 @@ const connection = createWorldConnection(
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
         scene.hasSawmill = false;
+        scene.foundationSiteId = undefined;
+        blockedSiteId = undefined;
         sawmillLabel.hidden = true;
         springLabel.hidden = true;
         hearthLabel.hidden = true;
@@ -1615,6 +1658,8 @@ const connection = createWorldConnection(
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
         scene.hasSawmill = snapshot.hasSawmill === true;
+        scene.foundationSiteId = snapshot.foundationSiteId;
+        blockedSiteId = snapshot.blockedSiteId;
         scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
         scene.gardenCrop = snapshot.gardenCrop;
         scene.potatoRows = readPotatoRows(snapshot.potatoRows);
@@ -1972,6 +2017,7 @@ if (import.meta.hot) {
         inventoryUi.dispose();
         worldContext.dispose();
         cancelPreview.removeEventListener('click', closePreview);
+        buildButton.removeEventListener('click', onLayFoundation);
         lootDrag.dispose();
         nearbyUi.dispose();
         nearbyAnchor.remove();

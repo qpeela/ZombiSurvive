@@ -18,6 +18,34 @@ export const foundationCost = `Основание ${String(widthMeters)} × ${St
 export const nearbyBaseSite = (position: WorldPosition): BaseSite | undefined =>
     baseSites.find(site => isWithinPickupRange(position, site.position));
 
+export const foundationReason = ({
+    site,
+    position,
+    count,
+    foundationSiteId,
+    blockedSiteId,
+}: {
+    readonly site: BaseSite;
+    readonly position: WorldPosition;
+    readonly count: number;
+    readonly foundationSiteId: string | null | undefined;
+    readonly blockedSiteId: string | undefined;
+}): string | null => {
+    if (foundationSiteId === undefined) return 'Для укладки обновите хост.';
+    if (foundationSiteId !== null) {
+        const built = baseSites.find(candidate => candidate.id === foundationSiteId);
+
+        return `Основание уже уложено · ${built?.name ?? 'Другой участок'}`;
+    }
+
+    if (count < planks) return `Нужны ${String(planks)} доски в рюкзаке.`;
+    if (!isWithinPickupRange(position, site.position) || overlapsObstacle(position, site.footprint))
+        return 'Встаньте перед южным входом, за контуром.';
+    if (site.id === blockedSiteId) return 'Площадка занята. Освободите место для настила.';
+
+    return null;
+};
+
 // Inspect from the stake, then walk around the footprint without leaving the preview.
 export const isNearPlan = (site: BaseSite, position: WorldPosition): boolean => {
     const { minXMeters, minYMeters } = site.floor;
@@ -28,10 +56,10 @@ export const isNearPlan = (site: BaseSite, position: WorldPosition): boolean => 
     return Math.hypot(dx, dy) <= pickupSettings.rangeMeters;
 };
 
-const colors = { free: 0x9fe5b0, occupied: 0xff876f, hidden: 0x89958d };
+const colors = { free: 0x9fe5b0, occupied: 0xff876f, hidden: 0x89958d, built: 0xffd387 };
 const entranceLabels = { free: 'свободен', occupied: 'занят', hidden: 'вне обзора' };
 type Section = BaseSite['sections'][number];
-type Slot = { readonly section: Section; readonly state: keyof typeof colors };
+type Slot = { readonly section: Section; readonly state: keyof typeof entranceLabels };
 
 export const inspectSections = ({
     site,
@@ -65,7 +93,7 @@ const describeSlots = (slots: readonly Slot[]): string => {
 const badgeOffsets = { north: [0, -19], south: [0, 19], east: [19, 0], west: [-19, 0] } as const;
 const drawSlot = (
     graphics: GameObjects.Graphics,
-    { section, state }: Slot,
+    { section, state }: { section: Section; state: keyof typeof colors },
     scale: number,
 ): void => {
     const { xMeters, yMeters } = section.position;
@@ -103,12 +131,44 @@ const drawSlot = (
     }
 };
 
+const drawDeck = (drawing: GameObjects.Graphics, site: BaseSite, scale: number): void => {
+    const left = site.floor.minXMeters * scale;
+    const top = site.floor.minYMeters * scale;
+    const width = widthMeters * scale;
+    const height = heightMeters * scale;
+    const rowHeight = scale / 2;
+    drawing
+        .clear()
+        .fillStyle(0x302119)
+        .fillRect(left, top, width, height + 4);
+    for (let row = 0; row < height / rowHeight; row++) {
+        const y = top + row * rowHeight;
+        const joint = left + scale * (row % 2 === 0 ? 2 : 4);
+        const wood = row % 3 === 0 ? 0x895a3c : 0x976847;
+        drawing
+            .fillStyle(wood)
+            .fillRect(left, y, width, rowHeight - 1)
+            .fillStyle(0xc39667)
+            .fillRect(left, y, width, 2)
+            .fillStyle(0x5c3c2b)
+            .fillRect(joint, y, 2, rowHeight - 1)
+            .fillRect(joint - 30, y + 5, 20, 1)
+            .fillRect(joint + 12, y + 8, 24, 1);
+        for (const x of [left + 9, joint - 5, joint + 5, left + width - 11]) {
+            drawing.fillStyle(0x372b25).fillRect(x, y + 5, 2, 2);
+        }
+    }
+
+    for (const section of site.sections) drawSlot(drawing, { section, state: 'built' }, scale);
+};
+
 export const createBaseSiteMarker = (
     scene: Scene,
     scale: number,
 ): {
     hide: () => void;
-    showStake: (site: BaseSite, player: WorldPosition) => void;
+    showStake: (site: BaseSite, player: WorldPosition, isTaken: boolean) => void;
+    showDeck: (site: BaseSite, player: WorldPosition, isEntranceVisible: boolean) => void;
     showPlan: (site: BaseSite, slots: readonly Slot[]) => string;
 } => {
     const drawing = scene.add.graphics().setPosition(480, 270).setVisible(false);
@@ -148,12 +208,11 @@ export const createBaseSiteMarker = (
             label.setVisible(false);
             drawing.setVisible(false);
         },
-        showStake: (site, player) => {
+        showStake: (site, player, isTaken) => {
             const x = 480 + site.position.xMeters * scale;
             const y = 270 + site.position.yMeters * scale;
-            const title = isWithinPickupRange(player, site.position)
-                ? 'E · Осмотреть площадку'
-                : 'Участок под дом';
+            const hint = isTaken ? 'Основание уже уложено · E' : 'E · Осмотреть площадку';
+            const title = isWithinPickupRange(player, site.position) ? hint : 'Участок под дом';
             const offset = player.yMeters <= site.position.yMeters ? 28 : -37;
             drawing.setVisible(false);
             stake.setVisible(true).setPosition(x, y);
@@ -161,6 +220,22 @@ export const createBaseSiteMarker = (
                 .setVisible(true)
                 .setText(title)
                 .setPosition(x, y + offset);
+        },
+        showDeck: (site, player, isEntranceVisible) => {
+            stake.setVisible(false);
+            drawing.setVisible(true);
+            const dx = (player.xMeters - site.position.xMeters) * scale;
+            const dy = (player.yMeters - site.position.yMeters) * scale;
+            const isInFront = Math.abs(dx) < 38 && Math.abs(dy - 45) < 44;
+            const labelX = site.position.xMeters * scale + (isInFront ? 56 : 0);
+            label
+                .setVisible(isEntranceVisible)
+                .setText('Вход')
+                .setPosition(480 + labelX, 270 + site.position.yMeters * scale + 45);
+            if (signature === site.id) return;
+
+            signature = site.id;
+            drawDeck(drawing, site, scale);
         },
         showPlan: (site, slots) => {
             stake.setVisible(false);
