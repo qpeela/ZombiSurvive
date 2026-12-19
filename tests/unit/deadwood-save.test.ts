@@ -1517,12 +1517,13 @@ test.each(['success', 'SQLite failure', 'death'])(
 );
 
 test.each([
-    { durability: 4, failure: false },
-    { durability: 1, failure: false },
-    { durability: 1, failure: true },
+    { durability: 4, failure: false, rebuild: false },
+    { durability: 4, failure: false, rebuild: true },
+    { durability: 1, failure: false, rebuild: false },
+    { durability: 1, failure: true, rebuild: false },
 ])(
-    'two tabs see one committed strike at $durability HP (failure: $failure)',
-    ({ durability, failure }) => {
+    'the pending strike at $durability HP respects commit and gate replacement (failure: $failure, rebuild: $rebuild)',
+    ({ durability, failure, rebuild }) => {
         vi.useFakeTimers();
         const folder = directory();
         const path = join(folder, 'world.sqlite');
@@ -1571,7 +1572,7 @@ test.each([
         }
 
         let store = new SoloWorldStore(path);
-        const { room, step, handlers, tab, send, onSaveError } = openRoom(store);
+        const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
         const movements = () =>
             send.mock.calls
                 .filter(([type]) => type === 'movement-snapshot')
@@ -1596,11 +1597,45 @@ test.each([
                 itemId: item.itemId,
                 revision: 1,
             });
-            for (let tick = 0; tick < 19; tick++) advance();
+            const dismantle = () =>
+                handlers.get('dismantle-base')?.(client, {
+                    type: 'dismantle-base',
+                    inventoryVersion,
+                    protocolVersion,
+                    siteId,
+                    sectionId: 'gate',
+                    baseRevision: snapshot(client).baseRevision,
+                });
+            for (let tick = 0; tick < 18; tick++) advance();
+            if (rebuild) dismantle();
+            advance();
+
+            if (rebuild) {
+                expect(snapshot(client).items).toContainEqual(expect.objectContaining(item));
+                handlers.get('build-gate')?.(client, {
+                    type: 'build-gate',
+                    protocolVersion,
+                    inventoryVersion,
+                    siteId,
+                    itemId: item.itemId,
+                    revision: 0,
+                    baseRevision: snapshot(client).baseRevision,
+                });
+                advance();
+                expect(movements().at(-1)).toMatchObject({
+                    tick: 21,
+                    baseWalls: { health: { gate: 4, 'south-0': 2 } },
+                });
+                return;
+            }
+
             expect(movements().at(-1)).toMatchObject({
                 tick: 20,
                 baseWalls: { health: { gate: durability, 'south-0': 2 } },
             });
+
+            // A hit also invalidates the displayed refund for an intact gate.
+            if (durability === 4) dismantle();
 
             // A valid request for a nearly broken gate loses to the last strike on this tick.
             if (durability === 1)
@@ -1772,3 +1807,207 @@ test.each([false, true])(
         }
     },
 );
+
+test.each(['success', 'SQLite failure', 'death', 'death after removal'])(
+    'the last deck and its refund change together only after commit (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const seed = new SoloWorldStore(path);
+        const siteId = baseSites[1].id;
+        const { equipment, first, second } = repairStock(seed);
+        const deadline = startMs + 3000;
+        const deck = [first, second].map(({ item }) => ({
+            type: 'foundation' as const,
+            siteId,
+            item,
+        }));
+        const isDying = outcome === 'death';
+        const diesAfter = outcome === 'death after removal';
+        const failed = outcome === 'SQLite failure';
+        const bleeding = { health: 1, bleedingTicks: diesAfter ? 2 : 1, cooldownTicks: 0 };
+        seed.saveCombat(
+            isDying || diesAfter ? bleeding : seed.initialCombat,
+            [...equipment, ...deck],
+            { xMeters: -48, yMeters: 140 },
+            undefined,
+            undefined,
+            undefined,
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, deadline]]) },
+        );
+        seed.close();
+
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(`CREATE TRIGGER reject_removal BEFORE UPDATE OF item_location ON solo_world
+                WHEN instr(NEW.item_location, '"foundation"') = 0
+                BEGIN SELECT RAISE(ABORT, 'removal failure'); END`);
+            database.close();
+        }
+
+        const store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
+        try {
+            const firstTab = tab('one');
+            const secondTab = tab('two');
+            const command = {
+                type: 'dismantle-base',
+                inventoryVersion,
+                protocolVersion,
+                siteId,
+                sectionId: 'foundation',
+                baseRevision: snapshot(firstTab).baseRevision,
+            };
+            const request = (client: Client) => handlers.get(command.type)?.(client, command);
+            request(firstTab);
+            request(secondTab);
+            step();
+            request(secondTab);
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(firstTab).foundationSiteId).toBe(siteId);
+            expect(snapshot(secondTab).items.some(item => item.kind === 'plank')).toBe(false);
+            vi.advanceTimersByTime(1);
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'removal failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                const movements = send.mock.calls.filter(([name]) => name === 'movement-snapshot');
+                expect(movements).toHaveLength(2);
+                for (const [, value] of movements) {
+                    if (isDying) expect(value).toHaveProperty('baseWalls.siteId', siteId);
+                    else expect(value).not.toHaveProperty('baseWalls');
+                }
+                if (!isDying)
+                    expect(snapshot(firstTab).items).toContainEqual({
+                        ...first.item,
+                        cell: first.cell,
+                    });
+                step();
+                vi.advanceTimersByTime(1);
+            }
+            if (diesAfter) {
+                store.close();
+                const dead = new SoloWorldStore(path);
+                const body = dead.initialCorpses[0];
+                if (body === undefined) throw new Error('Missing corpse after removal');
+
+                expect(dead.initialItemLocations).toContainEqual({
+                    type: 'corpse',
+                    corpseId: body.corpseId,
+                    item: first.item,
+                });
+                dead.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                dead.close();
+
+                const expired = new SoloWorldStore(path, () => body.expiresAtMs);
+                expired.close();
+                expect(expired.initialCorpses).toEqual([]);
+                expect(expired.initialWorldTimeMs).toBe(startMs + 6000);
+                expect(expired.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+                expect(
+                    expired.initialItemLocations.filter(row => row.item.kind === 'plank'),
+                ).toEqual([
+                    { type: 'expired', item: first.item },
+                    { type: 'consumed', item: second.item },
+                ]);
+                return;
+            }
+
+            const result = snapshot(secondTab);
+            const keptDeck = failed || isDying;
+            expect(result.foundationSiteId).toBe(keptDeck ? siteId : null);
+            expect(result.items.filter(item => item.kind === 'plank')).toEqual(
+                keptDeck ? [] : [{ ...first.item, cell: first.cell }],
+            );
+            store.close();
+            const saved = new SoloWorldStore(path);
+            saved.close();
+            expect(saved.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+            expect(saved.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
+            expect(saved.initialItemLocations.filter(row => row.item.kind === 'plank')).toEqual(
+                keptDeck ? deck : [first, { type: 'consumed', item: second.item }],
+            );
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test('reject old gate actions and stale dismantling even when the exact board is reinstalled', () => {
+    vi.useFakeTimers();
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const seed = new SoloWorldStore(path);
+    const siteId = baseSites[0].id;
+    const { equipment, first, second } = repairStock(seed);
+    const deck = [1, 2].map(index => ({
+        type: 'foundation' as const,
+        siteId,
+        item: fencePlank(startMs, index),
+    }));
+    seed.saveCombat(
+        seed.initialCombat,
+        [...equipment, ...deck, first, second],
+        { xMeters: -61, yMeters: 53 },
+        undefined,
+        undefined,
+        undefined,
+        { worldTimeMs: startMs, restocks: new Map([[deadwood.id, startMs + 3000]]) },
+    );
+    seed.close();
+    const store = new SoloWorldStore(path);
+    const { room, step, handlers, tab, snapshot, onSaveError } = openRoom(store);
+    try {
+        const builder = tab('builder');
+        const legacy = tab('legacy', {});
+        const revision = () => snapshot(builder).baseRevision;
+        expect(snapshot(legacy).baseRevision).toBeUndefined();
+        expect(isPickupSnapshot({ ...snapshot(builder), baseRevision: -1 })).toBe(false);
+        expect(isPickupSnapshot({ ...snapshot(legacy), baseRevision: 0 })).toBe(false);
+
+        const command = (type: string, baseRevision: number | undefined, client = builder) => {
+            handlers.get(type)?.(client, {
+                type,
+                inventoryVersion,
+                protocolVersion,
+                siteId,
+                baseRevision,
+                ...(type === 'dismantle-base'
+                    ? { sectionId: 'gate' }
+                    : { itemId: first.item.itemId, revision: 0 }),
+            });
+            step();
+            vi.advanceTimersByTime(1);
+        };
+        const before = revision();
+        command('build-gate', before);
+        const installed = revision();
+        expect(installed).not.toBe(before);
+        command('dismantle-base', installed, legacy);
+        expect(revision()).toBe(installed);
+        command('dismantle-base', installed);
+        const removed = revision();
+        expect(removed).not.toBe(installed);
+        command('build-gate', before);
+        command('discard-plank', before);
+        expect(snapshot(builder).items.filter(item => item.kind === 'plank')).toHaveLength(2);
+        command('build-gate', removed);
+        const rebuilt = revision();
+        expect(rebuilt).not.toBe(removed);
+        command('open-gate', installed);
+        command('dismantle-base', installed);
+        expect(revision()).toBe(rebuilt);
+        expect(snapshot(builder).items.filter(item => item.kind === 'plank')).toHaveLength(1);
+        expect(onSaveError).not.toHaveBeenCalled();
+    } finally {
+        room.onDispose();
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});

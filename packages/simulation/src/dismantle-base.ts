@@ -1,0 +1,105 @@
+import { fenceSettings, inventorySettings, itemDefinitions } from '@zombi-survive/content';
+import type {
+    BaseWalls,
+    InventoryCell,
+    InventoryItem,
+    ItemLocation,
+    PlayerMovementState,
+} from '@zombi-survive/domain';
+
+import { installedWalls, nearbyWallSections } from './base-walls.ts';
+import { playerInventory } from './equipment.ts';
+import { findInventorySpace, inventoryWeightGrams } from './inventory.ts';
+
+type DismantlingPlan =
+    | { readonly refund: 0; readonly blocked: null }
+    | { readonly refund: 1; readonly blocked: 'walls' | 'gate' | 'weight' | 'space' }
+    | { readonly refund: 1; readonly blocked: null; readonly cell: InventoryCell };
+
+/** Preview and host use the same return policy. The host repeats it against staged items. */
+export const planDismantling = ({
+    walls,
+    sectionId,
+    items,
+}: {
+    readonly walls: BaseWalls;
+    readonly sectionId: string;
+    readonly items: readonly InventoryItem[];
+}): DismantlingPlan | null => {
+    if (sectionId === 'foundation') {
+        if (walls.gate !== null) return { refund: 1, blocked: 'gate' };
+        if (walls.sectionIds.length > 0) return { refund: 1, blocked: 'walls' };
+    } else {
+        const health = walls.health?.[sectionId];
+        if (health === undefined) return null;
+        if (health < fenceSettings.maxHealth) return { refund: 0, blocked: null };
+    }
+
+    const weight = inventoryWeightGrams(items) + itemDefinitions.plank.weightGrams;
+    if (weight > inventorySettings.maxWeightGrams) return { refund: 1, blocked: 'weight' };
+
+    // An empty ID cannot match a carried item and release its cells during this fit check.
+    const cell = findInventorySpace({ items, item: { kind: 'plank', itemId: '' } });
+
+    return cell === null ? { refund: 1, blocked: 'space' } : { refund: 1, blocked: null, cell };
+};
+
+export const dismantleBase = ({
+    player,
+    siteId,
+    sectionId,
+    locations,
+}: {
+    readonly player: PlayerMovementState;
+    readonly siteId: string;
+    readonly sectionId: string;
+    readonly locations: readonly ItemLocation[];
+}): readonly ItemLocation[] => {
+    const walls = installedWalls(locations);
+    if (walls?.siteId !== siteId) return locations;
+
+    const isEntrance = sectionId === 'gate' || sectionId === 'foundation';
+    const inReach = nearbyWallSections(walls, player.position, 'inspect').some(section =>
+        isEntrance ? section.isEntrance : !section.isEntrance && section.id === sectionId,
+    );
+    if (!inReach) return locations;
+
+    const { playerId } = player;
+    const plan = planDismantling({ walls, sectionId, items: playerInventory(locations, playerId) });
+    if (plan === null || plan.blocked !== null) return locations;
+
+    // Keep the original batch IDs. Only the first of the two deck boards can be reused.
+    let returned = false;
+
+    return locations.map(location => {
+        if (location.type !== 'foundation' && location.type !== 'gate' && location.type !== 'wall')
+            return location;
+
+        const part = location.type === 'wall' ? location.sectionId : location.type;
+        if (part !== sectionId || location.siteId !== siteId) return location;
+
+        const item = { kind: 'plank', itemId: location.item.itemId } as const;
+        if (plan.refund === 0 || returned) return { type: 'consumed', item };
+
+        returned = true;
+        return { type: 'container', playerId, item, cell: plan.cell };
+    });
+};
+
+export const discardPlank = ({
+    playerId,
+    itemId,
+    locations,
+}: {
+    readonly playerId: string;
+    readonly itemId: string;
+    readonly locations: readonly ItemLocation[];
+}): readonly ItemLocation[] => {
+    const board = locations.find(location => location.item.itemId === itemId);
+    if (board?.type !== 'container' || board.playerId !== playerId) return locations;
+
+    const { item } = board;
+    if (item.kind !== 'plank') return locations;
+
+    return locations.map(location => (location === board ? { type: 'consumed', item } : location));
+};

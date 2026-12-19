@@ -73,8 +73,16 @@ test('a gate delays the chase, then the zombie crosses the breach and the neighb
         await expect(canvas).not.toHaveAttribute('data-visible-zombies', new RegExp(zombieId));
         await inspect();
         await expect(target).toHaveText('Калитка · закрыта · Прочность 4/4');
+        // Press on a refundable gate. An intervening hit must not turn release into a discard.
+        const dismantle = page.getByRole('button', { name: /Разобрать калитку/ });
+        await expect(dismantle).toHaveText('Разобрать калитку · +1 доска');
+        await dismantle.hover();
+        await page.mouse.down();
         await untilTick(60);
         await expect(target).toContainText('Прочность 3/4');
+        await expect(dismantle).toContainText('без возврата');
+        await dismantle.hover();
+        await page.mouse.up();
         await untilTick(96);
         await expect(target).toContainText('Прочность 1/4');
         await expect(page.getByRole('button', { name: /Починить до 4\/4/ })).toBeDisabled();

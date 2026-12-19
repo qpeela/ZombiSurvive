@@ -24,7 +24,17 @@ export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
 export type SawFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'saw-firewood';
 };
+export type DiscardPlankCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'discard-plank';
+    readonly baseRevision: number;
+};
+export type DismantleBaseCommand = Omit<DiscardPlankCommand, 'type' | 'itemId'> & {
+    readonly type: 'dismantle-base';
+    readonly siteId: string;
+    readonly sectionId: string;
+};
 export type BuildWallCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly baseRevision?: number;
     readonly type: 'build-wall';
     readonly siteId: string;
     readonly sectionId: string;
@@ -36,12 +46,14 @@ export type RepairFenceCommand = Omit<BuildWallCommand, 'type'> & {
     readonly gateRevision?: number;
 };
 export type GateCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly baseRevision?: number;
     readonly type: 'build-gate' | 'open-gate' | 'close-gate';
     readonly siteId: string;
     readonly revision: number;
 };
 export type LayFoundationCommand = {
     readonly type: 'lay-foundation';
+    readonly baseRevision?: number;
     readonly protocolVersion: typeof protocolVersion;
     readonly inventoryVersion: typeof inventoryVersion;
     readonly siteId: string;
@@ -164,6 +176,8 @@ export type PickupSnapshot = {
     readonly hasSawmill?: true;
     /** Absent on legacy hosts, null while both sites are available. */
     readonly foundationSiteId?: string | null;
+    /** Last committed base change in world time. Absent before dismantling was supported. */
+    readonly baseRevision?: number;
     readonly blockedSiteId?: string;
     readonly blockedSectionIds?: readonly string[];
     readonly potatoRows?: readonly {
@@ -297,9 +311,28 @@ export const isSawFirewoodCommand = (value: unknown): value is SawFirewoodComman
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
 
-const hasFenceTarget = (value: Record<string, unknown>): boolean =>
+const hasBaseCommandVersion = (value: Record<string, unknown>): boolean =>
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
+    (value['baseRevision'] === undefined || isNonNegativeInteger(value['baseRevision']));
+
+export const isDiscardPlankCommand = (value: unknown): value is DiscardPlankCommand =>
+    isRecord(value) &&
+    value['type'] === 'discard-plank' &&
+    hasBaseCommandVersion(value) &&
+    value['baseRevision'] !== undefined &&
+    isId(value['itemId']);
+
+export const isDismantleBaseCommand = (value: unknown): value is DismantleBaseCommand =>
+    isRecord(value) &&
+    value['type'] === 'dismantle-base' &&
+    hasBaseCommandVersion(value) &&
+    value['baseRevision'] !== undefined &&
+    isId(value['siteId']) &&
+    isId(value['sectionId']);
+
+const hasFenceTarget = (value: Record<string, unknown>): boolean =>
+    hasBaseCommandVersion(value) &&
     isId(value['siteId']) &&
     isId(value['sectionId']) &&
     isId(value['itemId']);
@@ -327,10 +360,8 @@ export const isGateCommand = (value: unknown): value is GateCommand => {
     if (!isRecord(value)) return false;
 
     const type = value['type'];
-    const isCurrent =
-        value['protocolVersion'] === protocolVersion &&
-        value['inventoryVersion'] === inventoryVersion;
-    if (!isCurrent || !isId(value['siteId']) || !isId(value['itemId'])) return false;
+    if (!hasBaseCommandVersion(value) || !isId(value['siteId']) || !isId(value['itemId']))
+        return false;
 
     if (type === 'build-gate') return value['revision'] === 0;
     const isChange = type === 'open-gate' || type === 'close-gate';
@@ -340,10 +371,7 @@ export const isGateCommand = (value: unknown): value is GateCommand => {
 
 export const isLayFoundationCommand = (value: unknown): value is LayFoundationCommand => {
     if (!isRecord(value) || value['type'] !== 'lay-foundation') return false;
-    const isCurrent =
-        value['protocolVersion'] === protocolVersion &&
-        value['inventoryVersion'] === inventoryVersion;
-    if (!isCurrent || !isId(value['siteId'])) return false;
+    if (!hasBaseCommandVersion(value) || !isId(value['siteId'])) return false;
 
     const ids = value['plankIds'];
     if (!Array.isArray(ids) || ids.length !== 2) return false;
@@ -604,6 +632,11 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
 
     if ('hasSawmill' in value && value['hasSawmill'] !== true) return false;
     const siteId = value['foundationSiteId'];
+    if (
+        'baseRevision' in value &&
+        (siteId === undefined || !isNonNegativeInteger(value['baseRevision']))
+    )
+        return false;
     if (siteId !== undefined && siteId !== null && !isId(siteId)) return false;
     if ('blockedSiteId' in value && (siteId !== null || !isId(value['blockedSiteId'])))
         return false;

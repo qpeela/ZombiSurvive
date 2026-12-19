@@ -36,6 +36,7 @@ import {
     advanceNeeds,
     advanceWetness,
     changeDoor,
+    dismantleBase,
     drinkWater,
     eatRation,
     type FenceWindups,
@@ -121,6 +122,7 @@ export class LocalWorldRoom extends Room {
 
         const now = options.now ?? Date.now;
         this.worldTimeMs = options.soloStore?.initialWorldTimeMs ?? 0;
+        let baseRevision = this.worldTimeMs;
         const powerCutoffMs = options.soloStore?.powerCutoffMs ?? Infinity;
         const connectedAtMs = options.soloStore?.waterConnectedAtMs;
         const tapAt = (worldTimeMs: number): boolean =>
@@ -252,11 +254,10 @@ export class LocalWorldRoom extends Room {
         };
         const worldSnapshot = (snapshot: MovementSnapshot): MovementSnapshot => {
             const { baseWalls } = this.pickup;
-            const base = {
-                ...snapshot,
-                worldTimeMs: this.worldTimeMs,
-                ...(baseWalls === undefined ? {} : { baseWalls }),
-            };
+            // The input snapshot can still contain the deck removed on this step.
+            const base = { ...snapshot, worldTimeMs: this.worldTimeMs };
+            if (baseWalls === undefined) delete base.baseWalls;
+            else base.baseWalls = baseWalls;
             if (workshop === undefined) return base;
 
             const { position } = snapshot.player;
@@ -312,7 +313,9 @@ export class LocalWorldRoom extends Room {
                     supportsPotatoStew: this.potatoStewClients.has(client),
                     chunks: movement.loadedChunks(),
                 }),
-                ...(supportsPlanks && options.soloStore !== undefined ? { hasSawmill: true } : {}),
+                ...(supportsPlanks && options.soloStore !== undefined
+                    ? { hasSawmill: true, baseRevision }
+                    : {}),
                 ...(supportsPotato && options.soloStore !== undefined
                     ? this.lootTimers.potatoRowsNear(snapshot.player.position)
                     : {}),
@@ -419,6 +422,8 @@ export class LocalWorldRoom extends Room {
             'lay-foundation',
             'build-wall',
             'repair-fence',
+            'dismantle-base',
+            'discard-plank',
             'build-gate',
             'open-gate',
             'close-gate',
@@ -433,6 +438,8 @@ export class LocalWorldRoom extends Room {
                     command === 'lay-foundation' ||
                     command === 'build-wall' ||
                     command === 'repair-fence' ||
+                    command === 'dismantle-base' ||
+                    command === 'discard-plank' ||
                     command === 'build-gate' ||
                     command === 'open-gate' ||
                     command === 'close-gate';
@@ -657,12 +664,13 @@ export class LocalWorldRoom extends Room {
             const sources = {
                 ...this.cooking.snapshot(),
                 lootTimers: this.lootTimers,
+                baseRevision,
                 isTapRunning: isWaterAvailable,
                 rainStockMs: stockMs,
                 workshop: nextWorkshop,
                 chunks: movement.loadedChunks(),
             };
-            const fenceRepairs = this.pickup.step(
+            const baseWork = this.pickup.step(
                 snapshots,
                 snapshot => this.combat.snapshot(snapshot).health,
                 input => this.combat.useBandage(input),
@@ -777,16 +785,37 @@ export class LocalWorldRoom extends Room {
                 }
             }
 
-            // A strike on this tick can invalidate the inspected part before any plank is spent.
-            if (fenceRepairs.length > 0 && this.combat.health(soloPlayerId) > 0) {
+            // A hit, build or repair can change the refund before dismantling on this tick.
+            const didLayFoundation = nextWalls?.siteId !== previousWalls?.siteId;
+            if (baseWork.length > 0 && this.combat.health(soloPlayerId) > 0) {
                 const before = this.pickup.stagedLocations();
                 let locations = before;
-                for (const { command, player } of fenceRepairs)
-                    locations = repairFence({ ...command, player, locations });
+                for (const { command, player } of baseWork) {
+                    if (command.type === 'repair-fence') {
+                        locations = repairFence({ ...command, player, locations });
+                        continue;
+                    }
+
+                    const isUnchanged =
+                        !didLayFoundation && !didChangeBarrier && locations === before;
+                    if (isUnchanged) locations = dismantleBase({ ...command, player, locations });
+                }
 
                 if (locations !== before) {
                     this.pickup.stageLocations(locations);
                     didChangeBarrier = true;
+                    // Reinstalling the same board next tick must start a new contact interval.
+                    if (fenceWindups.size > 0) {
+                        const standing = new Set(
+                            locations
+                                .filter(row => row.type === 'gate' || row.type === 'wall')
+                                .map(row => row.item.itemId),
+                        );
+
+                        fenceWindups = new Map(
+                            [...fenceWindups].filter(([, hit]) => standing.has(hit.itemId)),
+                        );
+                    }
                 }
             }
 
@@ -1051,6 +1080,7 @@ export class LocalWorldRoom extends Room {
 
                     if (itemSave !== null) {
                         this.pickup.confirmSave();
+                        if (didLayFoundation || didChangeBarrier) baseRevision = this.worldTimeMs;
                     }
 
                     this.lootTimers.confirmSave();

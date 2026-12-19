@@ -13,6 +13,8 @@ import {
     type BuildWallCommand,
     type ChopFirewoodCommand,
     type CookCommand,
+    type DiscardPlankCommand,
+    type DismantleBaseCommand,
     type FillBottleCommand,
     type FirearmSnapshot,
     firearmVersion,
@@ -129,8 +131,16 @@ export const createWorldConnection = (
     eatRation: (itemId: string) => void;
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
     sawFirewood: (itemId: string) => void;
-    layFoundation: (target: Pick<LayFoundationCommand, 'siteId' | 'plankIds'>) => void;
-    buildWall: (target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId'>) => void;
+    layFoundation: (
+        target: Pick<LayFoundationCommand, 'siteId' | 'plankIds' | 'baseRevision'>,
+    ) => void;
+    buildWall: (
+        target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
+    ) => void;
+    dismantleBase: (
+        target: Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>,
+    ) => void;
+    discardPlank: (target: Pick<DiscardPlankCommand, 'itemId' | 'baseRevision'>) => void;
     repairFence: (target: Omit<RepairFenceCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     changeGate: (target: Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
@@ -679,6 +689,8 @@ export const createWorldConnection = (
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairFenceCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<DiscardPlankCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LightHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -847,6 +859,10 @@ export const createWorldConnection = (
         },
         changeGate: useInventoryItem,
         repairFence: useInventoryItem,
+        dismantleBase: useInventoryItem,
+        discardPlank: target => {
+            useInventoryItem({ type: 'discard-plank', ...target });
+        },
         lightHearth: target => {
             useInventoryItem({ type: 'light-hearth', ...target });
         },
