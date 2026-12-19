@@ -42,6 +42,7 @@ import {
     initialPlayerNeeds,
     isDoorOccupied,
     isTapRunning,
+    isWarmedByHearth,
     movementStepSeconds,
     rainStockAt,
     stepDoorAttacks,
@@ -388,6 +389,7 @@ export class LocalWorldRoom extends Room {
             'plant-seeds',
             'harvest-tomato',
             'water-garden',
+            'light-hearth',
             'craft-bandage',
         ]) {
             this.onMessage<unknown>(command, (client, value) => {
@@ -530,11 +532,12 @@ export class LocalWorldRoom extends Room {
                 this.combat.health(soloPlayerId) > 0
             ) {
                 const elapsedWorldMs = this.worldTimeMs - previousWorldTimeMs;
+                const position = movement.soloPosition();
                 this.combat.advanceInfection(soloPlayerId, elapsedWorldMs);
                 const wetnessMs = advanceWetness({
                     wetnessMs: this.needs.wetnessMs,
                     elapsedWorldMs,
-                    position: movement.soloPosition(),
+                    position,
                     weather: getWorldWeather(this.worldTimeMs),
                 });
                 const coldMs = advanceCold({
@@ -542,6 +545,12 @@ export class LocalWorldRoom extends Room {
                     wetnessMs,
                     elapsedWorldMs,
                     phase: getDaylightPhase(this.worldTimeMs),
+                    // This interval elapsed at the pre-movement position, before new commands.
+                    isByFire: isWarmedByHearth({
+                        workshop,
+                        position,
+                        worldTimeMs: previousWorldTimeMs,
+                    }),
                 });
                 this.needs = { ...advanceNeeds(this.needs, elapsedWorldMs), wetnessMs, coldMs };
                 movement.setNeedsEffects(soloPlayerId, this.needs);
@@ -599,7 +608,12 @@ export class LocalWorldRoom extends Room {
             const lostWater = isPublishedTapRunning && !isWaterAvailable;
             const didShutOff = lostWater || lostPower;
             const stockMs = stockAt(this.worldTimeMs);
-            const water = { isTapRunning: isWaterAvailable, rainStockMs: stockMs };
+            const sources = {
+                isTapRunning: isWaterAvailable,
+                rainStockMs: stockMs,
+                workshop: nextWorkshop,
+                chunks: movement.loadedChunks(),
+            };
             this.pickup.step(
                 snapshots,
                 snapshot => this.combat.snapshot(snapshot).health,
@@ -625,9 +639,10 @@ export class LocalWorldRoom extends Room {
                     this.needs = result.needs;
                     return result.locations;
                 },
-                water,
+                sources,
             );
-            const didDrawRain = water.rainStockMs !== stockMs;
+            nextWorkshop = sources.workshop;
+            const didDrawRain = sources.rainStockMs !== stockMs;
             if (options.soloStore !== undefined) {
                 for (const { player } of snapshots.values()) {
                     if (this.combat.health(player.playerId) <= 0) continue;
@@ -835,7 +850,7 @@ export class LocalWorldRoom extends Room {
                     : {}),
                 needs: this.needs,
                 worldTimeMs: this.worldTimeMs,
-                ...(didDrawRain ? { rainStockMs: water.rainStockMs } : {}),
+                ...(didDrawRain ? { rainStockMs: sources.rainStockMs } : {}),
                 ...(timerSave === null ? {} : { restocks: timerSave }),
             };
             const itemSave = this.pickup.takePendingSave();
@@ -858,9 +873,9 @@ export class LocalWorldRoom extends Room {
                 if (didDrawRain)
                     collector = {
                         worldTimeMs: worldProgress.worldTimeMs,
-                        stockMs: water.rainStockMs,
+                        stockMs: sources.rainStockMs,
                     };
-                publishedStockMs = water.rainStockMs;
+                publishedStockMs = sources.rainStockMs;
                 isPublishedTapRunning = isWaterAvailable;
                 for (const shot of this.firearm.acceptedShots()) this.zombie.hearShot(shot);
                 for (const client of this.clients) {

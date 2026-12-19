@@ -6,6 +6,7 @@ import {
     pickupSettings,
     rainBarrel,
     workshopCrate,
+    workshopHearth,
     workshopTap,
     worldLootSettings,
 } from '@zombi-survive/content';
@@ -15,6 +16,7 @@ import {
     type Item,
     type ItemLocation,
     type WeaponId,
+    type WorkshopState,
     type WorldChunk,
     type WorldPosition,
 } from '@zombi-survive/domain';
@@ -34,11 +36,13 @@ import {
     isFillBottleCommand,
     isGardenCommand,
     isInventoryMoveCommand,
+    isLightHearthCommand,
     isMeleeCommand,
     isPickupCommand,
     isPrepareWaterCommand,
     isStoreItemCommand,
     isUseBandageCommand,
+    type LightHearthCommand,
     type MeleeCommand,
     type MovementSnapshot,
     type PickupCommand,
@@ -59,6 +63,7 @@ import {
     gardenStatus,
     harvestTomato,
     isPositionVisible,
+    lightHearth,
     pickUpItem,
     placeInventoryItem,
     plantSeeds,
@@ -123,6 +128,7 @@ type ItemCommand =
     | CraftBandageCommand
     | UseBandageCommand
     | GardenCommand
+    | LightHearthCommand
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
@@ -229,6 +235,7 @@ export class LocalWorldPickup {
 
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
+            isLightHearthCommand(value) ||
             isGardenCommand(value) ||
             isCraftBandageCommand(value) ||
             isDrinkWaterCommand(value) ||
@@ -287,7 +294,12 @@ export class LocalWorldPickup {
                     DrinkWaterCommand['type'] | EatRationCommand['type'] | AppleCommand['type'];
             },
         ) => readonly ItemLocation[] = input => input.locations,
-        water: { readonly isTapRunning: boolean; rainStockMs?: number } = { isTapRunning: false },
+        sources: {
+            readonly isTapRunning: boolean;
+            readonly chunks?: readonly WorldChunk[];
+            rainStockMs?: number;
+            workshop?: WorkshopState | undefined;
+        } = { isTapRunning: false },
     ): void {
         if (this.pendingSave !== null) return;
 
@@ -344,6 +356,25 @@ export class LocalWorldPickup {
                 continue;
             }
 
+            if (command.type === 'light-hearth') {
+                if (sources.workshop === undefined || snapshot.worldTimeMs === undefined) continue;
+                if (!canReachSource(snapshot, workshopHearth.position, sources.chunks)) continue;
+
+                const result = lightHearth({
+                    workshop: sources.workshop,
+                    worldTimeMs: snapshot.worldTimeMs,
+                    playerId,
+                    locations: next,
+                    itemId: command.itemId,
+                    revision: command.revision,
+                });
+                if (result === null) continue;
+
+                sources.workshop = result.workshop;
+                next = result.locations;
+                continue;
+            }
+
             if (command.type === 'prepare-water') {
                 next = prepareWater({ ...command, locations: next, playerId });
 
@@ -352,10 +383,10 @@ export class LocalWorldPickup {
 
             if (command.type === 'fill-bottle' || command.type === 'collect-rain') {
                 const isRainwater = command.type === 'collect-rain';
-                const stockMs = water.rainStockMs ?? 0;
+                const stockMs = sources.rainStockMs ?? 0;
                 const available = isRainwater
                     ? stockMs >= rainBarrel.rainMsPerServing
-                    : water.isTapRunning;
+                    : sources.isTapRunning;
                 const source = isRainwater ? rainBarrel : workshopTap;
                 if (!available || !canReachSource(snapshot, source.position)) continue;
 
@@ -367,7 +398,7 @@ export class LocalWorldPickup {
                     isRainwater,
                 });
                 if (isRainwater && filled !== next)
-                    water.rainStockMs = stockMs - rainBarrel.rainMsPerServing;
+                    sources.rainStockMs = stockMs - rainBarrel.rainMsPerServing;
                 next = filled;
 
                 continue;

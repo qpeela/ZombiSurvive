@@ -7,6 +7,7 @@ import {
     thirstSettings,
     wetnessSettings,
     workshopCanopy,
+    workshopHearth,
     type WorldWeather,
 } from '@zombi-survive/content';
 import type {
@@ -66,12 +67,16 @@ export const advanceCold = ({
     wetnessMs,
     elapsedWorldMs,
     phase,
+    isByFire = false,
 }: {
     readonly coldMs: number;
     readonly wetnessMs: number;
     readonly elapsedWorldMs: number;
     readonly phase: DaylightPhase;
+    readonly isByFire?: boolean;
 }): number => {
+    if (isByFire) return Math.max(0, coldMs - elapsedWorldMs * workshopHearth.warmingMultiplier);
+
     if (phase === 'day') return Math.max(0, coldMs - elapsedWorldMs);
     if (phase !== 'night') return coldMs;
 

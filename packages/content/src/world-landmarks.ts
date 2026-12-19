@@ -37,6 +37,15 @@ export const burner = Object.freeze({
     cookTicks: 40,
 });
 
+export const workshopHearth = Object.freeze({
+    id: 'workshop-hearth',
+    name: 'Дровяной очаг',
+    position: Object.freeze({ xMeters: -59, yMeters: -10 }),
+    burnDurationMs: 2 * 3_600_000,
+    warmthRadiusMeters: 2,
+    warmingMultiplier: 3,
+});
+
 const workbenchPosition = Object.freeze({ xMeters: -61.5, yMeters: -2 });
 export const workbench = Object.freeze({
     position: workbenchPosition,

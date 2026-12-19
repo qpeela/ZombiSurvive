@@ -6,6 +6,12 @@ import type { LootSource } from './loot-highlight';
 export type WorldContextSource =
     | LootSource
     | {
+          readonly kind: 'light-hearth';
+          readonly id: string;
+          readonly itemId: string | undefined;
+          readonly revision: number;
+      }
+    | {
           readonly kind:
               'bench' | 'bed' | 'chop-firewood' | 'cancel-chopping' | WorkshopAction['action'];
           readonly id: string;
@@ -18,6 +24,7 @@ const actionLabels = {
     bench: 'Передохнуть',
     bed: 'Спать',
     'chop-firewood': 'Заготовить дрова',
+    'light-hearth': 'Разжечь очаг · 1 связка',
     'cancel-chopping': 'Прервать заготовку',
     'install-barricade': 'Установить баррикаду · 1 комплект',
     'remove-barricade': 'Снять баррикаду без возврата',

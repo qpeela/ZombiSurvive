@@ -20,6 +20,10 @@ export type UseBandageCommand = {
 export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'craft-bandage';
 };
+export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'light-hearth';
+    readonly revision: number;
+};
 export type ChopFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'chop-firewood';
     readonly readyAtWorldMs: number;
@@ -219,6 +223,14 @@ export const isCraftBandageCommand = (value: unknown): value is CraftBandageComm
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isLightHearthCommand = (value: unknown): value is LightHearthCommand =>
+    isRecord(value) &&
+    value['type'] === 'light-hearth' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isNonNegativeInteger(value['revision']);
 
 export const isChopFirewoodCommand = (value: unknown): value is ChopFirewoodCommand =>
     isRecord(value) &&

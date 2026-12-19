@@ -4,6 +4,7 @@ import {
     medicalOutpost,
     pickupSettings,
     residentialStreet,
+    workshopHearth,
     worldGenerationSettings,
     worldLandmarks,
 } from '@zombi-survive/content';
@@ -19,19 +20,20 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const pileSite = {
-    ...deadwood,
-    chunkX: chunkCoordinate(deadwood.position.xMeters),
-    chunkY: chunkCoordinate(deadwood.position.yMeters),
+const pointSites = [deadwood, workshopHearth].map(({ id, name, position }) => ({
+    id,
+    name,
+    chunkX: chunkCoordinate(position.xMeters),
+    chunkY: chunkCoordinate(position.yMeters),
     floor: {
-        minXMeters: deadwood.position.xMeters - pickupSettings.rangeMeters,
-        minYMeters: deadwood.position.yMeters - pickupSettings.rangeMeters,
+        minXMeters: position.xMeters - pickupSettings.rangeMeters,
+        minYMeters: position.yMeters - pickupSettings.rangeMeters,
         widthMeters: 2 * pickupSettings.rangeMeters,
         heightMeters: 2 * pickupSettings.rangeMeters,
     },
-};
-const entrySites = [groceryStore, ...residentialStreet, pileSite];
-const mapLandmarks = [...worldLandmarks, pileSite];
+}));
+const entrySites = [groceryStore, ...residentialStreet, ...pointSites];
+const mapLandmarks = [...worldLandmarks, ...pointSites];
 const isInside = (
     { xMeters, yMeters }: WorldPosition,
     site: (typeof entrySites)[number],
@@ -69,7 +71,7 @@ export const createVisitedMap = ({
     readonly markerForm: HTMLFormElement;
     readonly host: string;
 }): {
-    accept: (worldId: string, position: WorldPosition, isAtDeadwood: boolean) => void;
+    accept: (worldId: string, position: WorldPosition, nearbyPointId: string | null) => void;
     disconnect: () => void;
     setOpen: (isOpen: boolean) => void;
     dispose: () => void;
@@ -171,10 +173,13 @@ export const createVisitedMap = ({
                     context.font = '11px monospace';
                     context.strokeStyle = '#0b100e';
                     context.fillStyle = '#f5ecd8';
+                    const isAboveWorkshop =
+                        landmark.id === workshopHearth.id && pixelsPerMeter === 1;
+                    const labelTop = isAboveWorkshop ? y - 11 : y - 4;
                     const labelY =
                         landmark.id === 'east-home'
                             ? y + floor.heightMeters * pixelsPerMeter + 13
-                            : y - 4;
+                            : labelTop;
                     context.strokeText(landmark.name, x, labelY);
                     context.fillText(landmark.name, x, labelY);
                 }
@@ -370,7 +375,7 @@ export const createVisitedMap = ({
     };
 
     return {
-        accept: (nextWorldId, nextPosition, isAtDeadwood) => {
+        accept: (nextWorldId, nextPosition, nearbyPointId) => {
             const isNewWorld = nextWorldId !== worldId;
             if (isNewWorld) {
                 worldId = nextWorldId;
@@ -397,7 +402,10 @@ export const createVisitedMap = ({
             const entered = entrySites.find(site => {
                 if (discovered.has(site.id)) return false;
 
-                return site.id === deadwood.id ? isAtDeadwood : isInside(nextPosition, site);
+                if (site.id === deadwood.id || site.id === workshopHearth.id)
+                    return site.id === nearbyPointId;
+
+                return isInside(nextPosition, site);
             });
             const isFirstEntry = entered !== undefined;
             if (isFirstEntry) {
