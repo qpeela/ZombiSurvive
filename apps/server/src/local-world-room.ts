@@ -38,6 +38,7 @@ import {
     changeDoor,
     drinkWater,
     eatRation,
+    type FenceWindups,
     findRespawnPosition,
     getDaylightPhase,
     getWorldWeather,
@@ -48,6 +49,7 @@ import {
     movementStepSeconds,
     rainStockAt,
     stepDoorAttacks,
+    stepFenceAttacks,
     stepWorldClock,
     useApple,
     useWindow,
@@ -237,6 +239,7 @@ export class LocalWorldRoom extends Room {
         }
 
         let doorWindups: ReadonlyMap<string, number> = new Map();
+        let fenceWindups: FenceWindups = new Map();
         let workshop = options.soloStore?.initialWorkshop;
         const approach = (state: WorkshopState, player: WorldPosition) => {
             return {
@@ -708,7 +711,7 @@ export class LocalWorldRoom extends Room {
             // Pursuit and shots use the new barriers in this tick. Save the safe position with them.
             const nextWalls = this.pickup.stagedWalls();
             const previousWalls = this.pickup.baseWalls;
-            const didChangeBarrier =
+            let didChangeBarrier =
                 (nextWalls?.sectionIds.length ?? 0) !== (previousWalls?.sectionIds.length ?? 0) ||
                 nextWalls?.gate?.revision !== previousWalls?.gate?.revision;
             const zombie = this.zombie.step(
@@ -753,11 +756,29 @@ export class LocalWorldRoom extends Room {
                     previousHealth - this.combat.health(soloPlayerId) >=
                     combatSettings.zombieDamage,
             });
+            const pursuers = this.combat.health(soloPlayerId) > 0 ? living : [];
+            if (
+                fenceWindups.size > 0 ||
+                pursuers.some(zombie => zombie.fenceContact !== undefined)
+            ) {
+                const locations = this.pickup.stagedLocations();
+                const attacks = stepFenceAttacks({
+                    locations,
+                    zombies: pursuers,
+                    windups: fenceWindups,
+                });
+                fenceWindups = attacks.windups;
+                if (locations !== attacks.locations) {
+                    this.pickup.stageLocations(attacks.locations);
+                    didChangeBarrier = true;
+                }
+            }
+
             if (nextWorkshop !== undefined && (!nextWorkshop.doorOpen || doorWindups.size > 0)) {
                 const attacks = stepDoorAttacks({
                     workshop: nextWorkshop,
                     windups: doorWindups,
-                    zombies: this.combat.health(soloPlayerId) > 0 ? living : [],
+                    zombies: pursuers,
                     playerId: soloPlayerId,
                     player: movement.soloPosition(),
                     obstacles: zombie.obstacles,

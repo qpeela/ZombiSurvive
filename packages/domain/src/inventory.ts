@@ -24,11 +24,15 @@ export type InventorySettings = {
     readonly maxWeightGrams: number;
 };
 
+type Plank = Extract<Item, { kind: 'plank' }>;
+/** Old installations have full durability until the first impact. */
+type InstalledPlank = Plank & { readonly durability?: number };
+
 export type ItemLocation =
     | {
           readonly type: 'gate';
           readonly siteId: string;
-          readonly item: Extract<Item, { kind: 'plank' }>;
+          readonly item: InstalledPlank;
           readonly isOpen: boolean;
           readonly revision: number;
       }
@@ -36,12 +40,12 @@ export type ItemLocation =
           readonly type: 'wall';
           readonly siteId: string;
           readonly sectionId: string;
-          readonly item: Extract<Item, { kind: 'plank' }>;
+          readonly item: InstalledPlank;
       }
     | {
           readonly type: 'foundation';
           readonly siteId: string;
-          readonly item: Extract<Item, { kind: 'plank' }>;
+          readonly item: Plank;
       }
     | {
           readonly type: 'planted';
@@ -61,6 +65,7 @@ export type ItemLocation =
               | StewItem
               | BandageItem
               | FirewoodItem
+              | Plank
               | RationItem
               | RepairKit
               | WaterTablet;

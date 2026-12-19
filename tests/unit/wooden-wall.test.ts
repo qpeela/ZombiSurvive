@@ -126,7 +126,12 @@ test('both faces are usable, but the host requires the exact plank, deck and ope
         corpses: [],
     };
     const placed = buildWall(options);
-    expect(installedWalls(placed)).toEqual({ siteId, sectionIds: ['north-1'], gate: null });
+    expect(installedWalls(placed)).toEqual({
+        siteId,
+        sectionIds: ['north-1'],
+        gate: null,
+        health: { 'north-1': 4 },
+    });
     expect(buildWall({ ...options, player: snapshot(outside).player })).toEqual(placed);
     expect(buildWall({ ...options, siteId: farm.id })).toBe(stock);
     expect(buildWall({ ...options, sectionId: 'unknown' })).toBe(stock);
@@ -306,7 +311,7 @@ test('solid boards and their straight joint stop sight, the beam, melee and shot
     }
 });
 
-test('a chasing zombie loses sight and goes around the unfinished wall, never through its joint', () => {
+test('a pursuer at the joint targets one face without crossing either standing section', () => {
     const id = 'slow-zombie-1';
     const zombies = new LocalWorldZombie(new Map(), new Map([[id, { xMeters: -62, yMeters: 46 }]]));
     const movement = snapshot({ xMeters: -62, yMeters: 50 });
@@ -314,20 +319,19 @@ test('a chasing zombie loses sight and goes around the unfinished wall, never th
     const pursuer = () => zombies.shotTargets().find(zombie => zombie.zombieId === id);
     zombies.step(sessions);
     expect(pursuer()?.targetPlayerId).toBe(playerId);
-    let rounded = false;
+    const contacts = new Set<string>();
     for (let i = 0; i < 130; i++) {
-        zombies.step(sessions, undefined, undefined, walls);
+        const active = zombies.step(sessions, undefined, undefined, walls);
+        const contact = active.zombies.find(zombie => zombie.zombieId === id)?.fenceContact;
+        if (contact !== undefined) contacts.add(contact);
         const zombie = pursuer();
         if (zombie === undefined) throw new Error('Missing pursuer');
         if (i === 0) expect(zombie.targetPlayerId).toBeNull();
         expect(obstacles.some(wall => overlapsObstacle(zombie.position, wall))).toBe(false);
-        if (Math.abs(zombie.position.yMeters - 48) < 0.2) {
-            expect(Math.abs(zombie.position.xMeters + 62)).toBeGreaterThanOrEqual(2.35);
-            rounded = true;
-        }
+        expect(zombie.position.yMeters).toBeLessThan(48);
     }
-    expect(rounded).toBe(true);
-    expect(pursuer()?.position.yMeters).toBeGreaterThan(48.55);
+    expect(contacts).toEqual(new Set(['north-0']));
+    expect(pursuer()?.position.yMeters).toBeCloseTo(47.45);
 });
 
 test.each(['direction', 'target'])('a new snapshot stops pending %s input at the seam', kind => {
@@ -445,7 +449,12 @@ test('one gate per deck costs the exact carried board, opening and closing need 
     expect(changeGate({ ...input, ...install, zombies: [entrance(0.54)] })).toBe(stock);
     expect(changeGate({ ...input, ...install, player: snapshot(entrance(0)).player })).toBe(stock);
     const placed = changeGate({ ...input, ...install });
-    expect(installedWalls(placed)).toEqual({ siteId, sectionIds: [], gate: closedGate });
+    expect(installedWalls(placed)).toEqual({
+        siteId,
+        sectionIds: [],
+        gate: closedGate,
+        health: { gate: 4 },
+    });
     expect(changeGate({ ...input, ...install, locations: placed, itemId: spare.item.itemId })).toBe(
         placed,
     );
@@ -609,7 +618,10 @@ test.each(baseSites)(
             const pursuer = zombies.shotTargets().find(zombie => zombie.zombieId === id);
             if (pursuer === undefined) throw new Error('Missing pursuer');
             if (isOpen) expect(pursuer.position.yMeters).toBeLessThan(yMeters);
-            else expect(pursuer.position.yMeters).toBeGreaterThanOrEqual(yMeters + 0.55);
+            else {
+                expect(pursuer.position.yMeters).toBeCloseTo(yMeters + 0.55, 10);
+                expect(barriers.some(wall => overlapsObstacle(pursuer.position, wall))).toBe(false);
+            }
         }
     },
 );

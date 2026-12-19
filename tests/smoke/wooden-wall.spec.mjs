@@ -143,6 +143,16 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         await expect(mass).toContainText('1100 / 2000 г');
         await page.locator('#toggle-inventory').click();
         await walk(page, [-62, 49]);
+        for (const [x, number] of [
+            [-63, 1],
+            [-61, 2],
+        ]) {
+            await use(page, north(x));
+            await expect(page.locator('#world-context-target')).toHaveText(
+                `Север · секция ${number} · Прочность 4/4`,
+            );
+            await page.keyboard.press('Escape');
+        }
         await clickWorld({ page, position: { xMeters: -62, yMeters: 47 } });
         await atWall(page);
         await expect(canvas).toHaveAttribute('data-target-visible', 'true');

@@ -20,6 +20,7 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
+export { type FenceWindups, stepFenceAttacks } from './fence-attack.ts';
 export { buildWall, changeGate, isFootprintOccupied, layFoundation } from './foundation.ts';
 export {
     gardenCrop,

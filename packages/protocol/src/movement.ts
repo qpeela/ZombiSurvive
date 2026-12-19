@@ -37,7 +37,7 @@ export const isMovementTargetCommand = (value: unknown): value is MovementTarget
 
     const isSupportedType = value['type'] === 'movement-target';
     const isSupportedVersion = value['protocolVersion'] === protocolVersion;
-    const isValidSequence = isSequence(value['sequence']);
+    const isValidSequence = isPositiveInteger(value['sequence']);
     const isValidSprint = typeof value['isSprinting'] === 'boolean';
     const isValidSneak = typeof value['isSneaking'] === 'boolean';
     const target = value['target'];
@@ -85,7 +85,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
 
 const isAxis = (value: unknown): boolean => value === -1 || value === 0 || value === 1;
 
-const isSequence = (value: unknown): boolean => {
+const isPositiveInteger = (value: unknown): boolean => {
     if (typeof value !== 'number') {
         return false;
     }
@@ -96,7 +96,7 @@ const isSequence = (value: unknown): boolean => {
     return isSafeInteger && isPositive;
 };
 
-const isId = (value: unknown): boolean => {
+const isId = (value: unknown): value is string => {
     if (typeof value !== 'string') {
         return false;
     }
@@ -133,7 +133,7 @@ export const isMovementInputCommand = (value: unknown): value is MovementInputCo
 
     const isSupportedType = value['type'] === 'movement-input';
     const isSupportedVersion = value['protocolVersion'] === protocolVersion;
-    const isValidSequence = isSequence(value['sequence']);
+    const isValidSequence = isPositiveInteger(value['sequence']);
     const isValidSprint = typeof value['isSprinting'] === 'boolean';
     const isValidSneak = typeof value['isSneaking'] === 'boolean';
     const direction = value['direction'];
@@ -223,7 +223,7 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     const isValidTick = isTick(value['tick']);
     const isValidWorldId = isId(value['worldId']);
     const sequence = value['lastProcessedInputSequence'];
-    const isValidAcknowledgement = sequence === null || isSequence(sequence);
+    const isValidAcknowledgement = sequence === null || isPositiveInteger(sequence);
     const walls = value['baseWalls'];
     if (walls !== undefined) {
         if (!isRecord(walls) || !isId(walls['siteId'])) return false;
@@ -232,9 +232,19 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
         if (new Set(ids).size !== ids.length) return false;
 
         const gate = walls['gate'];
-        if (gate !== undefined && gate !== null) {
+        const hasGate = gate !== undefined && gate !== null;
+        if (hasGate) {
             if (!isRecord(gate) || !isId(gate['itemId'])) return false;
             if (typeof gate['isOpen'] !== 'boolean' || !isTick(gate['revision'])) return false;
+        }
+
+        const health = walls['health'];
+        if (health !== undefined) {
+            if (!isRecord(health) || ids.includes('gate')) return false;
+            const parts = hasGate ? [...ids, 'gate'] : ids;
+            if (Object.keys(health).length !== parts.length) return false;
+            if (!parts.every(id => Object.hasOwn(health, id) && isPositiveInteger(health[id])))
+                return false;
         }
     }
 

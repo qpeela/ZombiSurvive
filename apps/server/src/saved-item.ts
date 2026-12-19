@@ -4,6 +4,7 @@ import {
     clubMaxDurability,
     deadwood,
     farmstead,
+    fenceSettings,
     foundation,
     fridge,
     garden,
@@ -140,7 +141,6 @@ const readKnownItem = (
     const kind = item['kind'];
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
-    if ('durability' in item && kind !== 'club') return invalidItem();
     // Board IDs and complete batches are checked against the entire manifest below.
     if (kind === 'plank') return { kind, itemId };
 
@@ -374,6 +374,8 @@ export const readSavedItems = (
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
         const item = readKnownItem(rawItem, playerId, worldItems);
+        const isFence = entry['type'] === 'wall' || entry['type'] === 'gate';
+        if ('durability' in rawItem && item.kind !== 'club' && !isFence) return invalidItem();
         const inFridge = entry['type'] === 'storage' && entry['storageId'] === fridge.id;
         const isChilled = rawItem['chilledAtWorldMs'] !== undefined;
         if (isChilled !== (inFridge && 'harvestedAtWorldMs' in item)) return invalidItem();
@@ -384,11 +386,7 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (
-            entry['type'] === 'foundation' ||
-            entry['type'] === 'wall' ||
-            entry['type'] === 'gate'
-        ) {
+        if (entry['type'] === 'foundation' || isFence) {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'plank') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -397,6 +395,14 @@ export const readSavedItems = (
             const hasOwner = 'playerId' in entry || 'storageId' in entry || 'corpseId' in entry;
             if (hasOwner || 'cell' in entry || 'position' in rawItem) return invalidItem();
 
+            const durability = rawItem['durability'];
+            if (durability !== undefined) {
+                if (typeof durability !== 'number' || !Number.isSafeInteger(durability))
+                    return invalidItem();
+                if (durability <= 0 || durability > fenceSettings.maxHealth) return invalidItem();
+            }
+
+            const plank = durability === undefined ? item : { ...item, durability };
             foundationSiteId = site.id;
             if (entry['type'] === 'gate') {
                 const isOpen = entry['isOpen'];
@@ -407,7 +413,7 @@ export const readSavedItems = (
                     return invalidItem();
 
                 hasGate = true;
-                location = { type: 'gate', siteId: site.id, item, isOpen, revision };
+                location = { type: 'gate', siteId: site.id, item: plank, isOpen, revision };
             } else if (entry['type'] === 'wall') {
                 const section = site.sections.find(
                     candidate => candidate.id === entry['sectionId'],
@@ -416,7 +422,7 @@ export const readSavedItems = (
                     return invalidItem();
 
                 wallIds.add(section.id);
-                location = { type: 'wall', siteId: site.id, sectionId: section.id, item };
+                location = { type: 'wall', siteId: site.id, sectionId: section.id, item: plank };
             } else {
                 if ('sectionId' in entry) return invalidItem();
                 installedPlanks++;
@@ -470,7 +476,8 @@ export const readSavedItems = (
         } else if (entry['type'] === 'consumed') {
             if (
                 !(
-                    ((item.kind === 'firewood' ||
+                    ((item.kind === 'plank' ||
+                        item.kind === 'firewood' ||
                         item.kind === 'potato' ||
                         item.kind === 'potato-stew') &&
                         entry['storageId'] === undefined) ||

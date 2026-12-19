@@ -50,7 +50,7 @@ import { createPotatoMarker, type PotatoRow } from './potato-field';
 import { createSawmillMarker } from './sawmill-marker';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
 import { createTomatoMarker } from './tomato-marker';
-import type { WorldContextSource } from './world-context';
+import { isInstalledFence, type WorldContextSource } from './world-context';
 import { WorldLighting } from './world-lighting';
 import { WorldTerrain } from './world-terrain';
 import { WorldWeatherVisual } from './world-weather';
@@ -367,8 +367,7 @@ export class BootScene extends Scene {
     ): { x: number; y: number; pointerDistance: number } | null {
         const isDoor = kind === 'open-door' || kind === 'close-door';
         const isWindow = kind === 'open-window' || kind === 'close-window';
-        const isGate = kind === 'open-gate' || kind === 'close-gate';
-        const needsSight = !isDoor && !isWindow && !isGate;
+        const needsSight = !isDoor && !isWindow && !isInstalledFence(kind);
         if (this.terrain === null || (needsSight && !this.canSee(position))) return null;
 
         const camera = this.cameras.main;
@@ -531,8 +530,9 @@ export class BootScene extends Scene {
             const hint =
                 walls === undefined
                     ? undefined
-                    : nearbyWallSections(walls, player).find(section => {
-                          // A closed gate blocks the line to its own centre.
+                    : nearbyWallSections(walls, player, 'inspect').find(section => {
+                          // An installed part blocks the line to its own centre.
+                          if (walls.health?.[section.id] !== undefined) return true;
                           if (section.isEntrance && walls.gate !== null) return true;
 
                           return (
@@ -545,6 +545,7 @@ export class BootScene extends Scene {
                 player,
                 isEntranceVisible: this.canSee(site.position),
                 sectionIds: walls?.sectionIds ?? [],
+                health: walls?.health,
                 isGateOpen: walls?.gate?.isOpen,
                 hint,
             });

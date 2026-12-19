@@ -1,11 +1,12 @@
 import {
     type BaseSite,
     baseSites,
+    fenceSettings,
     foundation,
     itemDefinitions,
     pickupSettings,
 } from '@zombi-survive/content';
-import type { WorldPosition } from '@zombi-survive/domain';
+import type { BaseWalls, WorldPosition } from '@zombi-survive/domain';
 import { overlapsObstacle } from '@zombi-survive/simulation';
 import type { GameObjects, Scene } from 'phaser';
 
@@ -62,8 +63,16 @@ type Section = BaseSite['sections'][number];
 type Slot = { readonly section: Section; readonly state: keyof typeof entranceLabels };
 
 const directions = { north: 'Север', south: 'Юг', west: 'Запад', east: 'Восток' };
-export const wallTitle = (section: Section): string =>
-    `${directions[section.side]} · секция ${String(section.number)} · ${String(itemDefinitions.plank.weightGrams)} г`;
+export const fenceCondition = (health: number | undefined): string =>
+    health === undefined ? '' : ` · Прочность ${String(health)}/${String(fenceSettings.maxHealth)}`;
+
+export const wallTitle = (section: Section, health?: number): string => {
+    const name = `${directions[section.side]} · секция ${String(section.number)}`;
+
+    return health === undefined
+        ? `${name} · ${String(itemDefinitions.plank.weightGrams)} г`
+        : name + fenceCondition(health);
+};
 
 export const nearestDeckPoint = (
     { footprint }: BaseSite,
@@ -223,9 +232,38 @@ const drawGate = (
     }
 };
 
+const drawCracks = (
+    drawing: GameObjects.Graphics,
+    section: Section,
+    scale: number,
+    health: number,
+): void => {
+    const x = section.position.xMeters * scale;
+    const y = section.position.yMeters * scale;
+    const vertical = section.side === 'west' || section.side === 'east';
+    const damage = fenceSettings.maxHealth - health;
+    for (let hit = 0; hit < damage; hit++) {
+        const offset = (hit % 2 === 0 ? -1 : 1) * (8 + 4 * hit);
+        const left = vertical ? x : x + offset;
+        const top = vertical ? y + offset : y;
+        drawing.lineStyle(3, 0x32170e);
+        if (vertical) {
+            drawing
+                .lineBetween(left - 5, top - 2, left, top + 2)
+                .lineBetween(left, top + 2, left + 6, top - 1);
+        } else {
+            drawing
+                .lineBetween(left - 2, top - 5, left + 2, top)
+                .lineBetween(left + 2, top, left - 1, top + 6);
+        }
+        drawing.fillStyle(0xffcc79).fillRect(left, top, 2, 2);
+    }
+};
+
 type Deck = {
     readonly site: BaseSite;
     readonly sectionIds: readonly string[];
+    readonly health: BaseWalls['health'];
     readonly player: WorldPosition;
     readonly isEntranceVisible: boolean;
     readonly isGateOpen: boolean | undefined;
@@ -234,7 +272,7 @@ type Deck = {
 
 const drawDeck = (
     drawing: GameObjects.Graphics,
-    { site, sectionIds, isGateOpen }: Deck,
+    { site, sectionIds, isGateOpen, health }: Deck,
     scale: number,
 ): void => {
     const left = site.floor.minXMeters * scale;
@@ -275,6 +313,13 @@ const drawDeck = (
     }
 
     if (isGateOpen !== undefined) drawGate(drawing, site, scale, isGateOpen);
+    for (const section of site.sections) {
+        if (section.isEntrance && isGateOpen === true) continue;
+
+        const hp = health?.[section.isEntrance ? 'gate' : section.id];
+        if (hp !== undefined && hp < fenceSettings.maxHealth)
+            drawCracks(drawing, section, scale, hp);
+    }
 };
 
 export const createBaseSiteMarker = (
@@ -365,7 +410,13 @@ export const createBaseSiteMarker = (
                     .setPosition(480 + labelX, 270 + site.position.yMeters * scale + 45);
             }
 
-            const next = [site.id, deck.isGateOpen, ...sectionIds].join(',');
+            const next = [
+                site.id,
+                deck.isGateOpen,
+                ...sectionIds,
+                deck.health?.['gate'],
+                ...sectionIds.map(id => deck.health?.[id]),
+            ].join(',');
             if (signature === next) return;
 
             signature = next;

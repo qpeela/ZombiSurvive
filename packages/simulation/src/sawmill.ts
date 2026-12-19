@@ -21,7 +21,11 @@ export const dropExpiredPlankBatches = (
 ): readonly ItemLocation[] => {
     const expired = new Set(
         locations
-            .filter(location => location.type === 'expired' && location.item.kind === 'plank')
+            .filter(location => {
+                const lost = location.type === 'expired' || location.type === 'consumed';
+
+                return lost && location.item.kind === 'plank';
+            })
             .map(location => location.item.itemId),
     );
     if (expired.size < sawmill.planksPerBundle) return locations;

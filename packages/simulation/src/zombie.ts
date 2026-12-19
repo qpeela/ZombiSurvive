@@ -2,6 +2,7 @@ import { zombieSettings } from '@zombi-survive/content';
 import type { PlayerMovementState, WorldObstacle } from '@zombi-survive/domain';
 
 import { doorContact } from './door-attack.ts';
+import { fenceContact } from './fence-attack.ts';
 import { movementStepSeconds } from './movement.ts';
 import { moveZombieToward, type Pursuer } from './zombie-movement.ts';
 import { distanceBetween, isSegmentClear } from './zombie-navigation.ts';
@@ -74,21 +75,27 @@ export const stepZombie = ({
         return { zombieId, position, targetPlayerId: null };
     }
 
-    const contact = doorContact({ start: position, end: memory.position, obstacles });
+    const path = { start: position, end: memory.position, obstacles };
+    const fence = target === undefined ? fenceContact(path) : null;
+    const contact = fence?.position ?? doorContact(path);
+    const destination = moveZombieToward({
+        position,
+        target: contact ?? memory.position,
+        ...(contact === null ? {} : { stopRangeMeters: 0 }),
+        obstacles,
+        stepSeconds,
+    });
 
     return {
-        ...zombie,
+        zombieId,
+        position: destination,
+        ...(fence !== null && distanceBetween(destination, fence.position) <= 1e-8
+            ? { fenceContact: fence.id }
+            : {}),
         targetPlayerId: target?.playerId ?? null,
         lastSeen:
             target === undefined
                 ? { ...memory, remainingTicks: memory.remainingTicks - 1 }
                 : memory,
-        position: moveZombieToward({
-            position: zombie.position,
-            target: contact ?? memory.position,
-            ...(contact === null ? {} : { stopRangeMeters: 0 }),
-            obstacles,
-            stepSeconds,
-        }),
     };
 };

@@ -1,6 +1,8 @@
 export type BaseWalls = {
     readonly siteId: string;
     readonly sectionIds: readonly string[];
+    /** Installed section IDs and 'gate'. Absent on hosts without fence damage. */
+    readonly health?: Readonly<Record<string, number>>;
     /** Absent on legacy hosts, null on a deck with an empty entrance. */
     readonly gate?: {
         readonly itemId: string;
@@ -9,12 +11,17 @@ export type BaseWalls = {
     } | null;
 };
 
-export type WorldObstacle = {
+type Bounds = {
     readonly id: string;
-    readonly isTransparent?: true;
-    readonly passesShots?: true;
     readonly minXMeters: number;
     readonly minYMeters: number;
     readonly maxXMeters: number;
     readonly maxYMeters: number;
+};
+
+export type WorldObstacle = Bounds & {
+    readonly isTransparent?: true;
+    readonly passesShots?: true;
+    /** Original bounds before sealing a joint for sight and projectile tests. */
+    readonly fenceSection?: Bounds & { readonly isEntrance: boolean };
 };

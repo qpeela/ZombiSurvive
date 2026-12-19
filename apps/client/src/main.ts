@@ -64,6 +64,7 @@ import {
 import { AUTO, Game, Scale } from 'phaser';
 
 import {
+    fenceCondition,
     foundationCost,
     foundationReason,
     isNearPlan,
@@ -95,7 +96,7 @@ import { createRestHud } from './rest-hud';
 import { createVisitedMap } from './visited-map';
 import { formatWorldTime } from './world-clock';
 import { createWorldConnection } from './world-connection';
-import { createWorldContext, type WorldContextSource } from './world-context';
+import { createWorldContext, isInstalledFence, type WorldContextSource } from './world-context';
 import { createWorldHud } from './world-hud';
 import { createWorldSession } from './world-session';
 
@@ -1204,7 +1205,7 @@ const worldContext = createWorldContext({
             const walls = scene.baseWalls;
             if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
                 const plankId = carriedPlanks()[0]?.itemId;
-                for (const section of nearbyWallSections(walls, position)) {
+                for (const section of nearbyWallSections(walls, position, 'inspect')) {
                     if (section.isEntrance) {
                         const { gate, siteId } = walls;
                         const itemId = gate?.itemId ?? plankId;
@@ -1224,7 +1225,19 @@ const worldContext = createWorldContext({
                             label:
                                 gate === null
                                     ? `Южный вход · ${String(plankWeightGrams)} г`
-                                    : `Калитка · ${state}`,
+                                    : `Калитка · ${state}${fenceCondition(walls.health?.['gate'])}`,
+                            item: null,
+                        });
+                        continue;
+                    }
+
+                    const health = walls.health?.[section.id];
+                    if (health !== undefined) {
+                        targets.push({
+                            kind: 'inspect-wall',
+                            id: `${walls.siteId}:${section.id}`,
+                            position: section.position,
+                            label: wallTitle(section, health),
                             item: null,
                         });
                         continue;
@@ -1325,12 +1338,9 @@ const worldContext = createWorldContext({
         return targets.flatMap(({ position: target, item, ...source }) => {
             const isDoor = source.kind === 'open-door' || source.kind === 'close-door';
             const isWindow = source.kind === 'open-window' || source.kind === 'close-window';
-            const isGate = source.kind === 'open-gate' || source.kind === 'close-gate';
-            if (
-                !isWithinPickupRange(position, target) ||
-                (!isDoor && !isWindow && !isGate && !canReachLoot(position, target))
-            )
-                return [];
+            const needsReach = !isDoor && !isWindow && !isInstalledFence(source.kind);
+            if (!isWithinPickupRange(position, target)) return [];
+            if (needsReach && !canReachLoot(position, target)) return [];
 
             const point = scene.getContextScreenPoint(target, source.kind);
             if (point === null) return [];
@@ -1411,6 +1421,8 @@ const worldContext = createWorldContext({
     },
     onAction: source => {
         const { kind, id } = source;
+        if (kind === 'inspect-wall') return;
+
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'bed') connection.sendRest('sleep');
