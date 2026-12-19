@@ -67,6 +67,7 @@ import {
     isStoreItemCommand,
     isTransferChestCommand,
     isUseBandageCommand,
+    isYardHearthCommand,
     type LayFoundationCommand,
     type LightHearthCommand,
     type MeleeCommand,
@@ -81,6 +82,7 @@ import {
     type StoreItemCommand,
     type TransferChestCommand,
     type UseBandageCommand,
+    type YardHearthCommand,
 } from '@zombi-survive/protocol';
 import {
     addStarterWeapons,
@@ -196,6 +198,7 @@ type BaseWork = {
         | DismantleBaseCommand
         | BuildRoofCommand
         | BuildBedCommand
+        | YardHearthCommand
         | BuildChestCommand
         | TransferChestCommand;
 };
@@ -316,6 +319,7 @@ export class LocalWorldPickup {
             isLayFoundationCommand(value) ||
             isBuildRoofCommand(value) ||
             isBuildBedCommand(value) ||
+            isYardHearthCommand(value) ||
             isBuildChestCommand(value) ||
             isTransferChestCommand(value) ||
             isBuildWallCommand(value) ||
@@ -413,6 +417,9 @@ export class LocalWorldPickup {
                 command.type === 'repair-fence' ||
                 command.type === 'dismantle-base' ||
                 command.type === 'build-bed' ||
+                command.type === 'gather-stones' ||
+                command.type === 'build-hearth' ||
+                command.type === 'light-yard-hearth' ||
                 command.type === 'build-chest' ||
                 command.type === 'store-in-chest' ||
                 command.type === 'take-from-chest' ||
@@ -803,6 +810,7 @@ export class LocalWorldPickup {
             if (
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
+                location.type === 'yard-hearth' ||
                 location.type === 'bed' ||
                 location.type === 'chest' ||
                 location.type === 'roof' ||
@@ -939,6 +947,7 @@ export class LocalWorldPickup {
         movement: MovementSnapshot,
         {
             supportsFirewood = true,
+            supportsYardHearth = true,
             supportsPlanks = true,
             supportsChest = true,
             supportsPotato = true,
@@ -946,6 +955,7 @@ export class LocalWorldPickup {
             chunks = [],
         }: {
             supportsFirewood?: boolean;
+            supportsYardHearth?: boolean;
             supportsPlanks?: boolean;
             supportsChest?: boolean;
             supportsPotato?: boolean;
@@ -955,10 +965,15 @@ export class LocalWorldPickup {
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
         const locations =
-            supportsFirewood && supportsPlanks && supportsPotato && supportsPotatoStew
+            supportsYardHearth &&
+            supportsFirewood &&
+            supportsPlanks &&
+            supportsPotato &&
+            supportsPotatoStew
                 ? this.locations
                 : this.locations.filter(({ item }) => {
                       if (item.kind === 'firewood') return supportsFirewood;
+                      if (item.kind === 'hearthStones') return supportsYardHearth;
                       if (item.kind === 'plank') return supportsPlanks;
                       if (item.kind === 'potato') return supportsPotato;
                       if (item.kind === 'potato-stew') return supportsPotatoStew;

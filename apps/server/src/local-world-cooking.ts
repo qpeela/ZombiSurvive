@@ -1,4 +1,4 @@
-import { burner, workshopHearth } from '@zombi-survive/content';
+import { baseSites, burner, workshopHearth } from '@zombi-survive/content';
 import type { WorkshopState, WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import type { BoilWaterCommand, CookCommand, MovementSnapshot } from '@zombi-survive/protocol';
 import { stepBoiling, stepCooking } from '@zombi-survive/simulation';
@@ -63,12 +63,16 @@ export class LocalWorldCooking {
         }
 
         const { command } = active;
-        const source = command.hearthUntilWorldMs === undefined ? burner : workshopHearth;
+        const workshopSource = command.hearthUntilWorldMs === undefined ? burner : workshopHearth;
+        const source =
+            command.hearthSiteId === undefined
+                ? workshopSource
+                : baseSites.find(site => site.id === command.hearthSiteId)?.yardHearth;
         const { playerId, position } = snapshot.player;
         const moved =
             position.xMeters !== active.origin.xMeters ||
             position.yMeters !== active.origin.yMeters;
-        if (moved || !canReachSource(snapshot, source.position, chunks)) {
+        if (moved || source === undefined || !canReachSource(snapshot, source.position, chunks)) {
             this.active = null;
             return workshop;
         }

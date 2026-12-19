@@ -42,7 +42,7 @@ import { createBaseSiteMarker, inspectSections, nearestDeckPoint } from './base-
 import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
 import { createSpringMarker } from './forest-spring';
-import { createHearthMarker } from './hearth-marker';
+import { createHearthMarker, createStoneMarker } from './hearth-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
@@ -105,6 +105,8 @@ export class BootScene extends Scene {
     previewStatus = '';
     private siteMarker: ReturnType<typeof createBaseSiteMarker> | null = null;
     private springMarker: GameObjects.Container | null = null;
+    private yardMarker: ReturnType<typeof createHearthMarker> | null = null;
+    private stoneMarker: ReturnType<typeof createStoneMarker> | null = null;
     private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
     deadwoodReadyAtWorldMs: number | undefined;
 
@@ -163,6 +165,8 @@ export class BootScene extends Scene {
             270 + sawmill.position.yMeters * pixelsPerMeter,
         );
         this.hearthMarker = createHearthMarker(this, pixelsPerMeter);
+        this.yardMarker = createHearthMarker(this, pixelsPerMeter);
+        this.stoneMarker = createStoneMarker(this);
         this.hearthMarker.root.setPosition(
             480 + workshopHearth.position.xMeters * pixelsPerMeter,
             270 + workshopHearth.position.yMeters * pixelsPerMeter,
@@ -287,6 +291,10 @@ export class BootScene extends Scene {
             delete this.game.canvas.dataset['potatoRows'];
             delete this.game.canvas.dataset['springVisible'];
             this.hearthMarker = null;
+            this.yardMarker = null;
+            this.stoneMarker = null;
+            delete this.game.canvas.dataset['yardHearth'];
+            delete this.game.canvas.dataset['stonePile'];
             delete this.game.canvas.dataset['hearth'];
             delete this.game.canvas.dataset['deadwoodVisible'];
             this.grid = null;
@@ -457,24 +465,71 @@ export class BootScene extends Scene {
     }
 
     private updateHearth(): void {
-        const marker = this.hearthMarker;
-        if (marker === null) return;
+        const { hearthMarker, yardMarker, stoneMarker, player } = this;
+        if (hearthMarker === null || yardMarker === null || stoneMarker === null) return;
 
-        const isVisible = this.workshop !== undefined && this.canSee(workshopHearth.position);
-        marker.root.setVisible(isVisible);
-        let state = 'hidden';
-        if (isVisible && this.player !== null) {
-            const isNorth = this.player.position.yMeters <= workshopHearth.position.yMeters;
-            const isLit = hearthRemainingMs(this.workshop, this.worldTimeMs) > 0;
+        const { dataset } = this.game.canvas;
+        const showFire = (marker: typeof hearthMarker, position: WorldPosition, isLit: boolean) => {
+            const isNorth = player !== null && player.position.yMeters <= position.yMeters;
             marker.label.setY(isNorth ? 27 : -35);
             marker.glow.setVisible(isLit);
             marker.flame.setVisible(isLit);
             marker.flame.scaleY = Math.floor(this.worldTimeMs / 12_000) % 2 === 0 ? 1 : 0.86;
-            state = isLit ? 'burning' : 'out';
+
+            return isLit ? 'burning' : 'out';
+        };
+        const isVisible = this.workshop !== undefined && this.canSee(workshopHearth.position);
+        hearthMarker.root.setVisible(isVisible);
+        const state = isVisible
+            ? showFire(
+                  hearthMarker,
+                  workshopHearth.position,
+                  hearthRemainingMs(this.workshop, this.worldTimeMs) > 0,
+              )
+            : 'hidden';
+        if (dataset['hearth'] !== state) dataset['hearth'] = state;
+
+        const yard = this.baseWalls?.yard;
+        const site = baseSites.find(candidate => candidate.id === this.baseWalls?.siteId);
+        const canShowYard =
+            this.isAlive &&
+            site !== undefined &&
+            site.id === this.foundationSiteId &&
+            yard !== undefined;
+        const isPileVisible =
+            canShowYard && yard.stones === 'pile' && this.canSee(site.stonePile.position);
+        stoneMarker.root.setVisible(isPileVisible);
+        if (isPileVisible && player !== null) {
+            const { xMeters, yMeters } = site.stonePile.position;
+            stoneMarker.root.setPosition(
+                480 + xMeters * pixelsPerMeter,
+                270 + yMeters * pixelsPerMeter,
+            );
+            stoneMarker.label.setY(player.position.yMeters <= yMeters ? 27 : -27);
         }
 
-        const { dataset } = this.game.canvas;
-        if (dataset['hearth'] !== state) dataset['hearth'] = state;
+        const pileState = isPileVisible ? 'visible' : 'hidden';
+        if (dataset['stonePile'] !== pileState) dataset['stonePile'] = pileState;
+
+        const isYardVisible = canShowYard && this.canSee(site.yardHearth.position);
+        yardMarker.root.setVisible(isYardVisible);
+        let yardState = 'hidden';
+        if (isYardVisible) {
+            const { position } = site.yardHearth;
+            const isSlot = yard.hearthUntilWorldMs === null;
+            const isLit = hearthRemainingMs(yard, this.worldTimeMs) > 0;
+            yardMarker.root.setPosition(
+                480 + position.xMeters * pixelsPerMeter,
+                270 + position.yMeters * pixelsPerMeter,
+            );
+            yardMarker.slot.setVisible(isSlot);
+            yardMarker.stones.setVisible(!isSlot);
+            yardMarker.label.setText(isSlot ? 'Место очага' : site.yardHearth.name);
+            const state = showFire(yardMarker, position, isLit);
+            yardState = isSlot ? 'slot' : state;
+        }
+
+        if (dataset['yardHearth'] !== yardState) dataset['yardHearth'] = yardState;
     }
 
     private updatePotatoRows(): void {

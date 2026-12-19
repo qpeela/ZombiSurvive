@@ -77,6 +77,10 @@ export type TransferChestCommand = Omit<DiscardPlankCommand, 'type'> & {
     readonly siteId: string;
     readonly slot: ChestSlot;
 };
+export type YardHearthCommand = Omit<DiscardPlankCommand, 'type'> & {
+    readonly type: 'gather-stones' | 'build-hearth' | 'light-yard-hearth';
+    readonly siteId: string;
+};
 export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'light-hearth';
     readonly revision: number;
@@ -84,6 +88,7 @@ export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
 export type BoilWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'boil-water';
     readonly revision: number;
+    readonly hearthSiteId?: string;
     readonly hearthUntilWorldMs: number;
     readonly sequence: number;
 };
@@ -96,6 +101,7 @@ export type CookCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'cook-stew';
     readonly bottleId: string;
     /** A potato requires this specific fire. The original apple recipe uses the burner. */
+    readonly hearthSiteId?: string;
     readonly hearthUntilWorldMs?: number;
     readonly revision: number;
     readonly sequence: number;
@@ -293,6 +299,7 @@ const isItem = (value: unknown): value is Item => {
     }
     return (
         value['kind'] === 'firewood' ||
+        value['kind'] === 'hearthStones' ||
         value['kind'] === 'plank' ||
         value['kind'] === 'seeds' ||
         value['kind'] === 'cloth' ||
@@ -427,6 +434,16 @@ export const isTransferChestCommand = (value: unknown): value is TransferChestCo
     isId(value['siteId']) &&
     isId(value['itemId']);
 
+export const isYardHearthCommand = (value: unknown): value is YardHearthCommand =>
+    isRecord(value) &&
+    (value['type'] === 'gather-stones' ||
+        value['type'] === 'build-hearth' ||
+        value['type'] === 'light-yard-hearth') &&
+    hasBaseCommandVersion(value) &&
+    value['baseRevision'] !== undefined &&
+    isId(value['siteId']) &&
+    isId(value['itemId']);
+
 export const isLightHearthCommand = (value: unknown): value is LightHearthCommand =>
     isRecord(value) &&
     value['type'] === 'light-hearth' &&
@@ -442,6 +459,7 @@ export const isBoilWaterCommand = (value: unknown): value is BoilWaterCommand =>
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']) &&
     isNonNegativeInteger(value['revision']) &&
+    (value['hearthSiteId'] === undefined || isId(value['hearthSiteId'])) &&
     isNonNegativeInteger(value['hearthUntilWorldMs']) &&
     value['hearthUntilWorldMs'] > 0 &&
     isNonNegativeInteger(value['sequence']) &&
@@ -464,6 +482,8 @@ export const isCookCommand = (value: unknown): value is CookCommand =>
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']) &&
     isId(value['bottleId']) &&
+    (value['hearthSiteId'] === undefined ||
+        (isId(value['hearthSiteId']) && value['hearthUntilWorldMs'] !== undefined)) &&
     (value['hearthUntilWorldMs'] === undefined ||
         (isNonNegativeInteger(value['hearthUntilWorldMs']) && value['hearthUntilWorldMs'] > 0)) &&
     isNonNegativeInteger(value['revision']) &&

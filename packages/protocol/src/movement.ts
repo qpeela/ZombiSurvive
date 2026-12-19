@@ -229,6 +229,22 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
         if (!isRecord(walls) || !isId(walls['siteId'])) return false;
         if ('hasRoof' in walls && typeof walls['hasRoof'] !== 'boolean') return false;
         if ('hasBed' in walls && typeof walls['hasBed'] !== 'boolean') return false;
+        const yard = walls['yard'];
+        if (yard !== undefined) {
+            if (!isRecord(yard)) return false;
+            const deadline = yard['hearthUntilWorldMs'];
+            if (deadline !== null && !isTick(deadline)) return false;
+
+            const stones = yard['stones'];
+            const isSource =
+                stones === 'pile' ||
+                stones === 'pack' ||
+                stones === 'corpse' ||
+                stones === 'chest' ||
+                stones === 'crate';
+            if (deadline === null ? !isSource : stones !== 'hearth') return false;
+        }
+
         const chest = walls['chest'];
         if (chest !== undefined && chest !== null) {
             if (!isRecord(chest) || !isChestSlot(chest['slot']) || !isTick(chest['count']))

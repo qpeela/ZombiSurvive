@@ -132,6 +132,7 @@ test('both faces are usable, but the host requires the exact plank, deck and ope
         gate: null,
         hasRoof: false,
         hasBed: false,
+        yard: { hearthUntilWorldMs: null, stones: 'pile' },
         chest: null,
         health: { 'north-1': 4 },
     });
@@ -458,6 +459,7 @@ test('one gate per deck costs the exact carried board, opening and closing need 
         gate: closedGate,
         hasRoof: false,
         hasBed: false,
+        yard: { hearthUntilWorldMs: null, stones: 'pile' },
         chest: null,
         health: { gate: 4 },
     });

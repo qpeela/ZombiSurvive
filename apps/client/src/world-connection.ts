@@ -60,6 +60,7 @@ import {
     type StoreItemCommand,
     type TransferChestCommand,
     type TreatWoundCommand,
+    type YardHearthCommand,
     type ZombieSnapshot,
 } from '@zombi-survive/protocol';
 import { placeInventoryItem } from '@zombi-survive/simulation';
@@ -130,7 +131,10 @@ export const createWorldConnection = (
     fillBottle: (target: Pick<FillBottleCommand, 'type' | 'itemId' | 'revision'>) => void;
     prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
     boilWater: (
-        target: Pick<BoilWaterCommand, 'itemId' | 'revision' | 'hearthUntilWorldMs'>,
+        target: Pick<
+            BoilWaterCommand,
+            'itemId' | 'revision' | 'hearthUntilWorldMs' | 'hearthSiteId'
+        >,
     ) => void;
     useApple: (itemId: string, type: AppleCommand['type']) => void;
     eatRation: (itemId: string) => void;
@@ -143,6 +147,9 @@ export const createWorldConnection = (
         target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
     ) => void;
     buildRoof: (target: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    changeYardHearth: (
+        target: Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>,
+    ) => void;
     buildBed: (target: Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     buildChest: (target: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     transferChestItem: (
@@ -156,7 +163,10 @@ export const createWorldConnection = (
     changeGate: (target: Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
     cook: (
-        target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision' | 'hearthUntilWorldMs'>,
+        target: Pick<
+            CookCommand,
+            'itemId' | 'bottleId' | 'revision' | 'hearthUntilWorldMs' | 'hearthSiteId'
+        >,
     ) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
@@ -246,6 +256,7 @@ export const createWorldConnection = (
                 client.joinById<unknown>(localWorldRoomId, {
                     firewood: true,
                     planks: true,
+                    yardHearth: true,
                     chest: true,
                     potato: true,
                     potatoStew: true,
@@ -700,6 +711,7 @@ export const createWorldConnection = (
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -878,6 +890,7 @@ export const createWorldConnection = (
         repairFence: useInventoryItem,
         buildRoof: useInventoryItem,
         buildBed: useInventoryItem,
+        changeYardHearth: useInventoryItem,
         buildChest: useInventoryItem,
         transferChestItem: useInventoryItem,
         dismantleBase: useInventoryItem,

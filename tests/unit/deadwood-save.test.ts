@@ -89,12 +89,14 @@ const openRoom = (store: SoloWorldStore) => {
         capabilities: {
             firewood?: boolean;
             planks?: boolean;
+            yardHearth?: boolean;
             chest?: boolean;
             potato?: boolean;
             potatoStew?: boolean;
         } = {
             firewood: true,
             planks: true,
+            yardHearth: true,
             chest: true,
             potato: true,
             potatoStew: true,
@@ -718,6 +720,7 @@ test.each(
                             siteId,
                             hasRoof: false,
                             hasBed: false,
+                            yard: { hearthUntilWorldMs: null, stones: 'pile' },
                             chest: null,
                             sectionIds: isGate ? [] : ['north-1'],
                             health: isGate ? { gate: 4 } : { 'north-1': 4 },
@@ -944,9 +947,44 @@ test.each([false, true])(
     },
 );
 
-test.each(['success', 'SQLite failure', 'death'])(
-    'two tabs see only the committed water on the last boiling step (%s)',
-    outcome => {
+const cookingCases = ['success', 'SQLite failure', 'death'].flatMap(outcome => [
+    { outcome, source: 'yard' },
+    { outcome, source: 'workshop' },
+]);
+const cookingFire = (source: string, hearthUntilWorldMs: number) => {
+    const site = baseSites[0];
+    const siteId = site.id;
+    const yard = source === 'yard';
+    const installation = yard
+        ? [
+              ...[1, 2].map(index => ({
+                  type: 'foundation' as const,
+                  siteId,
+                  item: fencePlank(3000, index),
+              })),
+              {
+                  type: 'yard-hearth' as const,
+                  siteId,
+                  hearthUntilWorldMs,
+                  item: site.stonePile.item,
+              },
+          ]
+        : [];
+    const restocks = new Map<string, number>();
+    if (yard) restocks.set(deadwood.id, 3000);
+
+    return {
+        installation,
+        restocks,
+        workshop: { hearthUntilWorldMs: yard ? 0 : hearthUntilWorldMs },
+        position: yard ? site.yardHearth.position : workshopHearth.position,
+        target: yard ? { hearthSiteId: siteId } : {},
+    };
+};
+
+test.each(cookingCases)(
+    'two tabs see only the committed water on the last boiling step ($source, $outcome)',
+    ({ outcome, source }) => {
         vi.useFakeTimers();
         const folder = directory();
         const path = join(folder, 'world.sqlite');
@@ -958,6 +996,7 @@ test.each(['success', 'SQLite failure', 'death'])(
         const rain = { ...water, revision: 1, isRainwater: true } as const;
         const clean = { ...water, revision: 2 };
         const hearthUntilWorldMs = startMs + workshopHearth.burnDurationMs;
+        const fire = cookingFire(source, hearthUntilWorldMs);
         const seed = new SoloWorldStore(path);
         const isDying = outcome === 'death';
         const isFailure = outcome === 'SQLite failure';
@@ -966,7 +1005,7 @@ test.each(['success', 'SQLite failure', 'death'])(
                 isDying
                     ? { health: 1, cooldownTicks: 0, bleedingTicks: workshopHearth.boilTicks }
                     : seed.initialCombat,
-                locations.map(location => {
+                [...locations, ...fire.installation].map(location => {
                     if (location.item.itemId === itemId)
                         return { type: 'container', item: rain, playerId, cell };
                     if (location.item.itemId === tabletId)
@@ -979,11 +1018,15 @@ test.each(['success', 'SQLite failure', 'death'])(
 
                     return location;
                 }),
-                workshopHearth.position,
+                fire.position,
                 undefined,
                 undefined,
                 undefined,
-                { worldTimeMs: startMs, workshop: { ...seed.initialWorkshop, hearthUntilWorldMs } },
+                {
+                    worldTimeMs: startMs,
+                    workshop: { ...seed.initialWorkshop, ...fire.workshop },
+                    restocks: fire.restocks,
+                },
             );
         } finally {
             seed.close();
@@ -1004,6 +1047,7 @@ test.each(['success', 'SQLite failure', 'death'])(
             const second = tab('second');
             const command = {
                 type: 'boil-water',
+                ...fire.target,
                 inventoryVersion,
                 protocolVersion,
                 itemId,
@@ -1062,7 +1106,10 @@ test.each(['success', 'SQLite failure', 'death'])(
                 location => location.item.itemId === tabletId,
             );
             expect(tablet?.type).toBe(isDying ? 'corpse' : 'container');
-            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(hearthUntilWorldMs);
+            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(fire.workshop.hearthUntilWorldMs);
+            expect(store.initialItemLocations.filter(row => row.type === 'yard-hearth')).toEqual(
+                fire.installation.filter(row => row.type === 'yard-hearth'),
+            );
             if (!isFailure)
                 expect(store.initialWorldTimeMs).toBe(startMs + workshopHearth.boilTicks * 3000);
         } finally {
@@ -1073,9 +1120,9 @@ test.each(['success', 'SQLite failure', 'death'])(
     },
 );
 
-test.each(['success', 'SQLite failure', 'death'])(
-    'two cooks share one potato, serving and commit (%s)',
-    outcome => {
+test.each(cookingCases)(
+    'two cooks share one potato, serving and commit ($source, $outcome)',
+    ({ outcome, source }) => {
         vi.useFakeTimers();
         const folder = directory();
         const path = join(folder, 'world.sqlite');
@@ -1101,8 +1148,9 @@ test.each(['success', 'SQLite failure', 'death'])(
         const potato = harvest?.locations.at(-1)?.item;
         if (harvest === null || potato?.kind !== 'potato') throw new Error('Missing harvest');
         const { itemId } = potato;
-        const { cookTicks, position } = workshopHearth;
+        const { cookTicks } = workshopHearth;
         const hearthUntilWorldMs = startMs + workshopHearth.burnDurationMs;
+        const fire = cookingFire(source, hearthUntilWorldMs);
         const isDying = outcome === 'death';
         const isFailure = outcome === 'SQLite failure';
         const seed = new SoloWorldStore(path);
@@ -1110,15 +1158,15 @@ test.each(['success', 'SQLite failure', 'death'])(
             isDying
                 ? { health: 1, bleedingTicks: cookTicks, cooldownTicks: 0 }
                 : seed.initialCombat,
-            harvest.locations,
-            position,
+            [...harvest.locations, ...fire.installation],
+            fire.position,
             undefined,
             undefined,
             undefined,
             {
                 worldTimeMs: startMs,
-                workshop: { ...seed.initialWorkshop, hearthUntilWorldMs },
-                restocks: new Map([[rowId, harvest.readyAtWorldMs]]),
+                workshop: { ...seed.initialWorkshop, ...fire.workshop },
+                restocks: new Map([...fire.restocks, [rowId, harvest.readyAtWorldMs]]),
             },
         );
         seed.close();
@@ -1138,6 +1186,7 @@ test.each(['success', 'SQLite failure', 'death'])(
             const legacy = tab('legacy', { firewood: true, potato: true });
             const command = {
                 type: 'cook-stew',
+                ...fire.target,
                 protocolVersion,
                 inventoryVersion,
                 sequence: 1,
@@ -1195,7 +1244,10 @@ test.each(['success', 'SQLite failure', 'death'])(
             );
             const type = isDying ? 'corpse' : 'container';
             expect(saved.map(location => location.type)).toEqual([type, type]);
-            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(hearthUntilWorldMs);
+            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(fire.workshop.hearthUntilWorldMs);
+            expect(store.initialItemLocations.filter(row => row.type === 'yard-hearth')).toEqual(
+                fire.installation.filter(row => row.type === 'yard-hearth'),
+            );
             expect(store.initialLootRestocks.get(rowId)).toBe(harvest.readyAtWorldMs);
         } finally {
             room.onDispose();
@@ -1794,6 +1846,7 @@ test.each([false, true])(
                             siteId,
                             hasRoof: false,
                             hasBed: false,
+                            yard: { hearthUntilWorldMs: null, stones: 'pile' },
                             chest: null,
                             sectionIds: ['south-0'],
                             health: { 'south-0': 4, gate: 4 },
@@ -2514,6 +2567,172 @@ test.each([
                 expect(saved.initialNeeds.fatigueMs).toBe(
                     restSettings.awakeFatigueMs + (outcome === 'success' ? 3000 : 0),
                 );
+        }
+    } finally {
+        room.onDispose();
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
+
+test.each(
+    ['gather-stones', 'build-hearth', 'light-yard-hearth', 'dismantle-base'].flatMap(type =>
+        ['success', 'SQLite failure', 'death'].map(outcome => ({ type, outcome })),
+    ),
+)('yard $type has one durable outcome for two tabs ($outcome)', ({ type, outcome }) => {
+    vi.useFakeTimers();
+    const folder = directory();
+    const path = join(folder, 'yard.sqlite');
+    const seed = new SoloWorldStore(path);
+    const { playerId } = seed.initialWorld;
+    const { equipment } = repairStock(seed);
+    const { id: siteId, stonePile, yardHearth } = baseSites[0];
+    const installed = {
+        type: 'yard-hearth' as const,
+        siteId,
+        item: stonePile.item,
+        hearthUntilWorldMs: 0,
+    };
+    const stones = {
+        type: 'container' as const,
+        playerId,
+        cell: { column: 2, row: 0 },
+        item: stonePile.item,
+    };
+    const item = { kind: 'firewood' as const, itemId: 'deadwood:restock:6000' };
+    const fuel = { type: 'container' as const, playerId, cell: { column: 0, row: 0 }, item };
+    const deck = [1, 2].map(index => ({
+        type: 'foundation' as const,
+        siteId,
+        item: fencePlank(3000, index),
+    }));
+    const gathering = type === 'gather-stones';
+    const building = type === 'build-hearth';
+    const lighting = type === 'light-yard-hearth';
+    const dying = outcome === 'death';
+    const failed = outcome === 'SQLite failure';
+    const workshopDeadline = startMs + 60000;
+    const initial = [...equipment, ...deck, fuel];
+    if (building) initial.push(stones);
+    else if (!gathering) initial.push(installed);
+    seed.saveCombat(
+        dying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+        initial,
+        gathering ? stonePile.position : yardHearth.position,
+        undefined,
+        undefined,
+        undefined,
+        {
+            worldTimeMs: startMs,
+            restocks: new Map([[deadwood.id, 6000]]),
+            workshop: { ...seed.initialWorkshop, hearthUntilWorldMs: workshopDeadline },
+        },
+    );
+    seed.close();
+
+    if (failed) {
+        const db = new DatabaseSync(path);
+        db.exec(
+            "CREATE TRIGGER reject_yard BEFORE UPDATE OF item_location ON solo_world BEGIN SELECT RAISE(ABORT, 'yard failure'); END",
+        );
+        db.close();
+    }
+
+    const store = new SoloWorldStore(path);
+    const { room, step, handlers, tab, snapshot, send, onSaveError } = openRoom(store);
+    try {
+        const first = tab('builder');
+        const second = tab('other');
+        const legacy = tab('older', { firewood: true, planks: true, chest: true });
+        const before = snapshot(first).items;
+        expect(before.some(row => row.kind === 'hearthStones')).toBe(building);
+        expect(snapshot(legacy).items).toEqual(before.filter(row => row.kind !== 'hearthStones'));
+        const target =
+            type === 'dismantle-base'
+                ? { sectionId: 'hearth' }
+                : { itemId: lighting ? item.itemId : stonePile.item.itemId };
+        const command = {
+            type,
+            protocolVersion,
+            inventoryVersion,
+            siteId,
+            baseRevision: startMs,
+            ...target,
+        };
+        const request = handlers.get(type);
+        request?.(first, command);
+        request?.(second, command);
+        step();
+        expect(send).not.toHaveBeenCalled();
+        expect(snapshot(second).items).toEqual(before);
+        vi.advanceTimersByTime(1);
+        if (failed) {
+            expect(onSaveError).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'yard failure' }),
+            );
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(first).items).toEqual(before);
+        } else {
+            expect(onSaveError).not.toHaveBeenCalled();
+            const after = snapshot(first);
+            expect(after.items).toEqual(snapshot(second).items);
+            expect(snapshot(legacy).items.some(row => row.kind === 'hearthStones')).toBe(false);
+            if (!dying) {
+                expect(after.baseRevision).toBe(startMs + 3000);
+                request?.(first, command);
+                handlers.get('dismantle-base')?.(second, {
+                    type: 'dismantle-base',
+                    protocolVersion,
+                    inventoryVersion,
+                    siteId,
+                    baseRevision: startMs,
+                    sectionId: 'hearth',
+                });
+                step();
+                vi.advanceTimersByTime(1);
+                expect(snapshot(first).items).toEqual(after.items);
+                expect(snapshot(second).baseRevision).toBe(after.baseRevision);
+            }
+        }
+
+        store.close();
+        const saved = new SoloWorldStore(path);
+        const body = saved.initialCorpses[0];
+        if (body !== undefined) saved.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+        saved.close();
+        expect(saved.initialWorkshop.hearthUntilWorldMs).toBe(workshopDeadline);
+        expect(saved.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
+        expect(saved.initialLootRestocks.get(deadwood.id)).toBe(6000);
+        const pile = saved.initialItemLocations.filter(row => row.item.kind === 'hearthStones');
+        const logs = saved.initialItemLocations.filter(row => row.item.kind === 'firewood');
+        if (failed) {
+            expect(saved.initialItemLocations).toEqual(initial);
+        } else if (dying) {
+            if (body === undefined) throw new Error('Missing body');
+            expect(logs).toMatchObject([{ type: 'corpse', item }]);
+            if (building) expect(pile).toMatchObject([{ type: 'corpse', item: stonePile.item }]);
+            else expect(pile).toEqual(gathering ? [] : [installed]);
+            const expired = new SoloWorldStore(path, () => body.expiresAtMs);
+            expired.close();
+            expect(expired.initialCorpses).toEqual([]);
+            expect(expired.initialWorldTimeMs).toBe(saved.initialWorldTimeMs);
+            const remaining = expired.initialItemLocations.filter(
+                row => row.item.kind === 'hearthStones',
+            );
+            if (building) expect(remaining).toEqual([{ type: 'expired', item: stonePile.item }]);
+            else expect(remaining).toEqual(pile);
+        } else {
+            expect(logs).toEqual(lighting ? [{ type: 'consumed', item }] : [fuel]);
+            if (gathering) expect(pile).toEqual([stones]);
+            if (building) expect(pile).toEqual([installed]);
+            if (lighting)
+                expect(pile).toEqual([
+                    {
+                        ...installed,
+                        hearthUntilWorldMs: startMs + 3000 + workshopHearth.burnDurationMs,
+                    },
+                ]);
+            if (type === 'dismantle-base') expect(pile).toEqual([]);
         }
     } finally {
         room.onDispose();

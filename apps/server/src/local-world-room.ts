@@ -39,6 +39,7 @@ import {
     buildChest,
     buildRoof,
     changeDoor,
+    changeYardHearth,
     dismantleBase,
     drinkWater,
     eatRation,
@@ -87,6 +88,7 @@ export class LocalWorldRoom extends Room {
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
     private readonly firewoodClients = new WeakSet<Client>();
+    private readonly yardClients = new WeakSet<Client>();
     private readonly plankClients = new WeakSet<Client>();
     private readonly chestClients = new WeakSet<Client>();
     private readonly potatoClients = new WeakSet<Client>();
@@ -313,6 +315,7 @@ export class LocalWorldRoom extends Room {
             return {
                 ...this.pickup.snapshot(snapshot, {
                     supportsFirewood,
+                    supportsYardHearth: this.yardClients.has(client),
                     supportsPlanks,
                     supportsChest: this.chestClients.has(client),
                     supportsPotato,
@@ -394,6 +397,7 @@ export class LocalWorldRoom extends Room {
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
                 if (!isCookCommand(value) && !isBoilWaterCommand(value)) return;
                 if (value.type !== type) return;
+                if (value.hearthSiteId !== undefined && !this.yardClients.has(client)) return;
 
                 this.cooking.request(client.sessionId, value, movement.soloPosition());
             });
@@ -425,6 +429,9 @@ export class LocalWorldRoom extends Room {
             'harvest-potato',
             'water-garden',
             'light-hearth',
+            'gather-stones',
+            'build-hearth',
+            'light-yard-hearth',
             'lay-foundation',
             'build-roof',
             'build-bed',
@@ -452,6 +459,15 @@ export class LocalWorldRoom extends Room {
                 )
                     return;
 
+                const usesYard =
+                    command === 'gather-stones' ||
+                    command === 'build-hearth' ||
+                    command === 'light-yard-hearth' ||
+                    (command === 'dismantle-base' &&
+                        'sectionId' in value &&
+                        value.sectionId === 'hearth');
+                if (usesYard && !this.yardClients.has(client)) return;
+
                 const usesChest =
                     command === 'build-chest' ||
                     command === 'store-in-chest' ||
@@ -463,6 +479,7 @@ export class LocalWorldRoom extends Room {
 
                 const needsPlanks =
                     usesChest ||
+                    usesYard ||
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
                     command === 'build-roof' ||
@@ -624,6 +641,7 @@ export class LocalWorldRoom extends Room {
                     // This interval elapsed at the pre-movement position, before new commands.
                     isByFire: isWarmedByHearth({
                         workshop,
+                        walls: this.pickup.baseWalls,
                         position,
                         worldTimeMs: previousWorldTimeMs,
                     }),
@@ -831,6 +849,16 @@ export class LocalWorldRoom extends Room {
                         case 'build-roof':
                             locations = buildRoof({ ...command, player, locations });
                             break;
+                        case 'gather-stones':
+                        case 'build-hearth':
+                        case 'light-yard-hearth':
+                            locations = changeYardHearth({
+                                ...command,
+                                player,
+                                locations,
+                                worldTimeMs: this.worldTimeMs,
+                            });
+                            break;
                         case 'build-bed':
                             locations = buildBed({ ...command, player, locations });
                             break;
@@ -846,6 +874,7 @@ export class LocalWorldRoom extends Room {
                                 ...command,
                                 player,
                                 locations,
+                                worldTimeMs: this.worldTimeMs,
                                 isBedOccupied: this.rest.isBedOccupied,
                             });
                             break;
@@ -1186,6 +1215,8 @@ export class LocalWorldRoom extends Room {
             if ('firewood' in options && options.firewood === true)
                 this.firewoodClients.add(client);
 
+            if ('yardHearth' in options && options.yardHearth === true)
+                this.yardClients.add(client);
             if ('planks' in options && options.planks === true) this.plankClients.add(client);
             if ('chest' in options && options.chest === true) this.chestClients.add(client);
             if ('potato' in options && options.potato === true) this.potatoClients.add(client);

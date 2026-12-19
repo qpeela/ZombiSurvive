@@ -121,6 +121,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
+    if (location.type === 'yard-hearth') return { ...location, item: { ...location.item } };
     if (
         location.type === 'foundation' ||
         location.type === 'bed' ||
@@ -155,6 +156,12 @@ const readKnownItem = (
     if (typeof itemId !== 'string') return invalidItem();
     // Board IDs and complete batches are checked against the entire manifest below.
     if (kind === 'plank') return { kind, itemId };
+
+    if (kind === 'hearthStones') {
+        if (!baseSites.some(site => site.stonePile.item.itemId === itemId)) return invalidItem();
+
+        return { kind, itemId };
+    }
 
     if (kind === 'firewood') {
         if (restockPointId(itemId) !== deadwood.id) return invalidItem();
@@ -336,6 +343,11 @@ export const readSavedItems = (
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const itemId = entry['item']['itemId'];
         if (typeof itemId !== 'string') return invalidItem();
+        if (entry['item']['kind'] === 'hearthStones') {
+            gathered++;
+            continue;
+        }
+
         if (entry['item']['kind'] === 'plank') {
             const bundleId = plankBundleId(itemId);
             if (bundleId === null || restockPointId(bundleId) !== deadwood.id) return invalidItem();
@@ -387,6 +399,7 @@ export const readSavedItems = (
     let itemsInChest = 0;
     const wallIds = new Set<string>();
     let hasGate = false;
+    let hasHearth = false;
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
@@ -405,7 +418,23 @@ export const readSavedItems = (
         let location: ItemLocation;
         const isChest = entry['type'] === 'chest';
         const isBed = entry['type'] === 'bed';
-        if (
+        if (entry['type'] === 'yard-hearth') {
+            const site = baseSites.find(candidate => candidate.id === entry['siteId']);
+            if (hasHearth || site === undefined || item.kind !== 'hearthStones')
+                return invalidItem();
+            if (foundationSiteId !== undefined && foundationSiteId !== site.id)
+                return invalidItem();
+
+            const deadline = entry['hearthUntilWorldMs'];
+            const hasOwner = 'playerId' in entry || 'storageId' in entry || 'corpseId' in entry;
+            if (hasOwner || 'cell' in entry || 'position' in rawItem) return invalidItem();
+            if (typeof deadline !== 'number' || !Number.isSafeInteger(deadline) || deadline < 0)
+                return invalidItem();
+
+            hasHearth = true;
+            foundationSiteId = site.id;
+            location = { type: 'yard-hearth', siteId: site.id, item, hearthUntilWorldMs: deadline };
+        } else if (
             entry['type'] === 'foundation' ||
             entry['type'] === 'roof' ||
             isBed ||

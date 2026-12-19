@@ -1,27 +1,33 @@
 import { burner, workshopHearth } from '@zombi-survive/content';
 import type { ItemLocation, WorkshopState } from '@zombi-survive/domain';
 
-import { hearthRemainingMs } from './hearth.ts';
 import { isFoodSpoiled } from './needs.ts';
 import { drinkingBottle, findRainBottle } from './water.ts';
 
 type Kitchen = { readonly workshop: WorkshopState; readonly locations: readonly ItemLocation[] };
+type CookingSource = Kitchen & { readonly hearthSiteId?: string | undefined };
 
 /** A new fire cannot finish a batch started on a previous one. */
 const isSameFire = ({
     workshop,
+    locations,
+    hearthSiteId,
     hearthUntilWorldMs,
     worldTimeMs,
-}: {
-    readonly workshop: WorkshopState;
+}: CookingSource & {
     readonly hearthUntilWorldMs: number;
     readonly worldTimeMs: number;
-}): boolean =>
-    workshop.hearthUntilWorldMs === hearthUntilWorldMs &&
-    hearthRemainingMs(workshop, worldTimeMs) > 0;
+}): boolean => {
+    if (hearthUntilWorldMs <= worldTimeMs) return false;
+    if (hearthSiteId === undefined) return workshop.hearthUntilWorldMs === hearthUntilWorldMs;
+
+    const hearth = locations.find(location => location.type === 'yard-hearth');
+
+    return hearth?.siteId === hearthSiteId && hearth.hearthUntilWorldMs === hearthUntilWorldMs;
+};
 
 export const stepBoiling = (
-    input: Kitchen & {
+    input: CookingSource & {
         readonly playerId: string;
         readonly itemId: string;
         readonly revision: number;
@@ -53,10 +59,11 @@ export const stepCooking = ({
     itemId,
     bottleId,
     revision,
+    hearthSiteId,
     hearthUntilWorldMs,
     ticks,
     worldTimeMs,
-}: Kitchen & {
+}: CookingSource & {
     readonly playerId: string;
     readonly itemId: string;
     readonly bottleId: string;
@@ -67,8 +74,9 @@ export const stepCooking = ({
 }): Kitchen | null => {
     const isHearth = hearthUntilWorldMs !== undefined;
     if (isHearth) {
-        if (!isSameFire({ workshop, hearthUntilWorldMs, worldTimeMs })) return null;
-    } else if (workshop.burnerFuel === 0) return null;
+        if (!isSameFire({ workshop, locations, hearthSiteId, hearthUntilWorldMs, worldTimeMs }))
+            return null;
+    } else if (hearthSiteId !== undefined || workshop.burnerFuel === 0) return null;
 
     const ingredient = locations.find(location => location.item.itemId === itemId);
     if (ingredient?.type !== 'container' || ingredient.playerId !== playerId) return null;

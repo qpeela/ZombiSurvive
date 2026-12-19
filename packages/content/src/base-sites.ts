@@ -75,6 +75,15 @@ const planSite = ({
             maxYMeters: yMeters + thickness / 2,
         }),
         floor: Object.freeze({ minXMeters: left, minYMeters: top, widthMeters, heightMeters }),
+        stonePile: Object.freeze({
+            item: Object.freeze({ kind: 'hearthStones', itemId: `${id}:stones` } as const),
+            position: Object.freeze({ xMeters: xMeters - span, yMeters: yMeters + 3.5 }),
+        }),
+        yardHearth: Object.freeze({
+            id: `${id}:hearth`,
+            name: 'Очаг во дворе',
+            position: Object.freeze({ xMeters: xMeters + span, yMeters: yMeters + 3.5 }),
+        }),
         bedPosition: Object.freeze({ xMeters, yMeters: top + heightMeters / 2 }),
         chestSlots: Object.freeze([chestSlot('west'), chestSlot('east')] as const),
         sections: Object.freeze([

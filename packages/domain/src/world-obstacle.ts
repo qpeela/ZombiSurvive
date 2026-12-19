@@ -9,6 +9,11 @@ export type BaseWalls = {
     readonly hasRoof?: boolean;
     /** Absent on older hosts. The bed stays on the deck even without a roof. */
     readonly hasBed?: boolean;
+    /** Absent on older hosts. Null means an empty fire pit, zero an unlit installation. */
+    readonly yard?: {
+        readonly hearthUntilWorldMs: number | null;
+        readonly stones: 'pile' | 'pack' | 'chest' | 'crate' | 'corpse' | 'hearth';
+    };
     /** Absent on older hosts. A null value offers both sites on this deck. */
     readonly chest?: { readonly slot: ChestSlot; readonly count: number } | null;
     /** Installed section IDs and 'gate'. Absent on hosts without fence damage. */
