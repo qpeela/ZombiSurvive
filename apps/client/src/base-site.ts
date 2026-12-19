@@ -5,10 +5,15 @@ import {
     foundation,
     itemDefinitions,
     pickupSettings,
+    roofSettings,
 } from '@zombi-survive/content';
 import type { BaseWalls, InventoryItem, WorldPosition } from '@zombi-survive/domain';
-import type { DismantleBaseCommand, RepairFenceCommand } from '@zombi-survive/protocol';
-import { overlapsObstacle, planDismantling } from '@zombi-survive/simulation';
+import type {
+    BuildRoofCommand,
+    DismantleBaseCommand,
+    RepairFenceCommand,
+} from '@zombi-survive/protocol';
+import { hasRoofSupports, overlapsObstacle, planDismantling } from '@zombi-survive/simulation';
 import type { GameObjects, Scene } from 'phaser';
 
 import { isWithinPickupRange } from './nearby-loot.js';
@@ -101,12 +106,44 @@ export type Dismantling = {
 };
 
 const plank = itemDefinitions.plank;
-const partNames = { wall: 'стену', gate: 'калитку', foundation: 'основание' };
+const partNames = { wall: 'стену', gate: 'калитку', foundation: 'основание', roof: 'крышу' };
 const blockedReasons = {
+    roof: 'Сначала снимите крышу у южного входа.',
     gate: 'Сначала разберите калитку.',
     walls: 'Чтобы снять основание, разберите все стены.',
     weight: `Доска весит ${String(plank.weightGrams)} г. Разгрузите рюкзак.`,
     space: `Для возврата доски освободите в рюкзаке место ${String(plank.columns)} × ${String(plank.rows)}.`,
+};
+
+export type RoofAssembly = {
+    readonly command: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>;
+    readonly reason: string | null;
+};
+
+const roofBoards = String(roofSettings.planks);
+export const roofCost = `Собрать крышу · ${roofBoards}\u00a0доски (${String(roofSettings.planks * plank.weightGrams)}\u00a0г)`;
+
+export const roofAssembly = ({
+    walls,
+    baseRevision,
+    boards,
+}: {
+    readonly walls: BaseWalls;
+    readonly baseRevision: number | undefined;
+    readonly boards: readonly InventoryItem[];
+}): RoofAssembly | undefined => {
+    if (walls.hasRoof !== false || baseRevision === undefined) return;
+
+    const plankIds = boards.slice(0, roofSettings.planks).map(board => board.itemId);
+    let reason = null;
+    if (!hasRoofSupports(walls)) reason = 'Для крыши нужны все стены и калитка.';
+    else if (plankIds.length < roofSettings.planks)
+        reason = `Для крыши нужны ${roofBoards} доски в рюкзаке.`;
+
+    return {
+        command: { type: 'build-roof', siteId: walls.siteId, baseRevision, plankIds },
+        reason,
+    };
 };
 
 export const dismantlingAction = ({
@@ -122,18 +159,25 @@ export const dismantlingAction = ({
 }): Dismantling | undefined => {
     if (baseRevision === undefined) return;
 
-    const entrance = walls.gate === null ? 'foundation' : 'gate';
+    const support = walls.gate === null ? 'foundation' : 'gate';
+    const entrance = walls.hasRoof === true ? 'roof' : support;
     const sectionId = section.isEntrance ? entrance : section.id;
     const plan = planDismantling({ walls, sectionId, items });
     if (plan === null) return;
 
     const part = section.isEntrance ? entrance : 'wall';
     const refund = plan.refund === 0 ? 'без возврата' : '+1\u00a0доска';
-    const hint = part === 'gate' ? 'Основание снимается после калитки и стен.' : null;
+    let hint = null;
+    if (part === 'gate') hint = 'Основание снимается после калитки и стен.';
+    if (part === 'roof') {
+        hint = hasRoofSupports(walls)
+            ? 'Крыша защищает от дождя. Для разборки ограды снимите крышу.'
+            : 'Крыша пропускает дождь. Восстановите ограду.';
+    }
 
     return {
         command: { type: 'dismantle-base', siteId: walls.siteId, sectionId, baseRevision },
-        label: `Разобрать ${partNames[part]} · ${refund}`,
+        label: `${part === 'roof' ? 'Снять' : 'Разобрать'} ${partNames[part]} · ${refund}`,
         reason: plan.blocked === null ? hint : blockedReasons[plan.blocked],
         disabled: plan.blocked !== null,
     };
@@ -338,6 +382,7 @@ const drawCracks = (
 
 type Deck = {
     readonly site: BaseSite;
+    readonly roof: 'dry' | 'breached' | undefined;
     readonly sectionIds: readonly string[];
     readonly health: BaseWalls['health'];
     readonly player: WorldPosition;
@@ -346,11 +391,50 @@ type Deck = {
     readonly hint: Section | undefined;
 };
 
-const drawDeck = (
-    drawing: GameObjects.Graphics,
-    { site, sectionIds, isGateOpen, health }: Deck,
-    scale: number,
-): void => {
+/** A cutaway below the characters keeps the floor, loot and combat readable. */
+const drawRoof = (drawing: GameObjects.Graphics, { site, roof }: Deck, scale: number): void => {
+    const left = site.floor.minXMeters * scale;
+    const top = site.floor.minYMeters * scale;
+    const width = widthMeters * scale;
+    const height = heightMeters * scale;
+    const isDry = roof === 'dry';
+    const edge = isDry ? 0x9bd5c3 : 0xe59a57;
+    const wood = isDry ? 0x35534e : 0x754133;
+    const ridge = top + height / 2;
+    const boardWidth = width / 8;
+    const rowHeight = Math.floor((height / 2 - 6) / 4);
+    drawing.fillStyle(0x102529, isDry ? 0.48 : 0.18).fillRect(left, top, width, height);
+    for (const side of [-1, 1]) {
+        for (let row = 0; row < 4; row++) {
+            const y = ridge + side * row * rowHeight;
+            const opacity = row >= 2 ? 0.95 : 0.24;
+            for (let column = 0; column < 8; column++) {
+                const isGap = (column + row * side) % 4 === 1;
+                if (!isDry && isGap) continue;
+
+                const x = left + column * boardWidth;
+                drawing
+                    .fillStyle(0x152628, opacity)
+                    .fillRect(x, y, boardWidth, side * rowHeight)
+                    .fillStyle(wood, opacity)
+                    .fillRect(x, y, boardWidth - 1, side * (rowHeight - 2))
+                    .fillStyle(edge, 0.35 * opacity)
+                    .fillRect(x + 2, y + side * 3, column % 2 === 0 ? 6 : 11, 1)
+                    .fillStyle(edge, opacity)
+                    .fillRect(x, y + side * (rowHeight - 2), boardWidth - 1, 1);
+            }
+        }
+    }
+
+    drawing
+        .fillStyle(wood, 0.7)
+        .fillRect(left, ridge - 2, width, 5)
+        .fillStyle(edge, 0.7)
+        .fillRect(left, ridge - 2, width, 1);
+};
+
+const drawDeck = (drawing: GameObjects.Graphics, deck: Deck, scale: number): void => {
+    const { site, sectionIds, isGateOpen, health } = deck;
     const left = site.floor.minXMeters * scale;
     const top = site.floor.minYMeters * scale;
     const width = widthMeters * scale;
@@ -377,6 +461,8 @@ const drawDeck = (
             drawing.fillStyle(0x372b25).fillRect(x, y + 5, 2, 2);
         }
     }
+
+    if (deck.roof !== undefined) drawRoof(drawing, deck, scale);
 
     for (const section of site.sections) {
         if (section.isEntrance && isGateOpen === false) continue;
@@ -489,6 +575,7 @@ export const createBaseSiteMarker = (
 
             const next = [
                 site.id,
+                deck.roof,
                 deck.isGateOpen,
                 ...sectionIds,
                 deck.health?.['gate'],

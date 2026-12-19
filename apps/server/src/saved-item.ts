@@ -12,6 +12,7 @@ import {
     initialGroundItem,
     isGroceryStock,
     pistolSettings,
+    roofSettings,
     sawmill,
     workshopCrate,
 } from '@zombi-survive/content';
@@ -116,7 +117,12 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
-    if (location.type === 'foundation' || location.type === 'wall' || location.type === 'gate')
+    if (
+        location.type === 'foundation' ||
+        location.type === 'roof' ||
+        location.type === 'wall' ||
+        location.type === 'gate'
+    )
         return { ...location, item: { ...location.item } };
     if (location.type === 'planted') return { ...location, item: { ...location.item } };
     if (location.type === 'consumed') return { ...location, item: { ...location.item } };
@@ -368,6 +374,7 @@ export const readSavedItems = (
     let itemsInCrate = 0;
     let foundationSiteId: string | undefined;
     let installedPlanks = 0;
+    let roofPlanks = 0;
     const wallIds = new Set<string>();
     let hasGate = false;
     for (const entry of saved as unknown[]) {
@@ -386,7 +393,7 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (entry['type'] === 'foundation' || isFence) {
+        if (entry['type'] === 'foundation' || entry['type'] === 'roof' || isFence) {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'plank') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -423,6 +430,11 @@ export const readSavedItems = (
 
                 wallIds.add(section.id);
                 location = { type: 'wall', siteId: site.id, sectionId: section.id, item: plank };
+            } else if (entry['type'] === 'roof') {
+                if ('sectionId' in entry || 'isOpen' in entry || 'revision' in entry)
+                    return invalidItem();
+                roofPlanks++;
+                location = { type: 'roof', siteId: site.id, item };
             } else {
                 if ('sectionId' in entry) return invalidItem();
                 installedPlanks++;
@@ -603,6 +615,8 @@ export const readSavedItems = (
         return invalidItem();
     if (foundationSiteId !== undefined && installedPlanks !== foundation.planks)
         return invalidItem();
+    // Any number of supports may have been lost to zombies while this roof stayed installed.
+    if (roofPlanks !== 0 && roofPlanks !== roofSettings.planks) return invalidItem();
 
     for (const [bundleId, count] of sawnBundles) {
         if (count !== sawmill.planksPerBundle || ids.has(bundleId)) return invalidItem();

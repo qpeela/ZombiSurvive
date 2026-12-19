@@ -71,6 +71,7 @@ import {
     foundationReason,
     isNearPlan,
     nearbyBaseSite,
+    roofAssembly,
     wallTitle,
 } from './base-site';
 import { BootScene } from './boot-scene';
@@ -1170,6 +1171,9 @@ const worldContext = createWorldContext({
     onDismantle: target => {
         connection.dismantleBase(target);
     },
+    onBuildRoof: target => {
+        connection.buildRoof(target);
+    },
     getTargets: () => {
         const position = confirmedPosition;
         if (position === null || lifeState !== 'alive' || !hasPickupSnapshot) return [];
@@ -1231,7 +1235,8 @@ const worldContext = createWorldContext({
         if (scene.hasSawmill) {
             const walls = scene.baseWalls;
             if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
-                const plankId = carriedPlanks()[0]?.itemId;
+                const boards = carriedPlanks();
+                const plankId = boards[0]?.itemId;
                 for (const section of nearbyWallSections(walls, position, 'inspect')) {
                     const repair = fenceRepair({ walls, section, plankId });
                     const dismantling = dismantlingAction({
@@ -1252,7 +1257,8 @@ const worldContext = createWorldContext({
                             kind: gate === null ? 'build-gate' : toggle,
                             repair,
                             dismantling,
-                            id: `${siteId}:${section.id}:${itemId ?? ''}:${String(revision)}`,
+                            roof: roofAssembly({ walls, baseRevision, boards }),
+                            id: `${siteId}:${section.id}:${itemId ?? ''}:${String(revision)}:${String(walls.hasRoof)}`,
                             siteId,
                             sectionId: section.id,
                             itemId,

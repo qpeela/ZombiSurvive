@@ -1,7 +1,7 @@
 import { type BaseSite, fenceSettings, fridge } from '@zombi-survive/content';
 import type { WorkshopAction } from '@zombi-survive/domain';
 
-import type { Dismantling, FenceRepair } from './base-site';
+import { type Dismantling, type FenceRepair, type RoofAssembly, roofCost } from './base-site';
 import type { LootSource } from './loot-highlight';
 
 export type WorldContextSource =
@@ -15,6 +15,7 @@ export type WorldContextSource =
       }
     | {
           readonly kind: 'build-gate' | 'open-gate' | 'close-gate';
+          readonly roof: RoofAssembly | undefined;
           readonly repair: FenceRepair | null | undefined;
           readonly dismantling: Dismantling | undefined;
           readonly id: string;
@@ -109,6 +110,7 @@ export const createWorldContext = ({
     onAction,
     onRepair,
     onDismantle,
+    onBuildRoof,
 }: {
     readonly panel: HTMLElement;
     readonly title: HTMLElement;
@@ -119,6 +121,7 @@ export const createWorldContext = ({
     readonly onAction: (target: WorldContextSource) => void;
     readonly onRepair: (target: FenceRepair) => void;
     readonly onDismantle: (target: Dismantling['command']) => void;
+    readonly onBuildRoof: (target: RoofAssembly['command']) => void;
 }): {
     open: () => void;
     close: () => boolean;
@@ -136,7 +139,11 @@ export const createWorldContext = ({
     const dismantle = document.createElement('button');
     dismantle.type = 'button';
     dismantle.hidden = true;
-    secondary.after(dismantle);
+    const roof = document.createElement('button');
+    roof.type = 'button';
+    roof.textContent = roofCost;
+    roof.hidden = true;
+    secondary.after(roof, dismantle);
     let displayedRevision: number | undefined;
     let pressedRevision: number | undefined;
     let selected: WorldContextSource | null = null;
@@ -176,14 +183,19 @@ export const createWorldContext = ({
             ? 'Встаньте напротив окна. Место по другую сторону должно быть свободно.'
             : (target.reason ?? '');
         const removal = 'dismantling' in target ? target.dismantling : undefined;
-        displayedRevision = removal?.command.baseRevision;
+        const assembly = 'roof' in target ? target.roof : undefined;
+        roof.hidden = assembly === undefined;
+        roof.disabled = assembly?.reason !== null;
+        displayedRevision = assembly?.command.baseRevision ?? removal?.command.baseRevision;
         dismantle.hidden = removal === undefined;
         dismantle.disabled = removal?.disabled ?? true;
         if (removal !== undefined && dismantle.textContent !== removal.label)
             dismantle.textContent = removal.label;
 
         const repairReason = repair === null ? 'Для починки нужна 1 доска в рюкзаке.' : '';
-        const message = [primaryReason, repairReason, removal?.reason].filter(Boolean).join(' ');
+        const message = [primaryReason, repairReason, assembly?.reason, removal?.reason]
+            .filter(Boolean)
+            .join(' ');
         if (reason.textContent !== message) reason.textContent = message;
         reason.hidden = message === '';
         if (target.reason !== null && document.activeElement === action) panel.focus();
@@ -212,7 +224,8 @@ export const createWorldContext = ({
     };
     const onPointerDown = (event: PointerEvent): void => {
         // A hit between press and release can turn a refund into a loss.
-        pressedRevision = event.target === dismantle ? displayedRevision : undefined;
+        const isBaseWork = event.target === dismantle || event.target === roof;
+        pressedRevision = isBaseWork ? displayedRevision : undefined;
         if (event.target instanceof Node && !panel.contains(event.target)) close();
     };
     const onClimb = (): void => {
@@ -234,18 +247,28 @@ export const createWorldContext = ({
         // A confirmed revision change closes the menu via update().
         onAction({ kind: target.secondary, id: target.id });
     };
-    const onRemove = (event: MouseEvent): void => {
+    const onBaseWork = (event: MouseEvent): void => {
         const target = readSelected();
         if (target === undefined || !('dismantling' in target)) return;
 
-        const { dismantling } = target;
-        if (dismantling === undefined || dismantling.disabled) return;
         const expectedRevision = event.detail === 0 ? displayedRevision : pressedRevision;
-        if (dismantling.command.baseRevision !== expectedRevision) return;
+        if (expectedRevision === undefined) return;
+
+        if (event.currentTarget === roof) {
+            if (!('roof' in target) || target.roof?.reason !== null) return;
+            if (target.roof.command.baseRevision !== expectedRevision) return;
+
+            onBuildRoof(target.roof.command);
+            return;
+        }
+
+        const { dismantling } = target;
+        if (dismantling?.command.baseRevision !== expectedRevision || dismantling.disabled) return;
 
         onDismantle(dismantling.command);
     };
-    dismantle.addEventListener('click', onRemove);
+    roof.addEventListener('click', onBaseWork);
+    dismantle.addEventListener('click', onBaseWork);
     secondary.addEventListener('click', onSecondary);
     climb.addEventListener('click', onClimb);
     action.addEventListener('click', takeAction);
@@ -288,7 +311,9 @@ export const createWorldContext = ({
             close();
             climb.removeEventListener('click', onClimb);
             climb.remove();
-            dismantle.removeEventListener('click', onRemove);
+            roof.removeEventListener('click', onBaseWork);
+            roof.remove();
+            dismantle.removeEventListener('click', onBaseWork);
             dismantle.remove();
             secondary.removeEventListener('click', onSecondary);
             secondary.remove();

@@ -43,6 +43,11 @@ export type ItemLocation =
           readonly item: InstalledPlank;
       }
     | {
+          readonly type: 'roof';
+          readonly siteId: string;
+          readonly item: Plank;
+      }
+    | {
           readonly type: 'foundation';
           readonly siteId: string;
           readonly item: Plank;

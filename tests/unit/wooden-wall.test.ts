@@ -130,6 +130,7 @@ test('both faces are usable, but the host requires the exact plank, deck and ope
         siteId,
         sectionIds: ['north-1'],
         gate: null,
+        hasRoof: false,
         health: { 'north-1': 4 },
     });
     expect(buildWall({ ...options, player: snapshot(outside).player })).toEqual(placed);
@@ -453,6 +454,7 @@ test('one gate per deck costs the exact carried board, opening and closing need 
         siteId,
         sectionIds: [],
         gate: closedGate,
+        hasRoof: false,
         health: { gate: 4 },
     });
     expect(changeGate({ ...input, ...install, locations: placed, itemId: spare.item.itemId })).toBe(

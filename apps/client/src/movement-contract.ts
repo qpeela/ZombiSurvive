@@ -83,6 +83,9 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                   baseWalls: {
                       siteId: value.baseWalls.siteId,
                       sectionIds: [...value.baseWalls.sectionIds],
+                      ...(value.baseWalls.hasRoof === undefined
+                          ? {}
+                          : { hasRoof: value.baseWalls.hasRoof }),
                       ...(health === undefined ? {} : { health: { ...health } }),
                       ...(damagedPlanks === undefined
                           ? {}

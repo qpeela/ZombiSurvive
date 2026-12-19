@@ -12,9 +12,17 @@ export class WorldWeatherVisual {
         this.graphics = scene.add.graphics().setScrollFactor(0).setDepth(11);
     }
 
-    draw(weather: WorldWeather | null, worldTimeMs: number): void {
+    draw({
+        weather,
+        worldTimeMs,
+        roof,
+    }: {
+        readonly weather: WorldWeather | null;
+        readonly worldTimeMs: number;
+        readonly roof: { left: number; top: number; width: number; height: number } | undefined;
+    }): void {
         const { width, height } = this.scene.scale;
-        const signature = [weather, worldTimeMs, width, height].join(',');
+        const signature = [weather, worldTimeMs, width, height, roof?.left, roof?.top].join(',');
         if (signature === this.signature) return;
 
         this.signature = signature;
@@ -29,6 +37,12 @@ export class WorldWeatherVisual {
         for (let index = 0; index < 96; index++) {
             const x = ((index * 137 + progress * 55) % (width + 32)) - 16;
             const y = ((index * 83 + progress * height) % (height + 32)) - 16;
+            if (roof !== undefined) {
+                const crossesX = x >= roof.left && x - 5 <= roof.left + roof.width;
+                const crossesY = y + 16 >= roof.top && y <= roof.top + roof.height;
+                if (crossesX && crossesY) continue;
+            }
+
             this.graphics.lineBetween(x, y, x - 5, y + 16);
         }
     }

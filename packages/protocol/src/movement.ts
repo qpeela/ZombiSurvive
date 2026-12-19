@@ -227,6 +227,7 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     const walls = value['baseWalls'];
     if (walls !== undefined) {
         if (!isRecord(walls) || !isId(walls['siteId'])) return false;
+        if ('hasRoof' in walls && typeof walls['hasRoof'] !== 'boolean') return false;
         const ids = walls['sectionIds'];
         if (!Array.isArray(ids) || ids.length > 9 || !ids.every(isId)) return false;
         if (new Set(ids).size !== ids.length) return false;

@@ -28,6 +28,7 @@ import {
 } from '@zombi-survive/domain';
 import {
     type AppleCommand,
+    type BuildRoofCommand,
     type BuildWallCommand,
     type CraftBandageCommand,
     type DiscardPlankCommand,
@@ -40,6 +41,7 @@ import {
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
+    isBuildRoofCommand,
     isBuildWallCommand,
     isCraftBandageCommand,
     isDiscardPlankCommand,
@@ -168,6 +170,7 @@ type ItemCommand =
     | LightHearthCommand
     | SawFirewoodCommand
     | LayFoundationCommand
+    | BuildRoofCommand
     | BuildWallCommand
     | DiscardPlankCommand
     | DismantleBaseCommand
@@ -182,7 +185,7 @@ type ItemCommand =
 
 type BaseWork = {
     readonly player: MovementSnapshot['player'];
-    readonly command: RepairFenceCommand | DismantleBaseCommand;
+    readonly command: RepairFenceCommand | DismantleBaseCommand | BuildRoofCommand;
 };
 
 type UseItem = (input: {
@@ -299,6 +302,7 @@ export class LocalWorldPickup {
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
             isLayFoundationCommand(value) ||
+            isBuildRoofCommand(value) ||
             isBuildWallCommand(value) ||
             isRepairFenceCommand(value) ||
             isDiscardPlankCommand(value) ||
@@ -390,7 +394,11 @@ export class LocalWorldPickup {
             if ('baseRevision' in command && command.baseRevision !== sources.baseRevision)
                 continue;
 
-            if (command.type === 'repair-fence' || command.type === 'dismantle-base') {
+            if (
+                command.type === 'repair-fence' ||
+                command.type === 'dismantle-base' ||
+                command.type === 'build-roof'
+            ) {
                 if (this.requiresCommit) baseWork.push({ command, player: snapshot.player });
                 continue;
             }
@@ -776,6 +784,7 @@ export class LocalWorldPickup {
             if (
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
+                location.type === 'roof' ||
                 location.type === 'wall' ||
                 location.type === 'gate' ||
                 location.type === 'consumed' ||

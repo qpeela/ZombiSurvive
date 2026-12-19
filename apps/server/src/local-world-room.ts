@@ -35,6 +35,7 @@ import {
     advanceCold,
     advanceNeeds,
     advanceWetness,
+    buildRoof,
     changeDoor,
     dismantleBase,
     drinkWater,
@@ -420,6 +421,7 @@ export class LocalWorldRoom extends Room {
             'water-garden',
             'light-hearth',
             'lay-foundation',
+            'build-roof',
             'build-wall',
             'repair-fence',
             'dismantle-base',
@@ -436,6 +438,7 @@ export class LocalWorldRoom extends Room {
                 const needsPlanks =
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
+                    command === 'build-roof' ||
                     command === 'build-wall' ||
                     command === 'repair-fence' ||
                     command === 'dismantle-base' ||
@@ -585,6 +588,7 @@ export class LocalWorldRoom extends Room {
                 this.combat.advanceInfection(soloPlayerId, elapsedWorldMs);
                 const wetnessMs = advanceWetness({
                     wetnessMs: this.needs.wetnessMs,
+                    baseWalls: this.pickup.baseWalls,
                     elapsedWorldMs,
                     position,
                     weather: getWorldWeather(this.worldTimeMs),
@@ -785,7 +789,7 @@ export class LocalWorldRoom extends Room {
                 }
             }
 
-            // A hit, build or repair can change the refund before dismantling on this tick.
+            // A hit, build or repair can change the roof supports or refund on this tick.
             const didLayFoundation = nextWalls?.siteId !== previousWalls?.siteId;
             if (baseWork.length > 0 && this.combat.health(soloPlayerId) > 0) {
                 const before = this.pickup.stagedLocations();
@@ -798,7 +802,12 @@ export class LocalWorldRoom extends Room {
 
                     const isUnchanged =
                         !didLayFoundation && !didChangeBarrier && locations === before;
-                    if (isUnchanged) locations = dismantleBase({ ...command, player, locations });
+                    if (!isUnchanged) continue;
+
+                    locations =
+                        command.type === 'build-roof'
+                            ? buildRoof({ ...command, player, locations })
+                            : dismantleBase({ ...command, player, locations });
                 }
 
                 if (locations !== before) {

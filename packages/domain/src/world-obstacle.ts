@@ -1,6 +1,8 @@
 export type BaseWalls = {
     readonly siteId: string;
     readonly sectionIds: readonly string[];
+    /** Absent on older hosts. A breach disables shelter without uninstalling the roof. */
+    readonly hasRoof?: boolean;
     /** Installed section IDs and 'gate'. Absent on hosts without fence damage. */
     readonly health?: Readonly<Record<string, number>>;
     /** Installed plank IDs by health key. Only damaged parts on repair-aware hosts. */

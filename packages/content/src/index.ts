@@ -1,4 +1,4 @@
-export { type BaseSite, baseSites, fenceSettings, foundation } from './base-sites.ts';
+export { type BaseSite, baseSites, fenceSettings, foundation, roofSettings } from './base-sites.ts';
 export { combatSettings } from './combat.ts';
 export { corpseSettings } from './corpses.ts';
 export { type DaylightPhase, daylightPhases, flashlightSettings } from './daylight.ts';
