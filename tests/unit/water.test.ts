@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import {
+    corpseSettings,
+    forestSpring,
+    garden,
+    groceryCrate,
     rainBarrel,
     weatherSettings,
     workshopCrate,
@@ -11,7 +15,12 @@ import {
     workshopWater,
 } from '@zombi-survive/content';
 import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
-import { inventoryVersion, protocolVersion } from '@zombi-survive/protocol';
+import {
+    inventoryVersion,
+    isFillBottleCommand,
+    isPickupSnapshot,
+    protocolVersion,
+} from '@zombi-survive/protocol';
 import {
     drinkWater,
     fillBottle,
@@ -19,7 +28,10 @@ import {
     isTapRunning,
     prepareWater,
     rainStockAt,
+    resolveMovement,
+    springBottle,
 } from '@zombi-survive/simulation';
+import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
 import { expect, test } from 'vitest';
 
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
@@ -131,6 +143,177 @@ test('water cannot push the backpack over its weight limit', () => {
         },
     ];
     expect(fillBottle({ locations, itemId, playerId, revision: 0 })).toBe(locations);
+});
+
+test('the v1 garden trail crosses the seam in both directions and leaves the existing loot clear', () => {
+    const path = [garden.position, ...forestSpring.trail, forestSpring.bottlePosition];
+    const chunks = loadWorldChunks({ positions: path, previousChunks: [] });
+    const obstacles = chunks.flatMap(chunk => chunk.obstacles);
+    const loot = chunks.flatMap(chunk => generateChunkLoot(chunk));
+    let from: WorldPosition = garden.position;
+    for (const to of path.slice(1)) {
+        expect(resolveMovement(from, to, obstacles)).toEqual(to);
+        expect(resolveMovement(to, from, obstacles)).toEqual(from);
+        for (const { position } of loot) {
+            expect(
+                Math.hypot(position.xMeters - to.xMeters, position.yMeters - to.yMeters),
+            ).toBeGreaterThan(1.5);
+        }
+        from = to;
+    }
+});
+
+const collect = { ...command, type: 'collect-spring' } as const;
+
+test('spring requires a reachable empty bottle with the right owner, life and revision, independently of other water sources', () => {
+    const { position } = forestSpring;
+    const chunks = loadWorldChunks({ positions: [position], previousChunks: [] });
+    const near = sessions({ ...position, xMeters: position.xMeters + 1.5 });
+    const sources = { isTapRunning: false, rainStockMs: 0, chunks };
+    const pickup = new LocalWorldPickup([empty]);
+    expect(isFillBottleCommand(collect)).toBe(true);
+    expect(isFillBottleCommand({ ...collect, revision: -1 })).toBe(false);
+    expect(isFillBottleCommand({ ...collect, revision: 0.5 })).toBe(false);
+    pickup.receiveSupplyUse('session', collect);
+    pickup.step(sessions({ ...position, xMeters: position.xMeters + 1.51 }));
+    pickup.receiveSupplyUse('session', collect);
+    pickup.step(near, () => 0);
+    pickup.receiveSupplyUse('session', { ...collect, revision: 1 });
+    pickup.step(near);
+    const barrier = {
+        id: 'blocked',
+        minXMeters: -50.4,
+        maxXMeters: -50.2,
+        minYMeters: 101,
+        maxYMeters: 103,
+    };
+    const blocked = chunks.map(chunk => {
+        const isSpringChunk = chunk.chunkX === -1 && chunk.chunkY === 2;
+
+        return isSpringChunk ? { ...chunk, obstacles: [...chunk.obstacles, barrier] } : chunk;
+    });
+    pickup.receiveSupplyUse('session', collect);
+    pickup.step(near, undefined, undefined, undefined, { ...sources, chunks: blocked });
+    expect(pickup.takePendingSave()).toBeNull();
+
+    const other = new LocalWorldPickup([{ ...empty, playerId: 'other' }]);
+    other.receiveSupplyUse('session', collect);
+    other.step(near);
+    expect(other.takePendingSave()).toBeNull();
+
+    pickup.receiveSupplyUse('session', collect);
+    pickup.step(near, undefined, undefined, undefined, sources);
+    const locations = pickup.takePendingSave();
+    if (locations === null) throw new Error('Expected spring water');
+    expect(locations).toEqual([
+        { ...empty, item: { ...empty.item, servings: 1, revision: 1, isRainwater: true } },
+    ]);
+    expect(pickup.weightGrams(playerId)).toBe(20);
+    pickup.confirmSave();
+    expect(pickup.weightGrams(playerId)).toBe(100);
+    expect(sources.rainStockMs).toBe(0);
+    const needs = { ...initialPlayerNeeds, thirstMs: 7_200_000 };
+    expect(drinkWater({ locations, playerId, itemId, revision: 1, needs })).toEqual({
+        needs,
+        locations,
+    });
+    for (const revision of [0, 1]) {
+        pickup.receiveSupplyUse('session', { ...collect, revision });
+        pickup.step(near);
+        expect(pickup.takePendingSave()).toBeNull();
+    }
+});
+
+const lost = {
+    type: 'expired',
+    item: { ...empty.item, servings: 1, isRainwater: true, revision: 5 },
+} as const;
+const shop = { kind: 'waterBottle', itemId: groceryCrate.stock[1].itemId, servings: 1 } as const;
+const bothLost = [lost, { type: 'expired', item: shop }] as const;
+const take = { type: 'pickup-item', itemId, protocolVersion };
+
+test('unvisited stock, a stored or carried bottle and even a distant body prevent recovery', () => {
+    expect(springBottle([])).toBeNull();
+    expect(springBottle([lost])).toBeNull();
+    expect(springBottle([bothLost[1]])).toBeNull();
+    expect(springBottle([empty, bothLost[1]])).toBeNull();
+    expect(springBottle([{ type: 'ground', item: workshopWater.item }, bothLost[1]])).toBeNull();
+    for (const storageId of [workshopCrate.id, groceryCrate.id]) {
+        expect(springBottle([lost, { type: 'storage', storageId, item: shop }])).toBeNull();
+    }
+
+    const corpse = {
+        corpseId: 'far',
+        playerId,
+        position: workshopTap.position,
+        diedAtMs: 1000,
+        expiresAtMs: 1000 + corpseSettings.lifetimeMs,
+    };
+    let nowMs = corpse.expiresAtMs - 1;
+    const pickup = new LocalWorldPickup(
+        [lost, { type: 'corpse', corpseId: corpse.corpseId, item: shop }],
+        [corpse],
+        () => nowMs,
+    );
+    const near = sessions(forestSpring.position);
+    const movement = near.get('session');
+    if (movement === undefined) throw new Error('Missing session');
+    const snapshot = () => pickup.snapshot(movement);
+    expect(pickup.stageExpiry(nowMs)).toBeNull();
+    pickup.receive('session', take);
+    pickup.step(near);
+    expect(pickup.takePendingSave()).toBeNull();
+    nowMs = corpse.expiresAtMs;
+    expect(pickup.stageExpiry(nowMs)).toEqual([]);
+    expect(pickup.takePendingSave()).toEqual(bothLost);
+    expect(snapshot().groundItem).toBeNull();
+    pickup.confirmSave();
+    const bottle = { ...empty.item, revision: 6 };
+    expect(snapshot().groundItem).toEqual({ ...bottle, position: forestSpring.bottlePosition });
+    expect(isPickupSnapshot(snapshot())).toBe(true);
+    pickup.receive('session', take);
+    pickup.step(sessions(workshopTap.position));
+    expect(pickup.takePendingSave()).toBeNull();
+    pickup.receive('session', take);
+    pickup.receive('second', take);
+    pickup.step(new Map([...near, ['second', movement]]));
+    expect(pickup.takePendingSave()).toEqual([{ ...empty, item: bottle }, bothLost[1]]);
+    expect(snapshot().items).toEqual([]);
+    pickup.confirmSave();
+    expect(snapshot().groundItem).toBeNull();
+    expect(snapshot().items).toEqual([{ ...bottle, cell: empty.cell }]);
+    pickup.receive('session', take);
+    pickup.step(near);
+    pickup.receiveSupplyUse('session', { ...collect, revision: 5 });
+    pickup.step(near);
+    expect(pickup.takePendingSave()).toBeNull();
+});
+
+test('a full or overweight backpack leaves the bottle at the spring, filling reuses its own slot', () => {
+    const packed = Array.from({ length: 12 }, (_, index) => ({
+        ...empty,
+        cell: { column: index % 4, row: Math.floor(index / 4) },
+        item: { kind: 'knife' as const, itemId: String(index) },
+    }));
+    const heavy = packed
+        .slice(0, 5)
+        .map(location => ({ ...location, item: { ...location.item, kind: 'club' as const } }));
+    for (const items of [packed, heavy]) {
+        const pickup = new LocalWorldPickup([...bothLost, ...items]);
+        pickup.receive('session', take);
+        pickup.step(sessions(forestSpring.position));
+        expect(pickup.takePendingSave()).toBeNull();
+        expect(springBottle(pickup.stagedLocations())?.item).toMatchObject({ servings: 0 });
+    }
+
+    const fullGrid = [empty, ...packed.slice(1)];
+    const refill = new LocalWorldPickup(fullGrid);
+    refill.receiveSupplyUse('session', collect);
+    refill.step(sessions(forestSpring.position));
+    expect(refill.takePendingSave()?.[0]).toMatchObject({
+        cell: empty.cell,
+        item: { itemId, servings: 1, revision: 1 },
+    });
 });
 
 test('the last instant before shutoff permits a refill but the boundary rejects it', () => {

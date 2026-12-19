@@ -181,7 +181,7 @@ test('the barrel spends one rain serving with the bottle and rejects drinking af
         await drink.click();
         await page.getByRole('button', { name: /^Переместить: Пустая бутылка/ }).press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Набрать из бочки · 4/4' }).click();
-        const rain = page.getByRole('button', { name: /^Переместить: Дождевая вода/ });
+        const rain = page.getByRole('button', { name: /^Переместить: Техническая вода/ });
         await expect(rain).toBeVisible();
 
         await host.stop('SIGKILL');
@@ -192,7 +192,9 @@ test('the barrel spends one rain serving with the bottle and rejects drinking af
         await rain.press('Shift+F10');
         await expect(page.getByRole('menuitem', { name: 'Набрать из бочки · 3/4' })).toBeDisabled();
         await expect(drink).toBeDisabled();
-        await expect(drink).toHaveAccessibleDescription('Дождевую воду нужно подготовить.');
+        await expect(drink).toHaveAccessibleDescription(
+            'Воду нужно вскипятить или обработать таблеткой.',
+        );
     } finally {
         await host.stop('SIGTERM');
         rmSync(directory, { recursive: true, force: true });
@@ -229,7 +231,7 @@ test('a water tablet stays on cancellation and treats one rain bottle across a h
         await expect.poll(host.output).toContain('Local world ready');
         await page.goto(origin);
         await openInventory(page);
-        const rain = page.getByRole('button', { name: /^Переместить: Дождевая вода/ });
+        const rain = page.getByRole('button', { name: /^Переместить: Техническая вода/ });
         const prepare = page.getByRole('menuitem', { name: 'Подготовить воду' });
         const confirm = page.getByRole('menuitem', { name: 'Потратить одну таблетку' });
         const tablet = page.getByRole('button', { name: /^Переместить: Таблетка для воды/ });
@@ -1244,16 +1246,16 @@ test('garden planting and rain watering each survive hard restarts without repla
         await open();
         const take = page.getByRole('button', { name: 'Взять: Семена томата' });
         const seeds = page.getByRole('button', { name: /^Переместить: Семена томата/ });
-        const rain = page.getByRole('button', { name: /^Переместить: Дождевая вода/ });
+        const rain = page.getByRole('button', { name: /^Переместить: Техническая вода/ });
         const status = page.locator('#garden-status');
         await take.click();
         await seeds.press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Посадить томат' }).click();
-        await expect(status).toContainText('нужна дождевая вода');
+        await expect(status).toContainText('нужна вода из бочки или родника');
         await host.stop('SIGKILL');
         host = startHost(path);
         await open();
-        await expect(status).toContainText('нужна дождевая вода');
+        await expect(status).toContainText('нужна вода из бочки или родника');
         await expect(seeds).toHaveCount(0);
         await rain.press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Полить грядку' }).click();
@@ -1323,8 +1325,10 @@ test('a dry garden resumes after watering, grows away from the player and gives 
         const status = page.locator('#garden-status');
         const take = page.getByRole('button', { name: 'Собрать томат' });
         const tomato = page.getByRole('button', { name: /^Переместить: Томат/ });
-        await expect(status).toContainText('нужна дождевая вода');
-        await page.getByRole('button', { name: /^Переместить: Дождевая вода/ }).press('Shift+F10');
+        await expect(status).toContainText('нужна вода из бочки или родника');
+        await page
+            .getByRole('button', { name: /^Переместить: Техническая вода/ })
+            .press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Полить грядку' }).click();
         await expect(status).toContainText('почва влажная');
         await host.stop('SIGKILL');

@@ -1,5 +1,6 @@
 import {
     burner,
+    forestSpring,
     fridge,
     garden,
     groceryCrate,
@@ -26,6 +27,7 @@ import { worldObstacles } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 import type { GameObjects, Scene } from 'phaser';
 
+import { drawForestTrail } from './forest-spring.js';
 import { drawLandmarkFloor } from './landmark-floor.js';
 
 const pixelsPerMeter = 24;
@@ -212,6 +214,8 @@ export class WorldTerrain {
                 chunk.sizeMeters * pixelsPerMeter,
             );
 
+        drawForestTrail({ graphics, chunk, pixelsPerMeter });
+
         const isOutpost =
             chunk.chunkX === medicalOutpost.chunkX && chunk.chunkY === medicalOutpost.chunkY;
         if (isOutpost) {
@@ -390,6 +394,13 @@ export class WorldTerrain {
                 for (const offset of [-11, 0, 11])
                     graphics.fillStyle(0x694730).fillRect(bedX - 35, bedY + offset - 3, 70, 6);
                 this.drawLabel({ chunk, x: bedX, y: bedY + 31, name: 'Грядка' });
+                const start = forestSpring.trail[0];
+                this.drawLabel({
+                    chunk,
+                    x: 480 + start.xMeters * pixelsPerMeter - 52,
+                    y: 270 + start.yMeters * pixelsPerMeter + 12,
+                    name: 'К роднику ↘',
+                });
             }
 
             if (landmark.id === 'west-home') {

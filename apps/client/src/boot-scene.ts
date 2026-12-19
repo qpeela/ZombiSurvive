@@ -1,6 +1,7 @@
 import {
     type DaylightPhase,
     deadwood,
+    forestSpring,
     itemDisplayName,
     workshopHearth,
     type WorldWeather,
@@ -21,6 +22,7 @@ import { GameObjects, type Input, Scene } from 'phaser';
 
 import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
+import { createSpringMarker } from './forest-spring';
 import { createHearthMarker } from './hearth-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
@@ -69,6 +71,7 @@ export class BootScene extends Scene {
     workshop: WorkshopState | undefined;
     private terrain: WorldTerrain | null = null;
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
+    private springMarker: GameObjects.Container | null = null;
     private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
     deadwoodReadyAtWorldMs: number | undefined;
 
@@ -98,6 +101,10 @@ export class BootScene extends Scene {
 
     create(): void {
         this.terrain = new WorldTerrain(this);
+        this.springMarker = createSpringMarker(this).setPosition(
+            480 + forestSpring.position.xMeters * pixelsPerMeter,
+            270 + forestSpring.position.yMeters * pixelsPerMeter,
+        );
         this.deadwoodMarker = createDeadwoodMarker(this);
         this.deadwoodMarker.root.setPosition(
             480 + deadwood.position.xMeters * pixelsPerMeter,
@@ -216,6 +223,8 @@ export class BootScene extends Scene {
             this.terrain?.destroy();
             this.terrain = null;
             this.deadwoodMarker = null;
+            this.springMarker = null;
+            delete this.game.canvas.dataset['springVisible'];
             this.hearthMarker = null;
             delete this.game.canvas.dataset['hearth'];
             delete this.game.canvas.dataset['deadwoodVisible'];
@@ -442,6 +451,9 @@ export class BootScene extends Scene {
             this.worldTimeMs >= (this.deadwoodReadyAtWorldMs ?? Infinity),
         );
         canvas.dataset['deadwoodVisible'] = String(isPileVisible);
+        const isSpringVisible = this.workshop !== undefined && this.canSee(forestSpring.position);
+        this.springMarker?.setVisible(isSpringVisible);
+        canvas.dataset['springVisible'] = String(isSpringVisible);
         canvas.dataset['visibleZombies'] = JSON.stringify(visibleZombies);
         canvas.dataset['groundItemVisible'] = String(isGroundVisible);
         const isStorageVisible = this.storage !== null && this.canSee(this.storage.position);
@@ -449,6 +461,7 @@ export class BootScene extends Scene {
             isGroundVisible,
             isStorageVisible,
             isPileVisible,
+            isSpringVisible,
             ...corpseIds,
         ]);
         if (signature !== this.visibilitySignature) {

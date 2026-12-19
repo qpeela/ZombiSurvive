@@ -23,7 +23,7 @@ import { hour, startSurvival, useSupply, walk } from '../fixtures/survival-route
 const pursuer = 'slow:-1,0:0,0';
 const bottle = 'Бутылка воды';
 const empty = 'Пустая бутылка';
-const rain = 'Дождевая вода';
+const rain = 'Техническая вода';
 const ration = 'Готовый паёк';
 const tablet = 'Таблетка для воды';
 const inventory = (page, name) =>
@@ -122,7 +122,7 @@ const toGarden = async page => {
 };
 
 const waterGarden = async page => {
-    await expect(page.locator('#garden-status')).toContainText('нужна дождевая вода');
+    await expect(page.locator('#garden-status')).toContainText('нужна вода из бочки или родника');
     await useSupply(page, rain, 'Полить грядку');
     await expect(page.locator('#garden-status')).toContainText('почва влажная');
 };

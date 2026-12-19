@@ -62,7 +62,7 @@ export type GardenCommand = Omit<UseBandageCommand, 'type'> &
         | { readonly type: 'water-garden'; readonly revision: number }
     );
 export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
-    readonly type: 'fill-bottle' | 'collect-rain';
+    readonly type: 'fill-bottle' | 'collect-rain' | 'collect-spring';
     readonly revision: number;
 };
 export type PrepareWaterCommand = Omit<UseBandageCommand, 'type'> & {
@@ -311,7 +311,9 @@ export const isGardenCommand = (value: unknown): value is GardenCommand =>
 
 export const isFillBottleCommand = (value: unknown): value is FillBottleCommand =>
     isRecord(value) &&
-    (value['type'] === 'fill-bottle' || value['type'] === 'collect-rain') &&
+    (value['type'] === 'fill-bottle' ||
+        value['type'] === 'collect-rain' ||
+        value['type'] === 'collect-spring') &&
     isNonNegativeInteger(value['revision']) &&
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&

@@ -64,6 +64,7 @@ export {
     prepareWater,
     type RainCollector,
     rainStockAt,
+    springBottle,
 } from './water.ts';
 export { getWorldWeather } from './weather.ts';
 export {

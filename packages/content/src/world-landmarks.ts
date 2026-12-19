@@ -193,6 +193,24 @@ export const garden = Object.freeze({
     } satisfies GroundItem),
 });
 
+const springPosition = Object.freeze({ xMeters: -51, yMeters: 102 });
+export const forestSpring = Object.freeze({
+    id: 'forest-spring',
+    name: 'Родник',
+    position: springPosition,
+    bottlePosition: Object.freeze({
+        xMeters: springPosition.xMeters + 1.25,
+        yMeters: springPosition.yMeters,
+    }),
+    trail: Object.freeze([
+        Object.freeze({ xMeters: -57, yMeters: 72 }),
+        Object.freeze({ xMeters: -53, yMeters: 79 }),
+        Object.freeze({ xMeters: -55, yMeters: 87 }),
+        Object.freeze({ xMeters: -51, yMeters: 96 }),
+        springPosition,
+    ] as const),
+});
+
 const fridgePosition = Object.freeze({ xMeters: -69.5, yMeters: 67 });
 export const fridge = Object.freeze({
     id: 'kitchen-fridge',

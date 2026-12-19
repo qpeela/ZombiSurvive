@@ -5,6 +5,7 @@ import {
     clubDurability,
     clubMaxDurability,
     deadwood,
+    forestSpring,
     fridge,
     garden,
     itemDefinitions,
@@ -36,6 +37,7 @@ import {
     type WorldPosition,
 } from '@zombi-survive/domain';
 import type {
+    FillBottleCommand,
     FirearmSnapshot,
     HealthSnapshot,
     MovementSnapshot,
@@ -183,6 +185,7 @@ const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
 const harvestButton = document.querySelector<HTMLButtonElement>('#harvest');
 const plotLabel = document.querySelector<HTMLElement>('#garden-status');
+const springLabel = document.querySelector<HTMLElement>('#spring-status');
 const deadwoodLabel = document.querySelector<HTMLElement>('#deadwood-status');
 const hearthLabel = document.querySelector<HTMLElement>('#hearth-status');
 const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
@@ -299,6 +302,7 @@ if (
     !inventorySelector ||
     !harvestButton ||
     !plotLabel ||
+    !springLabel ||
     !deadwoodLabel ||
     !hearthLabel ||
     !cancelCooking ||
@@ -367,7 +371,7 @@ let confirmedWorldTimeMs = 0;
 let inventoryItems: readonly InventoryItem[] = [];
 const plotLabels = {
     empty: 'Грядка · посадите семена',
-    dry: 'Грядка · нужна дождевая вода',
+    dry: 'Грядка · нужна вода из бочки или родника',
     wet: 'Грядка · почва влажная',
     ready: 'Грядка · томат созрел',
     harvested: 'Грядка · урожай собран',
@@ -381,8 +385,11 @@ const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
 const isAtHearth = (position: WorldPosition): boolean =>
     lastMovement?.workshop !== undefined && isWithinPickupRange(position, workshopHearth.position);
+const isAtSpring = (position: WorldPosition): boolean =>
+    lastMovement?.workshop !== undefined && isWithinPickupRange(position, forestSpring.position);
 const visitedPoint = (position: WorldPosition): string | null => {
     if (isAtDeadwood(position)) return deadwood.id;
+    if (isAtSpring(position)) return forestSpring.id;
 
     return isAtHearth(position) ? workshopHearth.id : null;
 };
@@ -426,18 +433,33 @@ const equipInventoryItem = (itemId: string): void => {
 const useInventoryBandage = (itemId: string): void => {
     if (lifeState === 'alive' && isBleeding) connection.useBandage(itemId);
 };
-const fillReason = (item: InventoryItem, source: 'tap' | 'rain'): string | null => {
+const waterSources = {
+    'fill-bottle': {
+        position: workshopTap.position,
+        label: 'Наполнить из крана',
+        hint: 'Подойдите к крану в мастерской.',
+    },
+    'collect-rain': {
+        position: rainBarrel.position,
+        label: 'Набрать из бочки',
+        hint: 'Подойдите к бочке у мастерской.',
+    },
+    'collect-spring': {
+        position: forestSpring.position,
+        label: 'Набрать из родника',
+        hint: 'Подойдите к роднику за садом.',
+    },
+};
+const fillReason = (item: InventoryItem, source: FillBottleCommand['type']): string | null => {
     if (item.kind !== 'waterBottle' || item.servings !== 0) return 'Бутылка полна.';
 
     const position = confirmedPosition;
-    const isBarrel = source === 'rain';
-    const target = isBarrel ? rainBarrel.position : workshopTap.position;
-    if (position === null || !isWithinPickupRange(position, target))
-        return isBarrel ? 'Подойдите к бочке у мастерской.' : 'Подойдите к крану в мастерской.';
+    const { position: target, hint } = waterSources[source];
+    if (position === null || !isWithinPickupRange(position, target)) return hint;
 
     if (!canReachLoot(position, target)) return 'Путь к источнику перекрыт.';
-    if (isBarrel && rainServings === 0) return 'В бочке нет полной порции.';
-    if (!isBarrel && isTapRunning !== true) return 'Водопровод отключён.';
+    if (source === 'collect-rain' && rainServings === 0) return 'В бочке нет полной порции.';
+    if (source === 'fill-bottle' && isTapRunning !== true) return 'Водопровод отключён.';
 
     const filled = { ...item, servings: 1 as const };
     if (placeInventoryItem({ items: inventoryItems, item: filled, cell: item.cell }) === null)
@@ -634,34 +656,38 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         }
 
         const drinkReason = item.servings > 0 ? null : 'Бутылка пуста.';
+        const fillAction = (type: FillBottleCommand['type']): InventoryContextAction => ({
+            id: type,
+            label: waterSources[type].label + (type === 'collect-rain' ? stockLabel : ''),
+            unavailable: fillReason(item, type),
+            run: () => {
+                if (lifeState === 'alive')
+                    connection.fillBottle({ type, itemId, revision: item.revision ?? 0 });
+            },
+        });
+        const isNearSpring = confirmedPosition !== null && isAtSpring(confirmedPosition);
+        const fillActions = isNearSpring
+            ? []
+            : [fillAction('fill-bottle'), fillAction('collect-rain')];
+        const isEmpty = item.servings === 0;
+        if (isNearSpring || (isEmpty && lastMovement?.workshop !== undefined)) {
+            fillActions.push(fillAction('collect-spring'));
+        }
 
         return [
             {
                 id: 'drink',
                 label: 'Пить',
                 unavailable:
-                    item.isRainwater === true ? 'Дождевую воду нужно подготовить.' : drinkReason,
+                    item.isRainwater === true
+                        ? 'Воду нужно вскипятить или обработать таблеткой.'
+                        : drinkReason,
                 run: () => {
                     if (lifeState === 'alive') connection.drinkWater(itemId, item.revision ?? 0);
                 },
             },
             ...treatment,
-            {
-                id: 'fill',
-                label: 'Наполнить из крана',
-                unavailable: fillReason(item, 'tap'),
-                run: () => {
-                    if (lifeState === 'alive') connection.fillBottle(itemId, item.revision ?? 0);
-                },
-            },
-            {
-                id: 'rain',
-                label: `Набрать из бочки${stockLabel}`,
-                unavailable: fillReason(item, 'rain'),
-                run: () => {
-                    if (lifeState === 'alive') connection.collectRain(itemId, item.revision ?? 0);
-                },
-            },
+            ...fillActions,
         ];
     }
 
@@ -896,6 +922,22 @@ const updatePickup = (): void => {
         updateNearby(null);
 
         return;
+    }
+
+    springLabel.hidden =
+        !isAtSpring(confirmedPosition) ||
+        lifeState !== 'alive' ||
+        !scene.canSee(forestSpring.position);
+    if (!springLabel.hidden) {
+        const bottles = inventoryItems.filter(item => item.kind === 'waterBottle');
+        let message = 'Родник · нужна пустая бутылка';
+        if (bottles.some(item => item.servings === 0)) {
+            message = 'Родник · I → ПКМ по пустой бутылке';
+        } else if (bottles.length > 0) {
+            message = 'Родник · бутылка полна';
+        }
+
+        if (springLabel.textContent !== message) springLabel.textContent = message;
     }
 
     deadwoodLabel.hidden =
@@ -1335,6 +1377,7 @@ const connection = createWorldConnection(
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
+        springLabel.hidden = true;
         hearthLabel.hidden = true;
         plotLabel.hidden = true;
         harvestButton.hidden = true;

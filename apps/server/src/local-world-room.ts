@@ -391,6 +391,7 @@ export class LocalWorldRoom extends Room {
             'discard-apple',
             'fill-bottle',
             'collect-rain',
+            'collect-spring',
             'prepare-water',
             'plant-seeds',
             'harvest-tomato',
