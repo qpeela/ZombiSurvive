@@ -8,10 +8,15 @@ import { openInventory } from './game-panels.mjs';
 
 export const hour = 3_600_000;
 
-export const startSurvival = async (page, path, { held = false, wound = false } = {}) => {
+export const startSurvival = async (
+    page,
+    path,
+    { held = false, wound = false, fast = false } = {},
+) => {
     const origin = 'http://127.0.0.1:3178';
     const env = { ...process.env, PORT: '3178', CLIENT_ORIGIN: origin, WORLD_SAVE_PATH: path };
     env.SURVIVAL_HELD = held ? '1' : '0';
+    env.SURVIVAL_FAST = fast ? '1' : '0';
     env.SURVIVAL_WOUND = wound ? '1' : '0';
     delete env.COOP_HOST;
     delete env.COOP_NETWORK;

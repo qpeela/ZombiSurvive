@@ -179,7 +179,7 @@ export const deadwood = Object.freeze({
     name: 'Валежник',
     position: Object.freeze({ xMeters: -54, yMeters: 29 }),
     chopTicks: 40,
-    restockMs: 6 * 3_600_000,
+    restockMs: 8 * 3_600_000,
 });
 
 const gardenPosition = Object.freeze({ xMeters: -57, yMeters: 70 });
@@ -225,7 +225,8 @@ export const farmstead = Object.freeze({
         Object.freeze({ xMeters: -56, yMeters: 117 }),
         Object.freeze({ xMeters: -57, yMeters: 123 }),
     ] as const),
-    maturityMs: 48 * 3_600_000,
+    // Two rows supply two 30-hour meals per cycle. The garden covers late trips.
+    maturityMs: 60 * 3_600_000,
     rows: Object.freeze([
         Object.freeze({
             id: 'potato-north',
