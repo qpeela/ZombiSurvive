@@ -16,6 +16,9 @@ import {
 import { createInventoryContextMenu, type InventoryContextAction } from './inventory-context-menu';
 import { createInventoryDrag, readInventoryCell } from './inventory-drag';
 
+const itemDetailName = (item: InventoryItem): string =>
+    item.kind === 'waterBottle' ? itemDisplayName(item) : itemDefinitions[item.kind].name;
+
 const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
     const { columns, rows } = itemDefinitions[item.kind];
     const details = [`${String(itemWeightGrams(item))} г`, `${String(columns)} × ${String(rows)}`];
@@ -88,7 +91,7 @@ export const createInventoryGrid = ({
         const item = isEnabled ? items?.find(candidate => candidate.itemId === itemId) : undefined;
 
         details.hidden = item === undefined;
-        detailsName.textContent = item === undefined ? '' : itemDefinitions[item.kind].name;
+        detailsName.textContent = item === undefined ? '' : itemDetailName(item);
         detailsDescription.textContent = item === undefined ? '' : describeItem(item, worldTime());
     };
     const onPointerChange = (event: PointerEvent): void => {
@@ -273,7 +276,7 @@ export const createInventoryGrid = ({
                 'aria-description',
                 item === undefined
                     ? 'Свободно'
-                    : `${itemDefinitions[item.kind].name} · ${describeItem(item, worldTime())}`,
+                    : `${itemDetailName(item)} · ${describeItem(item, worldTime())}`,
             );
             button.dataset['occupied'] = String(item !== undefined);
             button.draggable = isEnabled && item !== undefined;

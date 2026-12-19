@@ -42,6 +42,7 @@ export const workshopHearth = Object.freeze({
     name: 'Дровяной очаг',
     position: Object.freeze({ xMeters: -59, yMeters: -10 }),
     burnDurationMs: 2 * 3_600_000,
+    boilTicks: 40,
     warmthRadiusMeters: 2,
     warmingMultiplier: 3,
 });

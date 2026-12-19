@@ -1,13 +1,13 @@
-import { burner } from '@zombi-survive/content';
-import type { WorkshopState, WorldPosition } from '@zombi-survive/domain';
-import type { CookCommand, MovementSnapshot } from '@zombi-survive/protocol';
-import { stepCooking } from '@zombi-survive/simulation';
+import { burner, workshopHearth } from '@zombi-survive/content';
+import type { WorkshopState, WorldChunk, WorldPosition } from '@zombi-survive/domain';
+import type { BoilWaterCommand, CookCommand, MovementSnapshot } from '@zombi-survive/protocol';
+import { stepBoiling, stepCooking } from '@zombi-survive/simulation';
 
 import { canReachSource, type LocalWorldPickup } from './local-world-pickup.ts';
 
 type Cooking = {
     readonly sessionId: string;
-    readonly command: CookCommand;
+    readonly command: CookCommand | BoilWaterCommand;
     readonly origin: WorldPosition;
     ticks: number;
 };
@@ -16,15 +16,15 @@ export class LocalWorldCooking {
     private active: Cooking | null = null;
     private readonly sequences = new Map<string, number>();
 
-    request(sessionId: string, command: CookCommand, origin: WorldPosition): void {
+    request(sessionId: string, command: Cooking['command'], origin: WorldPosition): void {
         if (command.sequence <= (this.sequences.get(sessionId) ?? 0)) return;
 
         this.sequences.set(sessionId, command.sequence);
         this.active ??= { sessionId, command, origin: { ...origin }, ticks: 0 };
     }
 
-    cancel(sessionId: string): void {
-        if (this.active?.sessionId === sessionId) this.active = null;
+    cancel(sessionId?: string): void {
+        if (sessionId === undefined || this.active?.sessionId === sessionId) this.active = null;
     }
 
     leave(sessionId: string): void {
@@ -33,17 +33,21 @@ export class LocalWorldCooking {
     }
 
     snapshot(): { readonly cookingId?: string } {
-        return this.active === null ? {} : { cookingId: this.active.command.itemId };
+        const active = this.active;
+
+        return active === null || active.ticks === 0 ? {} : { cookingId: active.command.itemId };
     }
 
     step({
         snapshots,
+        chunks,
         pickup,
         workshop,
         interrupted,
         worldTimeMs,
     }: {
         snapshots: ReadonlyMap<string, MovementSnapshot>;
+        chunks: readonly WorldChunk[];
         pickup: LocalWorldPickup;
         workshop: WorkshopState;
         interrupted: boolean;
@@ -58,24 +62,29 @@ export class LocalWorldCooking {
             return workshop;
         }
 
+        const { command } = active;
+        const source = command.type === 'boil-water' ? workshopHearth : burner;
         const { playerId, position } = snapshot.player;
         const moved =
             position.xMeters !== active.origin.xMeters ||
             position.yMeters !== active.origin.yMeters;
-        if (moved || !canReachSource(snapshot, burner.position)) {
+        if (moved || !canReachSource(snapshot, source.position, chunks)) {
             this.active = null;
             return workshop;
         }
 
-        const result = stepCooking({
-            ...active.command,
+        const input = {
             ticks: ++active.ticks,
             locations: pickup.stagedLocations(),
             playerId,
             workshop,
             worldTimeMs,
-        });
-        if (result?.workshop === workshop) return workshop;
+        };
+        const result =
+            command.type === 'boil-water'
+                ? stepBoiling({ ...command, ...input })
+                : stepCooking({ ...command, ...input });
+        if (result?.locations === input.locations) return workshop;
 
         this.active = null;
         if (result === null) return workshop;

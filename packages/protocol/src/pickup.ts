@@ -24,6 +24,12 @@ export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'light-hearth';
     readonly revision: number;
 };
+export type BoilWaterCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'boil-water';
+    readonly revision: number;
+    readonly hearthUntilWorldMs: number;
+    readonly sequence: number;
+};
 export type ChopFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'chop-firewood';
     readonly readyAtWorldMs: number;
@@ -231,6 +237,18 @@ export const isLightHearthCommand = (value: unknown): value is LightHearthComman
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']) &&
     isNonNegativeInteger(value['revision']);
+
+export const isBoilWaterCommand = (value: unknown): value is BoilWaterCommand =>
+    isRecord(value) &&
+    value['type'] === 'boil-water' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isNonNegativeInteger(value['revision']) &&
+    isNonNegativeInteger(value['hearthUntilWorldMs']) &&
+    value['hearthUntilWorldMs'] > 0 &&
+    isNonNegativeInteger(value['sequence']) &&
+    value['sequence'] > 0;
 
 export const isChopFirewoodCommand = (value: unknown): value is ChopFirewoodCommand =>
     isRecord(value) &&

@@ -57,26 +57,43 @@ export const fillBottle = ({
     );
 };
 
-export const prepareWater = ({
-    locations,
-    playerId,
-    itemId,
-    tabletId,
-    revision,
-}: {
+type PackedItem = Extract<ItemLocation, { type: 'container' }>;
+type WaterTarget = {
     readonly locations: readonly ItemLocation[];
     readonly playerId: string;
     readonly itemId: string;
-    readonly tabletId: string;
     readonly revision: number;
-}): readonly ItemLocation[] => {
+};
+
+export const findRainBottle = ({
+    locations,
+    playerId,
+    itemId,
+    revision,
+}: WaterTarget): PackedItem | null => {
     const bottle = locations.find(location => location.item.itemId === itemId);
-    if (bottle?.type !== 'container' || bottle.playerId !== playerId) return locations;
+    if (bottle?.type !== 'container' || bottle.playerId !== playerId) return null;
 
     const { item } = bottle;
-    if (item.kind !== 'waterBottle' || item.servings !== 1 || item.isRainwater !== true)
-        return locations;
-    if (item.revision !== revision || !Number.isSafeInteger(revision + 1)) return locations;
+    if (item.kind !== 'waterBottle') return null;
+
+    const isUntreated = item.servings === 1 && item.isRainwater === true;
+    const isCurrent = item.revision === revision && Number.isSafeInteger(revision + 1);
+
+    return isUntreated && isCurrent ? bottle : null;
+};
+
+export const drinkingBottle = (bottle: PackedItem, revision: number): PackedItem => ({
+    ...bottle,
+    item: { kind: 'waterBottle', itemId: bottle.item.itemId, servings: 1, revision: revision + 1 },
+});
+
+export const prepareWater = (
+    input: WaterTarget & { readonly tabletId: string },
+): readonly ItemLocation[] => {
+    const { locations, playerId, tabletId, revision } = input;
+    const bottle = findRainBottle(input);
+    if (bottle === null) return locations;
 
     const tablet = locations.find(location => location.item.itemId === tabletId);
     if (
@@ -90,11 +107,7 @@ export const prepareWater = ({
 
     return locations.map(location => {
         if (location === tablet) return { type: 'consumed', item: consumed };
-        if (location === bottle)
-            return {
-                ...bottle,
-                item: { kind: 'waterBottle', itemId, servings: 1, revision: revision + 1 },
-            };
+        if (location === bottle) return drinkingBottle(bottle, revision);
 
         return location;
     });
