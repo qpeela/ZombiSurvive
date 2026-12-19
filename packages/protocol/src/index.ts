@@ -84,6 +84,7 @@ export {
     isTransferChestCommand,
     isTreatWoundCommand,
     isUseBandageCommand,
+    isYardHearthCommand,
     type LayFoundationCommand,
     type LightHearthCommand,
     type LootRestock,
@@ -100,6 +101,7 @@ export {
     type TransferChestCommand,
     type TreatWoundCommand,
     type UseBandageCommand,
+    type YardHearthCommand,
 } from './pickup.ts';
 export { type InventoryMoveCommand, inventoryVersion, isInventoryMoveCommand } from './pickup.ts';
 export {

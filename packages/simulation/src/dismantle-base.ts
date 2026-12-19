@@ -1,4 +1,10 @@
-import { fenceSettings, inventorySettings, itemDefinitions } from '@zombi-survive/content';
+import {
+    baseSites,
+    fenceSettings,
+    inventorySettings,
+    itemDefinitions,
+    pickupSettings,
+} from '@zombi-survive/content';
 import type {
     BaseWalls,
     InventoryCell,
@@ -11,14 +17,23 @@ import { canReachBed, installedWalls, nearbyWallSections } from './base-walls.ts
 import { playerInventory } from './equipment.ts';
 import { findInventorySpace, inventoryWeightGrams } from './inventory.ts';
 import { canReachChestSlot } from './supply-chest.ts';
+import { distanceBetween } from './zombie-navigation.ts';
 
 type DismantlingPlan =
-    | { readonly refund: 0 | 1; readonly blocked: 'roof' }
+    | { readonly refund: 0 | 1; readonly blocked: 'roof' | 'burning' }
     | { readonly refund: 0; readonly blocked: null }
     | {
           readonly refund: 1;
           readonly blocked:
-              'walls' | 'gate' | 'weight' | 'space' | 'chest' | 'contents' | 'bed' | 'occupied';
+              | 'hearth'
+              | 'walls'
+              | 'gate'
+              | 'weight'
+              | 'space'
+              | 'chest'
+              | 'contents'
+              | 'bed'
+              | 'occupied';
       }
     | { readonly refund: 1; readonly blocked: null; readonly cell: InventoryCell };
 
@@ -27,13 +42,23 @@ export const planDismantling = ({
     walls,
     sectionId,
     items,
+    worldTimeMs,
     isBedOccupied = false,
 }: {
+    readonly worldTimeMs?: number | undefined;
     readonly isBedOccupied?: boolean;
     readonly walls: BaseWalls;
     readonly sectionId: string;
     readonly items: readonly InventoryItem[];
 }): DismantlingPlan | null => {
+    if (sectionId === 'hearth') {
+        const deadline = walls.yard?.hearthUntilWorldMs;
+        if (deadline === undefined || deadline === null || worldTimeMs === undefined) return null;
+        if (deadline > worldTimeMs) return { refund: 0, blocked: 'burning' };
+
+        return { refund: 0, blocked: null };
+    }
+
     if (sectionId === 'bed') {
         if (walls.hasBed !== true) return null;
         if (isBedOccupied) return { refund: 1, blocked: 'occupied' };
@@ -48,6 +73,7 @@ export const planDismantling = ({
         if (walls.sectionIds.length > 0) return { refund: 1, blocked: 'walls' };
         if (walls.chest) return { refund: 1, blocked: 'chest' };
         if (walls.hasBed === true) return { refund: 1, blocked: 'bed' };
+        if (walls.yard?.stones === 'hearth') return { refund: 1, blocked: 'hearth' };
     } else {
         const health = walls.health?.[sectionId];
         if (health === undefined) return null;
@@ -70,8 +96,10 @@ export const dismantleBase = ({
     siteId,
     sectionId,
     locations,
+    worldTimeMs,
     isBedOccupied = false,
 }: {
+    readonly worldTimeMs?: number | undefined;
     readonly isBedOccupied?: boolean;
     readonly player: PlayerMovementState;
     readonly siteId: string;
@@ -82,7 +110,14 @@ export const dismantleBase = ({
     if (walls?.siteId !== siteId) return locations;
 
     const isEntrance = sectionId === 'gate' || sectionId === 'foundation' || sectionId === 'roof';
-    if (sectionId === 'bed') {
+    if (sectionId === 'hearth') {
+        const site = baseSites.find(candidate => candidate.id === siteId);
+        if (
+            site === undefined ||
+            distanceBetween(player.position, site.yardHearth.position) > pickupSettings.rangeMeters
+        )
+            return locations;
+    } else if (sectionId === 'bed') {
         if (!canReachBed(walls, player.position)) return locations;
     } else if (sectionId === 'chest') {
         if (!walls.chest) return locations;
@@ -100,9 +135,14 @@ export const dismantleBase = ({
         walls,
         sectionId,
         isBedOccupied,
+        worldTimeMs,
         items: playerInventory(locations, playerId),
     });
     if (plan === null || plan.blocked !== null) return locations;
+
+    // Removing the unique installation makes its stones available at their source again.
+    if (sectionId === 'hearth')
+        return locations.filter(location => location.type !== 'yard-hearth');
 
     // Keep the original batch IDs. Only the first board of a pair can be reused.
     let returned = false;

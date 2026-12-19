@@ -121,6 +121,7 @@ export type Dismantling = {
 
 const plank = itemDefinitions.plank;
 const partNames = {
+    hearth: 'очаг',
     bed: 'лежанку',
     wall: 'стену',
     gate: 'калитку',
@@ -129,6 +130,8 @@ const partNames = {
     chest: 'сундук',
 };
 const blockedReasons = {
+    hearth: 'Сначала разберите очаг во дворе.',
+    burning: 'Дождитесь угасания огня перед разборкой.',
     bed: 'Сначала разберите лежанку на настиле.',
     occupied: 'Занятую лежанку нельзя разобрать.',
     chest: 'Сначала разберите сундук на настиле.',
@@ -171,7 +174,7 @@ export const roofAssembly = ({
     };
 };
 
-type BasePart = Section | 'chest' | 'bed';
+type BasePart = Section | 'chest' | 'bed' | 'hearth';
 
 const dismantlingTarget = (walls: BaseWalls, section: BasePart): keyof typeof partNames => {
     if (typeof section === 'string') return section;
@@ -186,10 +189,12 @@ export const dismantlingAction = ({
     section,
     baseRevision,
     items,
+    worldTimeMs,
     isBedOccupied = false,
 }: {
     readonly walls: BaseWalls;
     readonly section: BasePart;
+    readonly worldTimeMs?: number;
     readonly isBedOccupied?: boolean;
     readonly baseRevision: number | undefined;
     readonly items: readonly InventoryItem[];
@@ -198,7 +203,7 @@ export const dismantlingAction = ({
 
     const target = dismantlingTarget(walls, section);
     const sectionId = target === 'wall' && typeof section !== 'string' ? section.id : target;
-    const plan = planDismantling({ walls, sectionId, items, isBedOccupied });
+    const plan = planDismantling({ walls, sectionId, items, isBedOccupied, worldTimeMs });
     if (plan === null) return;
 
     const refund = plan.refund === 0 ? 'без возврата' : '+1\u00a0доска';
@@ -212,7 +217,10 @@ export const dismantlingAction = ({
 
     return {
         command: { type: 'dismantle-base', siteId: walls.siteId, sectionId, baseRevision },
-        label: `${target === 'roof' ? 'Снять' : 'Разобрать'} ${partNames[target]} · ${refund}`,
+        label:
+            target === 'hearth'
+                ? 'Разобрать очаг · вернуть камни в россыпь'
+                : `${target === 'roof' ? 'Снять' : 'Разобрать'} ${partNames[target]} · ${refund}`,
         reason: plan.blocked === null ? hint : blockedReasons[plan.blocked],
         disabled: plan.blocked !== null,
     };

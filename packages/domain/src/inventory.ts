@@ -33,6 +33,12 @@ type InstalledPlank = Plank & { readonly durability?: number };
 
 export type ItemLocation =
     | {
+          readonly type: 'yard-hearth';
+          readonly siteId: string;
+          readonly item: Extract<Item, { kind: 'hearthStones' }>;
+          readonly hearthUntilWorldMs: number;
+      }
+    | {
           readonly type: 'bed';
           readonly siteId: string;
           readonly item: Plank;

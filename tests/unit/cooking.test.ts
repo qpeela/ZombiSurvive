@@ -1,4 +1,10 @@
-import { burner, farmstead, hungerSettings, workshopHearth } from '@zombi-survive/content';
+import {
+    baseSites,
+    burner,
+    farmstead,
+    hungerSettings,
+    workshopHearth,
+} from '@zombi-survive/content';
 import { isWorkshopState } from '@zombi-survive/domain';
 import {
     inventoryVersion,
@@ -345,7 +351,58 @@ test('missing fuel, stale or untreated water, expiry and changed ownership prese
     expect(fruit.item.kind).toBe('apple');
 });
 
+const [mill, farm] = baseSites;
+const yardHearth = (hearthUntilWorldMs: number) => ({
+    type: 'yard-hearth' as const,
+    siteId: mill.id,
+    item: mill.stonePile.item,
+    hearthUntilWorldMs,
+});
+
+test('both recipes require the exact site and unexpired ignition even with a hot workshop', () => {
+    const fire = yardHearth(boil.hearthUntilWorldMs);
+    const water = { ...boiling, hearthSiteId: mill.id, locations: [fire, rain] };
+    const stew = {
+        ...batch,
+        hearthSiteId: mill.id,
+        hearthUntilWorldMs: fire.hearthUntilWorldMs,
+        worldTimeMs: water.worldTimeMs,
+        locations: [fire, bottle, potato],
+    };
+    expect(isBoilWaterCommand(water)).toBe(true);
+    expect(isCookCommand(stew)).toBe(true);
+    expect(isCookCommand({ ...command, hearthSiteId: mill.id })).toBe(false);
+    expect(isBoilWaterCommand({ ...water, hearthSiteId: '' })).toBe(false);
+    expect(stepBoiling(water)?.locations[1]?.item).toEqual({ ...bottle.item, revision: 2 });
+    expect(stepCooking(stew)?.locations[2]?.item.kind).toBe('potato-stew');
+    for (const change of [
+        { hearthSiteId: farm.id },
+        { worldTimeMs: fire.hearthUntilWorldMs },
+        { hearthUntilWorldMs: fire.hearthUntilWorldMs + 3000 },
+    ]) {
+        expect(stepCooking({ ...stew, ...change })).toBeNull();
+        expect(stepBoiling({ ...water, ...change })).toBeNull();
+    }
+    const replacement = yardHearth(fire.hearthUntilWorldMs + 3000);
+    expect(stepBoiling({ ...water, locations: [replacement, rain] })).toBeNull();
+    expect(stepCooking({ ...stew, locations: [replacement, bottle, potato] })).toBeNull();
+});
+
 describe.each([
+    {
+        action: { ...stewCommand, hearthSiteId: mill.id },
+        site: mill.yardHearth,
+        ingredients: [...batch.locations, yardHearth(stewCommand.hearthUntilWorldMs)],
+        kitchen: workshop,
+        ticks: workshopHearth.cookTicks,
+    },
+    {
+        action: { ...boil, hearthSiteId: mill.id },
+        site: mill.yardHearth,
+        ingredients: [...boiling.locations, yardHearth(boil.hearthUntilWorldMs)],
+        kitchen: workshop,
+        ticks: workshopHearth.boilTicks,
+    },
     {
         action: stewCommand,
         site: workshopHearth,
@@ -367,7 +424,7 @@ describe.each([
         kitchen: boiling.workshop,
         ticks: workshopHearth.boilTicks,
     },
-])('$action.type · $action.itemId', ({ action, site, ingredients, kitchen, ticks }) => {
+])('$action.itemId @ $site.position.yMeters', ({ action, site, ingredients, kitchen, ticks }) => {
     const chunks = loadWorldChunks({ positions: [site.position], previousChunks: [] });
     test.each(['movement', 'damage', 'cancel', 'disconnect', 'distance'])(
         'stops on %s and rejects replay',

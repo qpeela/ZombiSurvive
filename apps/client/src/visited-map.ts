@@ -24,21 +24,36 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const pointSites = [deadwood, sawmill, workshopHearth, forestSpring, ...baseSites].map(site => ({
-    id: site.id,
-    name: site.name,
-    chunkX: chunkCoordinate(site.position.xMeters),
-    chunkY: chunkCoordinate(site.position.yMeters),
-    floor:
-        'floor' in site
-            ? site.floor
-            : {
-                  minXMeters: site.position.xMeters - pickupSettings.rangeMeters,
-                  minYMeters: site.position.yMeters - pickupSettings.rangeMeters,
-                  widthMeters: 2 * pickupSettings.rangeMeters,
-                  heightMeters: 2 * pickupSettings.rangeMeters,
-              },
-}));
+// Keep visited places in exploration history even after a move. They are not live fire indicators.
+const yards = baseSites.flatMap(({ id, stonePile, yardHearth }) => {
+    const where = id === 'sawmill-site' ? 'у лесопилки' : 'у хутора';
+
+    return [
+        {
+            id: stonePile.item.itemId,
+            name: `Россыпь камней ${where}`,
+            position: stonePile.position,
+        },
+        { ...yardHearth, name: `Место для очага ${where}` },
+    ];
+});
+const pointSites = [deadwood, sawmill, workshopHearth, forestSpring, ...baseSites, ...yards].map(
+    site => ({
+        id: site.id,
+        name: site.name,
+        chunkX: chunkCoordinate(site.position.xMeters),
+        chunkY: chunkCoordinate(site.position.yMeters),
+        floor:
+            'floor' in site
+                ? site.floor
+                : {
+                      minXMeters: site.position.xMeters - pickupSettings.rangeMeters,
+                      minYMeters: site.position.yMeters - pickupSettings.rangeMeters,
+                      widthMeters: 2 * pickupSettings.rangeMeters,
+                      heightMeters: 2 * pickupSettings.rangeMeters,
+                  },
+    }),
+);
 const entrySites = [groceryStore, farmstead, ...residentialStreet, ...pointSites];
 const mapLandmarks = [...worldLandmarks, ...pointSites];
 const isInside = (
@@ -183,6 +198,18 @@ export const createVisitedMap = ({
                     const isAboveWorkshop =
                         landmark.id === workshopHearth.id && pixelsPerMeter === 1;
                     const labelTop = isAboveWorkshop ? y - 11 : y - 4;
+                    if (yards.some(site => site.id === landmark.id)) {
+                        const isPile = baseSites.some(
+                            site => site.stonePile.item.itemId === landmark.id,
+                        );
+                        const text = isPile ? 'Камни' : 'Очаг';
+                        const left = isPile ? x - context.measureText(text).width : x;
+                        const below = y + floor.heightMeters * pixelsPerMeter + 11;
+                        context.strokeText(text, left, below);
+                        context.fillText(text, left, below);
+                        continue;
+                    }
+
                     if (baseSites.some(site => site.id === landmark.id)) {
                         const right = x + floor.widthMeters * pixelsPerMeter + 4;
                         const centerY = y + (floor.heightMeters * pixelsPerMeter) / 2;

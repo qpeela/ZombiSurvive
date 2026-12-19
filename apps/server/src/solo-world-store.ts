@@ -14,6 +14,7 @@ import {
     workbench,
     workshopCrate,
     workshopDoor,
+    workshopHearth,
     workshopRation,
     worldGenerationSettings,
 } from '@zombi-survive/content';
@@ -488,6 +489,13 @@ export class SoloWorldStore {
                 ],
             );
             for (const location of this.initialItemLocations) {
+                if (
+                    location.type === 'yard-hearth' &&
+                    location.hearthUntilWorldMs - this.initialWorldTimeMs >
+                        workshopHearth.burnDurationMs
+                )
+                    throw new Error('Invalid yard hearth clock.');
+
                 if (
                     location.type === 'planted' &&
                     (location.wateredAtWorldMs ?? location.plantedAtWorldMs) >

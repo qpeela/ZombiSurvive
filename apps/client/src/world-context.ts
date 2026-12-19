@@ -17,9 +17,11 @@ import {
     roofCost,
 } from './base-site';
 import type { LootSource } from './loot-highlight';
+import type { YardAction } from './yard-hearth';
 
 export type WorldContextSource =
     | (LootSource & { readonly dismantling?: Dismantling | undefined })
+    | YardAction
     | (BedAction & { readonly id: string })
     | {
           readonly kind: 'build-chest';
@@ -97,6 +99,9 @@ const actionLabels = {
     'saw-firewood': 'Распилить 1 связку дров',
     'harvest-potato': 'Собрать картофель',
     'light-hearth': 'Разжечь очаг · 1 связка',
+    'light-yard-hearth': 'Разжечь очаг · 1 связка',
+    'gather-stones': `Собрать камни · ${String(itemDefinitions.hearthStones.weightGrams)} г`,
+    'build-hearth': 'Сложить очаг из камней',
     'cancel-chopping': 'Прервать заготовку',
     'install-barricade': 'Установить баррикаду · 1 комплект',
     'remove-barricade': 'Снять баррикаду без возврата',

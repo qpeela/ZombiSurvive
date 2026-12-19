@@ -20,7 +20,18 @@ import type {
 
 import { distanceBetween } from './zombie-navigation.ts';
 
-/** Project the durable wood locations into the small snapshot used for movement. */
+type Yard = NonNullable<BaseWalls['yard']>;
+
+const stonesLocation = (location: ItemLocation): Yard['stones'] => {
+    if (location.type === 'container') return 'pack';
+    if (location.type === 'corpse') return 'corpse';
+    if (location.type === 'storage')
+        return location.storageId === supplyChest.id ? 'chest' : 'crate';
+
+    return 'pile';
+};
+
+/** Project the durable building locations into the small snapshot used for movement. */
 export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | undefined => {
     const deck = locations.filter(location => location.type === 'foundation');
     const siteId = deck[0]?.siteId;
@@ -30,12 +41,18 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     const sectionIds: string[] = [];
     let roofPlanks = 0;
     let bedPlanks = 0;
+    const pileId = baseSites.find(site => site.id === siteId)?.stonePile.item.itemId;
+    let stones: Yard['stones'] = 'pile';
+    let hearthUntilWorldMs: number | null = null;
     let chestSlot: ChestSlot | undefined;
     let count = 0;
     const health: Record<string, number> = {};
     let damagedPlanks: Record<string, string> | undefined;
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
+        if (location.item.itemId === pileId) stones = stonesLocation(location);
+        if (location.type === 'yard-hearth' && location.siteId === siteId)
+            hearthUntilWorldMs = location.hearthUntilWorldMs;
         if (location.type === 'bed' && location.siteId === siteId) bedPlanks++;
         if (location.type === 'chest' && location.siteId === siteId) chestSlot = location.slot;
         if (location.type === 'storage' && location.storageId === supplyChest.id) count++;
@@ -70,6 +87,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         health,
         hasRoof,
         hasBed: bedPlanks === baseBed.planks,
+        yard: { hearthUntilWorldMs, stones: hearthUntilWorldMs === null ? stones : 'hearth' },
         chest,
         ...(damagedPlanks && { damagedPlanks }),
     };

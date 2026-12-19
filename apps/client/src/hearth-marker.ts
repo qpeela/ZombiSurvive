@@ -7,6 +7,8 @@ export const createHearthMarker = (
 ): {
     readonly root: GameObjects.Container;
     readonly label: GameObjects.Text;
+    readonly slot: GameObjects.Graphics;
+    readonly stones: GameObjects.Graphics;
     readonly glow: GameObjects.Graphics;
     readonly flame: GameObjects.Graphics;
 } => {
@@ -17,6 +19,15 @@ export const createHearthMarker = (
         .fillCircle(0, 0, radius)
         .fillCircle(0, 0, radius * 0.7)
         .fillCircle(0, 0, radius * 0.45);
+    const slot = scene.add
+        .graphics()
+        .fillStyle(0x132222, 0.75)
+        .fillEllipse(0, 0, 34, 22)
+        .lineStyle(2, 0x9bd5c3)
+        .strokeEllipse(0, 0, 34, 22)
+        .lineBetween(-5, 0, 5, 0)
+        .lineBetween(0, -5, 0, 5)
+        .setVisible(false);
     const stones = scene.add.graphics().fillStyle(0x231e19).fillEllipse(0, 2, 36, 24);
     for (const [x, y] of [
         [-14, 0],
@@ -64,7 +75,43 @@ export const createHearthMarker = (
             backgroundColor: '#29221b',
         })
         .setOrigin(0.5);
-    const root = scene.add.container(0, 0, [glow, stones, flame, label]).setVisible(false);
+    const root = scene.add.container(0, 0, [glow, slot, stones, flame, label]).setVisible(false);
 
-    return { root, label, glow, flame };
+    return { root, label, slot, stones, glow, flame };
+};
+
+export const createStoneMarker = (
+    scene: Scene,
+): {
+    readonly root: GameObjects.Container;
+    readonly label: GameObjects.Text;
+} => {
+    const rocks = scene.add.graphics().fillStyle(0x15211d, 0.7).fillEllipse(0, 4, 36, 16);
+    for (const [x, y] of [
+        [-12, 0],
+        [-4, -5],
+        [5, -4],
+        [11, 3],
+        [-7, 6],
+        [3, 5],
+    ] as const) {
+        rocks
+            .fillStyle(0x383c3e)
+            .fillRect(x - 5, y - 2, 10, 7)
+            .fillStyle(0x92948c)
+            .fillRect(x - 4, y - 3, 8, 6)
+            .fillStyle(0xdcd3b3)
+            .fillRect(x - 3, y - 3, 5, 2);
+    }
+
+    const label = scene.add
+        .text(0, -27, 'Камни', {
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            color: '#ffe1a3',
+            backgroundColor: '#29221b',
+        })
+        .setOrigin(0.5);
+
+    return { root: scene.add.container(0, 0, [rocks, label]).setVisible(false), label };
 };

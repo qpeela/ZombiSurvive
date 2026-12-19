@@ -60,6 +60,7 @@ import {
     isFoodSpoiled,
     isWarmedByHearth,
     nearbyWallSections,
+    nearbyYardFire,
     placeInventoryItem,
     repairAmount,
     sawFirewood,
@@ -107,6 +108,7 @@ import { createWorldConnection } from './world-connection';
 import { createWorldContext, isInstalledFence, type WorldContextSource } from './world-context';
 import { createWorldHud } from './world-hud';
 import { createWorldSession } from './world-session';
+import { yardActions } from './yard-hearth';
 
 const profileForm = document.querySelector<HTMLFormElement>('#player-profile');
 const displayName = document.querySelector<HTMLInputElement>('#display-name');
@@ -429,8 +431,17 @@ const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
 const isAtSawmill = (position: WorldPosition): boolean =>
     scene.hasSawmill && isWithinPickupRange(position, sawmill.position);
-const isAtHearth = (position: WorldPosition): boolean =>
-    lastMovement?.workshop !== undefined && isWithinPickupRange(position, workshopHearth.position);
+const localHearth = (
+    position: WorldPosition | null,
+): {
+    readonly position: WorldPosition;
+    readonly hearthUntilWorldMs: number;
+    readonly hearthSiteId?: string;
+} =>
+    nearbyYardFire(scene.baseWalls, position) ?? {
+        position: workshopHearth.position,
+        hearthUntilWorldMs: lastMovement?.workshop?.hearthUntilWorldMs ?? 0,
+    };
 const isAtSpring = (position: WorldPosition): boolean =>
     lastMovement?.workshop !== undefined && isWithinPickupRange(position, forestSpring.position);
 const visitedPoint = (position: WorldPosition): string | null => {
@@ -441,7 +452,18 @@ const visitedPoint = (position: WorldPosition): string | null => {
     if (isAtSawmill(position)) return sawmill.id;
     if (isAtSpring(position)) return forestSpring.id;
 
-    return isAtHearth(position) ? workshopHearth.id : null;
+    if (scene.baseWalls?.yard !== undefined) {
+        const yard = baseSites.find(site => site.id === scene.baseWalls?.siteId);
+        if (yard !== undefined) {
+            if (isWithinPickupRange(position, yard.yardHearth.position)) return yard.yardHearth.id;
+            if (isWithinPickupRange(position, yard.stonePile.position))
+                return yard.stonePile.item.itemId;
+        }
+    }
+
+    if (lastMovement?.workshop === undefined) return null;
+
+    return isWithinPickupRange(position, workshopHearth.position) ? workshopHearth.id : null;
 };
 const firewoodId = (): string | undefined =>
     inventoryItems.find(item => item.kind === 'firewood')?.itemId;
@@ -457,8 +479,8 @@ const sawingReason = (itemId: string | undefined): string | null => {
 
     return `Освободите место для обеих досок · каждая ${String(columns)} × ${String(rows)}. Место связки учтено.`;
 };
-const hearthReason = (): string | null => {
-    const remaining = hearthRemainingMs(lastMovement?.workshop, confirmedWorldTimeMs);
+const hearthReason = (hearthUntilWorldMs: number): string | null => {
+    const remaining = hearthRemainingMs({ hearthUntilWorldMs }, confirmedWorldTimeMs);
     if (remaining > 0) {
         const status = `Очаг греет ещё ${String(Math.ceil(remaining / 60_000))} мин`;
         if (cookingItem?.kind === 'potato') return `Варится похлёбка… · ${status}`;
@@ -563,11 +585,16 @@ const repairActions = (item: InventoryItem): readonly InventoryContextAction[] =
     ];
 };
 
-const hearthCookingReason = (hearthUntilWorldMs: number): string | null => {
+const hearthCookingReason = ({
+    position,
+    hearthUntilWorldMs,
+}: ReturnType<typeof localHearth>): string | null => {
     if (cookingItem !== undefined) return 'Готовка уже идёт.';
-    if (confirmedPosition === null || !isAtHearth(confirmedPosition))
-        return 'Подойдите к очагу справа от навеса.';
-    if (!canReachLoot(confirmedPosition, workshopHearth.position)) return 'Путь к очагу перекрыт.';
+    if (confirmedPosition === null || !isWithinPickupRange(confirmedPosition, position))
+        return scene.baseWalls?.yard?.stones !== 'hearth'
+            ? 'Подойдите к очагу справа от навеса.'
+            : 'Подойдите к очагу во дворе или у мастерской.';
+    if (!canReachLoot(confirmedPosition, position)) return 'Путь к очагу перекрыт.';
     if (hearthUntilWorldMs <= confirmedWorldTimeMs) return 'Разожгите очаг одной связкой дров.';
 
     return null;
@@ -591,13 +618,9 @@ const cookingAction = ({
     kind,
 }: Extract<InventoryItem, { kind: 'apple' | 'potato' }>): InventoryContextAction => {
     const isPotato = kind === 'potato';
-    const hearthUntilWorldMs = isPotato
-        ? (lastMovement?.workshop?.hearthUntilWorldMs ?? 0)
-        : undefined;
-    const sourceReason =
-        hearthUntilWorldMs === undefined
-            ? burnerCookingReason()
-            : hearthCookingReason(hearthUntilWorldMs);
+    const hearth = isPotato ? localHearth(confirmedPosition) : undefined;
+    const sourceReason = hearth === undefined ? burnerCookingReason() : hearthCookingReason(hearth);
+    const hearthSiteId = hearth?.hearthSiteId;
     const water = inventoryItems.find(item => {
         if (item.kind !== 'waterBottle') return false;
 
@@ -607,7 +630,7 @@ const cookingAction = ({
     const waterReason = water === undefined ? 'Нужна бутылка питьевой воды.' : null;
 
     return {
-        id: `cook-${water?.itemId ?? ''}-${String(revision)}-${String(hearthUntilWorldMs ?? 0)}`,
+        id: `cook-${water?.itemId ?? ''}-${String(revision)}-${hearthSiteId ?? ''}-${String(hearth?.hearthUntilWorldMs ?? 0)}`,
         label: isPotato ? 'Сварить картофельную похлёбку' : 'Сварить яблочную похлёбку',
         confirmation: isPotato
             ? 'Потратить картофелину и порцию питьевой воды'
@@ -620,22 +643,29 @@ const cookingAction = ({
                 itemId,
                 bottleId: water.itemId,
                 revision,
-                ...(hearthUntilWorldMs === undefined ? {} : { hearthUntilWorldMs }),
+                ...(hearth === undefined ? {} : { hearthUntilWorldMs: hearth.hearthUntilWorldMs }),
+                ...(hearthSiteId === undefined ? {} : { hearthSiteId }),
             });
         },
     };
 };
 
 const boilingAction = (itemId: string, revision: number): InventoryContextAction => {
-    const hearthUntilWorldMs = lastMovement?.workshop?.hearthUntilWorldMs ?? 0;
+    const hearth = localHearth(confirmedPosition);
+    const { hearthUntilWorldMs, hearthSiteId } = hearth;
 
     return {
-        id: `boil-${String(revision)}-${String(hearthUntilWorldMs)}`,
+        id: `boil-${String(revision)}-${hearthSiteId ?? ''}-${String(hearthUntilWorldMs)}`,
         label: 'Вскипятить на очаге',
-        unavailable: hearthCookingReason(hearthUntilWorldMs),
+        unavailable: hearthCookingReason(hearth),
         run: () => {
             if (lifeState === 'alive')
-                connection.boilWater({ itemId, revision, hearthUntilWorldMs });
+                connection.boilWater({
+                    itemId,
+                    revision,
+                    hearthUntilWorldMs,
+                    ...(hearthSiteId === undefined ? {} : { hearthSiteId }),
+                });
         },
     };
 };
@@ -1168,14 +1198,20 @@ const updatePickup = (): void => {
         if (sawmillLabel.textContent !== message) sawmillLabel.textContent = message;
     }
 
+    const hearth = localHearth(confirmedPosition);
+    const isNear =
+        lastMovement?.workshop !== undefined &&
+        isWithinPickupRange(confirmedPosition, hearth.position);
     const isWarm = isWarmedByHearth({
+        walls: scene.baseWalls,
         workshop: lastMovement?.workshop,
         position: confirmedPosition,
         worldTimeMs: confirmedWorldTimeMs,
     });
-    hearthLabel.hidden = lifeState !== 'alive' || (!isWarm && !isAtHearth(confirmedPosition));
+    hearthLabel.hidden = lifeState !== 'alive' || (!isWarm && !isNear);
     if (!hearthLabel.hidden) {
-        const message = hearthReason() ?? 'Очаг · E — разжечь одной связкой';
+        const message =
+            hearthReason(hearth.hearthUntilWorldMs) ?? 'Очаг · E — разжечь одной связкой';
         if (hearthLabel.textContent !== message) hearthLabel.textContent = message;
     }
 
@@ -1284,6 +1320,15 @@ const worldContext = createWorldContext({
                 const boards = carriedPlanks();
                 const plankId = boards[0]?.itemId;
                 const rest = lastHealth?.rest;
+                targets.push(
+                    ...yardActions({
+                        walls,
+                        baseRevision,
+                        items: inventoryItems,
+                        worldTimeMs: confirmedWorldTimeMs,
+                        ignitionReason: hearthReason(walls.yard?.hearthUntilWorldMs ?? 0),
+                    }),
+                );
                 const bed = bedAction({
                     walls,
                     boards,
@@ -1496,7 +1541,12 @@ const worldContext = createWorldContext({
                 reason = choppingReason();
             } else if (source.kind === 'saw-firewood') {
                 reason = sawingReason(source.itemId);
-            } else if (source.kind === 'build-bed') {
+            } else if (
+                source.kind === 'build-bed' ||
+                source.kind === 'gather-stones' ||
+                source.kind === 'build-hearth' ||
+                source.kind === 'light-yard-hearth'
+            ) {
                 reason = source.blockedReason;
             } else if (source.kind === 'build-chest') {
                 if (source.command.plankIds.length < supplyChest.planks)
@@ -1517,7 +1567,7 @@ const worldContext = createWorldContext({
                             ? 'Нужна 1 доска в рюкзаке для установки калитки.'
                             : 'Нужна 1 доска в рюкзаке.';
             } else if (source.kind === 'light-hearth') {
-                reason = hearthReason();
+                reason = hearthReason(source.revision);
             } else if (isDoor && workshop?.doorHealth === 0) {
                 reason = 'Проход свободен. Закрыть дверь нельзя.';
             } else if (isDoor && (workshop?.barricadeHealth ?? 0) > 0) {
@@ -1560,6 +1610,12 @@ const worldContext = createWorldContext({
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'build-chest') connection.buildChest(source.command);
+        else if (
+            kind === 'gather-stones' ||
+            kind === 'build-hearth' ||
+            kind === 'light-yard-hearth'
+        )
+            connection.changeYardHearth(source.command);
         else if (kind === 'build-bed') connection.buildBed(source.command);
         else if (kind === 'bed') connection.sendRest('sleep', source.base);
         else if (kind === 'bench') connection.sendRest('rest-at-bench');

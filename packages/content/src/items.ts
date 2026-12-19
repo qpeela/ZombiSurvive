@@ -11,6 +11,7 @@ export const inventorySettings = Object.freeze({ columns: 4, rows: 3, maxWeightG
 export const ammoSettings = Object.freeze({ stackQuantity: 8, roundWeightGrams: 12 });
 
 export const itemDefinitions = Object.freeze({
+    hearthStones: Object.freeze({ name: 'Камни для очага', columns: 1, rows: 1, weightGrams: 300 }),
     firewood: Object.freeze({ name: 'Связка дров', columns: 2, rows: 1, weightGrams: 600 }),
     plank: Object.freeze({ name: 'Доска', columns: 2, rows: 1, weightGrams: 250 }),
     ammo9mm: Object.freeze({ name: 'Патроны 9 мм', columns: 1, rows: 1, weightGrams: 12 }),
