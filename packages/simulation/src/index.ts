@@ -1,5 +1,7 @@
 export { craftBandage, firstAidLevel, useBandage } from './bandage.ts';
 export {
+    baseSleepThreat,
+    canReachBed,
     hasRoofSupports,
     installedWalls,
     nearbyWallSections,
@@ -29,6 +31,7 @@ export {
 } from './equipment.ts';
 export { type FenceWindups, stepFenceAttacks } from './fence-attack.ts';
 export {
+    buildBed,
     buildChest,
     buildRoof,
     buildWall,

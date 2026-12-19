@@ -1,10 +1,14 @@
 import type { ChestSlot } from './inventory.ts';
 
+export type BaseSleepThreat = 'roof' | 'perimeter' | 'gate';
+
 export type BaseWalls = {
     readonly siteId: string;
     readonly sectionIds: readonly string[];
     /** Absent on older hosts. A breach disables shelter without uninstalling the roof. */
     readonly hasRoof?: boolean;
+    /** Absent on older hosts. The bed stays on the deck even without a roof. */
+    readonly hasBed?: boolean;
     /** Absent on older hosts. A null value offers both sites on this deck. */
     readonly chest?: { readonly slot: ChestSlot; readonly count: number } | null;
     /** Installed section IDs and 'gate'. Absent on hosts without fence damage. */

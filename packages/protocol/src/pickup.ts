@@ -65,6 +65,9 @@ export type BuildRoofCommand = Omit<LayFoundationCommand, 'type' | 'baseRevision
     readonly type: 'build-roof';
     readonly baseRevision: number;
 };
+export type BuildBedCommand = Omit<BuildRoofCommand, 'type'> & {
+    readonly type: 'build-bed';
+};
 export type BuildChestCommand = Omit<BuildRoofCommand, 'type'> & {
     readonly type: 'build-chest';
     readonly slot: ChestSlot;
@@ -399,6 +402,12 @@ export const isLayFoundationCommand = (value: unknown): value is LayFoundationCo
 export const isBuildRoofCommand = (value: unknown): value is BuildRoofCommand =>
     isRecord(value) &&
     value['type'] === 'build-roof' &&
+    value['baseRevision'] !== undefined &&
+    hasBoardPair(value);
+
+export const isBuildBedCommand = (value: unknown): value is BuildBedCommand =>
+    isRecord(value) &&
+    value['type'] === 'build-bed' &&
     value['baseRevision'] !== undefined &&
     hasBoardPair(value);
 

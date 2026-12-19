@@ -41,5 +41,5 @@ export { defaultDisplayName, displayNameMaxLength, isDisplayName } from './playe
 export { isMeleeWeaponId, isWeaponId, type MeleeWeaponId, type WeaponId } from './weapon.ts';
 export { isWorkshopState, type WorkshopAction, type WorkshopState } from './workshop.ts';
 export type { TerrainKind, TerrainTile, WorldChunk, WorldChunkKey } from './world-chunk.ts';
-export type { BaseWalls, WorldObstacle } from './world-obstacle.ts';
+export type { BaseSleepThreat, BaseWalls, WorldObstacle } from './world-obstacle.ts';
 export type { ZombieState } from './zombie.ts';

@@ -1,19 +1,33 @@
 import {
+    baseBed,
     type BaseSite,
     baseSites,
     fenceSettings,
     foundation,
     itemDefinitions,
     pickupSettings,
+    restSettings,
     roofSettings,
 } from '@zombi-survive/content';
-import type { BaseWalls, InventoryItem, WorldPosition } from '@zombi-survive/domain';
 import type {
+    BaseSleepThreat,
+    BaseWalls,
+    InventoryItem,
+    WorldPosition,
+} from '@zombi-survive/domain';
+import type {
+    BaseSleepTarget,
+    BuildBedCommand,
     BuildRoofCommand,
     DismantleBaseCommand,
     RepairFenceCommand,
 } from '@zombi-survive/protocol';
-import { hasRoofSupports, overlapsObstacle, planDismantling } from '@zombi-survive/simulation';
+import {
+    baseSleepThreat,
+    hasRoofSupports,
+    overlapsObstacle,
+    planDismantling,
+} from '@zombi-survive/simulation';
 import type { GameObjects, Scene } from 'phaser';
 
 import { isWithinPickupRange } from './nearby-loot.js';
@@ -107,6 +121,7 @@ export type Dismantling = {
 
 const plank = itemDefinitions.plank;
 const partNames = {
+    bed: 'лежанку',
     wall: 'стену',
     gate: 'калитку',
     foundation: 'основание',
@@ -114,6 +129,8 @@ const partNames = {
     chest: 'сундук',
 };
 const blockedReasons = {
+    bed: 'Сначала разберите лежанку на настиле.',
+    occupied: 'Занятую лежанку нельзя разобрать.',
     chest: 'Сначала разберите сундук на настиле.',
     contents: 'Перед разборкой заберите все вещи из сундука.',
     roof: 'Сначала снимите крышу у южного входа.',
@@ -154,11 +171,10 @@ export const roofAssembly = ({
     };
 };
 
-const dismantlingTarget = (
-    walls: BaseWalls,
-    section: Section | 'chest',
-): keyof typeof partNames => {
-    if (section === 'chest') return 'chest';
+type BasePart = Section | 'chest' | 'bed';
+
+const dismantlingTarget = (walls: BaseWalls, section: BasePart): keyof typeof partNames => {
+    if (typeof section === 'string') return section;
     if (!section.isEntrance) return 'wall';
     if (walls.hasRoof === true) return 'roof';
 
@@ -170,17 +186,19 @@ export const dismantlingAction = ({
     section,
     baseRevision,
     items,
+    isBedOccupied = false,
 }: {
     readonly walls: BaseWalls;
-    readonly section: Section | 'chest';
+    readonly section: BasePart;
+    readonly isBedOccupied?: boolean;
     readonly baseRevision: number | undefined;
     readonly items: readonly InventoryItem[];
 }): Dismantling | undefined => {
     if (baseRevision === undefined) return;
 
     const target = dismantlingTarget(walls, section);
-    const sectionId = target === 'wall' && section !== 'chest' ? section.id : target;
-    const plan = planDismantling({ walls, sectionId, items });
+    const sectionId = target === 'wall' && typeof section !== 'string' ? section.id : target;
+    const plan = planDismantling({ walls, sectionId, items, isBedOccupied });
     if (plan === null) return;
 
     const refund = plan.refund === 0 ? 'без возврата' : '+1\u00a0доска';
@@ -197,6 +215,86 @@ export const dismantlingAction = ({
         label: `${target === 'roof' ? 'Снять' : 'Разобрать'} ${partNames[target]} · ${refund}`,
         reason: plan.blocked === null ? hint : blockedReasons[plan.blocked],
         disabled: plan.blocked !== null,
+    };
+};
+
+export const sleepDuration = `${String(restSettings.sleepDurationWorldMs / 60_000)} игровых минут`;
+export const bedCost = `Собрать лежанку · ${String(baseBed.planks)}\u00a0доски (${String(baseBed.planks * plank.weightGrams)}\u00a0г)`;
+const sleepReasons: Record<BaseSleepThreat, string> = {
+    roof: 'Для сна нужна крыша.',
+    perimeter: 'Восстановите ограду и калитку.',
+    gate: 'Перед сном закройте калитку.',
+};
+
+export type BedAction =
+    | {
+          readonly kind: 'build-bed';
+          readonly command: Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>;
+          readonly blockedReason: string | null;
+      }
+    | {
+          readonly kind: 'bed';
+          readonly base?: BaseSleepTarget;
+          readonly dismantling?: Dismantling | undefined;
+          readonly blockedReason?: string | null;
+      };
+
+export const bedAction = ({
+    walls,
+    baseRevision,
+    boards,
+    items,
+    isBedOccupied,
+}: {
+    readonly walls: BaseWalls;
+    readonly baseRevision: number | undefined;
+    readonly boards: readonly InventoryItem[];
+    readonly items: readonly InventoryItem[];
+    readonly isBedOccupied: boolean;
+}): (BedAction & { id: string; label: string; position: WorldPosition }) | undefined => {
+    const { hasBed, siteId } = walls;
+    if (hasBed === undefined || baseRevision === undefined) return;
+    if (!hasBed && walls.hasRoof !== true) return;
+
+    const site = baseSites.find(candidate => candidate.id === siteId);
+    if (site === undefined) return;
+
+    const id = `${siteId}:bed:${String(baseRevision)}`;
+    const position = site.bedPosition;
+    const base = { siteId, baseRevision };
+    if (hasBed) {
+        const threat = baseSleepThreat(walls);
+
+        return {
+            kind: 'bed',
+            id,
+            position,
+            label: `Лежанка · ${sleepDuration}`,
+            base,
+            blockedReason: threat === null ? null : sleepReasons[threat],
+            dismantling: dismantlingAction({
+                walls,
+                section: 'bed',
+                items,
+                baseRevision,
+                isBedOccupied,
+            }),
+        };
+    }
+
+    const plankIds = boards.slice(0, baseBed.planks).map(board => board.itemId);
+    let blockedReason = null;
+    if (!hasRoofSupports(walls)) blockedReason = sleepReasons.perimeter;
+    else if (plankIds.length < baseBed.planks)
+        blockedReason = `Для лежанки нужны ${String(baseBed.planks)} доски в рюкзаке.`;
+
+    return {
+        kind: 'build-bed',
+        id: `${id}:${plankIds.join(',')}`,
+        position,
+        label: 'Спальное место под крышей',
+        command: { type: 'build-bed', ...base, plankIds },
+        blockedReason,
     };
 };
 
@@ -399,6 +497,7 @@ const drawCracks = (
 
 type Deck = {
     readonly site: BaseSite;
+    readonly bed: 'built' | 'slot' | undefined;
     readonly chestSlots: readonly BaseSite['chestSlots'][number][];
     readonly hasChest: boolean;
     readonly roof: 'dry' | 'breached' | undefined;
@@ -408,6 +507,48 @@ type Deck = {
     readonly isEntranceVisible: boolean;
     readonly isGateOpen: boolean | undefined;
     readonly hint: Section | undefined;
+};
+
+const drawBed = (drawing: GameObjects.Graphics, deck: Deck, scale: number): void => {
+    const { bed, site } = deck;
+    if (bed === undefined) return;
+
+    const x = Math.round(site.bedPosition.xMeters * scale);
+    const y = Math.round(site.bedPosition.yMeters * scale);
+    if (bed === 'slot') {
+        drawing
+            .fillStyle(0x132222, 0.75)
+            .fillRect(x - 18, y - 10, 36, 20)
+            .lineStyle(2, 0x9bd5c3)
+            .strokeRect(x - 18, y - 10, 36, 20)
+            .strokeRect(x - 14, y - 6, 6, 12)
+            .lineBetween(x - 1, y, x + 9, y)
+            .lineBetween(x + 4, y - 5, x + 4, y + 5);
+        return;
+    }
+
+    drawing
+        .fillStyle(0x1d1613, 0.7)
+        .fillRect(x - 18, y - 8, 38, 22)
+        .fillStyle(0x2d1f18)
+        .fillRect(x - 19, y - 11, 38, 23)
+        .fillStyle(0xc98951)
+        .fillRect(x - 17, y - 9, 34, 19)
+        .fillStyle(0x52392b)
+        .fillRect(x - 14, y - 7, 28, 16)
+        .fillStyle(0xdcd4b3)
+        .fillRect(x - 13, y - 6, 7, 12)
+        .fillStyle(0xfff0cf)
+        .fillRect(x - 12, y - 6, 5, 3)
+        .fillStyle(0x386069)
+        .fillRect(x - 5, y - 8, 19, 16)
+        .fillStyle(0x6bb2af)
+        .fillRect(x - 5, y - 8, 19, 12)
+        .fillStyle(0xc9e7ce)
+        .fillRect(x - 5, y - 8, 3, 14)
+        .fillRect(x + 1, y - 8, 11, 2)
+        .fillStyle(0x4e8888)
+        .fillRect(x + 5, y, 9, 2);
 };
 
 const drawChest = (
@@ -527,6 +668,7 @@ const drawDeck = (drawing: GameObjects.Graphics, deck: Deck, scale: number): voi
     }
 
     if (deck.roof !== undefined) drawRoof(drawing, deck, scale);
+    drawBed(drawing, deck, scale);
     for (const slot of deck.chestSlots) drawChest(drawing, slot.position, scale, deck.hasChest);
 
     for (const section of site.sections) {
@@ -589,6 +731,12 @@ export const createBaseSiteMarker = (
     let signature = '';
     let summary = '';
 
+    // The bed hint sits outside the cutaway, in the shadow cast by the roof supports.
+    const setBedHintDepth = (isBed: boolean): void => {
+        const depth = isBed ? 12 : 0;
+        if (label.depth !== depth) label.setDepth(depth);
+    };
+
     return {
         hide: () => {
             stake.setVisible(false);
@@ -596,6 +744,7 @@ export const createBaseSiteMarker = (
             drawing.setVisible(false);
         },
         showStake: (site, player, isTaken) => {
+            setBedHintDepth(false);
             const x = 480 + site.position.xMeters * scale;
             const y = 270 + site.position.yMeters * scale;
             const hint = isTaken ? 'Основание уже уложено · E' : 'E · Осмотреть площадку';
@@ -619,19 +768,27 @@ export const createBaseSiteMarker = (
             const distance = (point: WorldPosition) =>
                 Math.hypot(point.xMeters - player.xMeters, point.yMeters - player.yMeters);
             const chest = deck.chestSlots.find(slot => isWithinPickupRange(player, slot.position));
-            if (
-                chest !== undefined &&
-                (hint === undefined || distance(chest.position) <= distance(hint.position))
-            ) {
-                const offset = player.yMeters <= chest.position.yMeters + 0.4 ? 25 : -26;
+            const bedDistance = deck.bed === undefined ? Infinity : distance(site.bedPosition);
+            const chestDistance = chest === undefined ? Infinity : distance(chest.position);
+            const furnitureDistance = Math.min(bedDistance, chestDistance);
+            const inRange = furnitureDistance <= pickupSettings.rangeMeters;
+            const isNearest = hint === undefined || furnitureDistance <= distance(hint.position);
+            const isBed = chest === undefined || bedDistance < chestDistance;
+            setBedHintDepth(inRange && isNearest && isBed);
+
+            if (inRange && isNearest) {
+                const point = isBed ? site.bedPosition : chest.position;
+                // Leave the player's name, raised weapon and the gate clear on a crowded deck.
+                const bedOffset = player.yMeters < point.yMeters - 0.5 ? 78 : -72;
+                const chestOffset = player.yMeters <= point.yMeters + 0.4 ? 25 : -26;
+                const offset = isBed ? bedOffset : chestOffset;
+                const bedHint = deck.bed === 'built' ? 'Лежанка' : 'Место для лежанки';
+                const chestHint = deck.hasChest ? 'Сундук' : 'Место для сундука';
 
                 label
                     .setVisible(true)
-                    .setText(deck.hasChest ? 'E · Сундук' : 'E · Место для сундука')
-                    .setPosition(
-                        480 + chest.position.xMeters * scale,
-                        270 + chest.position.yMeters * scale + offset,
-                    );
+                    .setText(`E · ${isBed ? bedHint : chestHint}`)
+                    .setPosition(480 + point.xMeters * scale, 270 + point.yMeters * scale + offset);
             } else if (hint !== undefined) {
                 // Keep the entrance, the player's name and the weapon clear at contact.
                 const gateOffset = dx < 0 ? 78 : -78;
@@ -656,6 +813,7 @@ export const createBaseSiteMarker = (
 
             const next = [
                 site.id,
+                deck.bed,
                 deck.hasChest,
                 ...deck.chestSlots.map(slot => slot.side),
                 deck.roof,
@@ -670,6 +828,7 @@ export const createBaseSiteMarker = (
             drawDeck(drawing, deck, scale);
         },
         showPlan: (site, slots) => {
+            setBedHintDepth(false);
             stake.setVisible(false);
             drawing.setVisible(true);
             label

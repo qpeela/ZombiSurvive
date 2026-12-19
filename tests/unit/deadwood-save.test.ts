@@ -10,6 +10,7 @@ import {
     deadwood,
     farmstead,
     forestSpring,
+    restSettings,
     sawmill,
     supplyChest,
     workshopCrate,
@@ -716,6 +717,7 @@ test.each(
                         baseWalls: {
                             siteId,
                             hasRoof: false,
+                            hasBed: false,
                             chest: null,
                             sectionIds: isGate ? [] : ['north-1'],
                             health: isGate ? { gate: 4 } : { 'north-1': 4 },
@@ -1791,6 +1793,7 @@ test.each([false, true])(
                         baseWalls: {
                             siteId,
                             hasRoof: false,
+                            hasBed: false,
                             chest: null,
                             sectionIds: ['south-0'],
                             health: { 'south-0': 4, gate: 4 },
@@ -1946,6 +1949,23 @@ test.each(['success', 'SQLite failure', 'death', 'death after removal'])(
     },
 );
 
+const houseFrame = (site: (typeof baseSites)[number], isOpen: boolean) => {
+    const siteId = site.id;
+    const deck = [1, 2].map(index => ({
+        type: 'foundation' as const,
+        siteId,
+        item: fencePlank(startMs, index),
+    }));
+    const supports = site.sections.map((section, index) => {
+        const item = fencePlank((Math.floor(index / 2) + 1) * 3000, (index % 2) + 1);
+        return section.isEntrance
+            ? { type: 'gate' as const, siteId, item, revision: 1, isOpen }
+            : { type: 'wall' as const, siteId, item, sectionId: section.id };
+    });
+
+    return [...deck, ...supports];
+};
+
 test.each(['success', 'SQLite failure', 'death', 'death after assembly'])(
     'two tabs build a roof only after combat and publish both boards together (%s)',
     outcome => {
@@ -1956,17 +1976,7 @@ test.each(['success', 'SQLite failure', 'death', 'death after assembly'])(
         const site = baseSites[1];
         const siteId = site.id;
         const { equipment, first, second } = repairStock(seed);
-        const deck = [1, 2].map(index => ({
-            type: 'foundation' as const,
-            siteId,
-            item: fencePlank(startMs, index),
-        }));
-        const supports = site.sections.map((section, index) => {
-            const item = fencePlank((Math.floor(index / 2) + 1) * 3000, (index % 2) + 1);
-            return section.isEntrance
-                ? { type: 'gate' as const, siteId, item, revision: 1, isOpen: true }
-                : { type: 'wall' as const, siteId, item, sectionId: section.id };
-        });
+        const frame = houseFrame(site, true);
         const isDying = outcome === 'death';
         const diesAfter = outcome === 'death after assembly';
         const failed = outcome === 'SQLite failure';
@@ -1976,7 +1986,7 @@ test.each(['success', 'SQLite failure', 'death', 'death after assembly'])(
         const deadline = startMs + 3000;
         seed.saveCombat(
             isDying || diesAfter ? bleeding : seed.initialCombat,
-            [...equipment, ...deck, ...supports, first, second],
+            [...equipment, ...frame, first, second],
             position,
             undefined,
             undefined,
@@ -2347,3 +2357,167 @@ test.each(['success', 'build failure', 'deposit failure', 'pickup failure', 'dea
         }
     },
 );
+
+test.each([
+    'success',
+    'build failure',
+    'sleep failure',
+    'refund failure',
+    'death during construction',
+    'death in bed',
+])('base bed, two tabs and durable fatigue (%s)', outcome => {
+    vi.useFakeTimers();
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const seed = new SoloWorldStore(path);
+    const site = baseSites[1];
+    const siteId = site.id;
+    const { equipment, first, second } = repairStock(seed);
+    const roof = [1, 2].map(index => ({
+        type: 'roof' as const,
+        siteId,
+        item: fencePlank(18000, index),
+    }));
+    const death = outcome.startsWith('death');
+    const diesAtBuild = outcome === 'death during construction';
+    const bleeding = { health: 1, bleedingTicks: diesAtBuild ? 1 : 3, cooldownTicks: 0 };
+    const start = 15 * 3_600_000;
+    const fatigueMs = restSettings.sleepThresholdMs;
+    const deadline = startMs + 3000;
+    seed.saveCombat(
+        death ? bleeding : seed.initialCombat,
+        [...equipment, ...houseFrame(site, false), ...roof, first, second],
+        site.bedPosition,
+        undefined,
+        undefined,
+        undefined,
+        {
+            worldTimeMs: start,
+            restocks: new Map([[deadwood.id, deadline]]),
+            needs: { ...seed.initialNeeds, fatigueMs },
+        },
+    );
+    seed.close();
+
+    const ticks = restSettings.sleepDurationWorldMs / 3000;
+    const failureTicks = new Map([
+        ['build failure', 1],
+        ['sleep failure', 2 + ticks],
+        ['refund failure', 3 + ticks],
+    ]);
+    const failureTick = failureTicks.get(outcome);
+    if (failureTick !== undefined) {
+        const db = new DatabaseSync(path);
+        db.exec(`CREATE TRIGGER reject_bed BEFORE UPDATE ON solo_world
+            WHEN NEW.world_time_ms = ${String(start + failureTick * 3000)}
+            BEGIN SELECT RAISE(ABORT, 'bed failure'); END`);
+        db.close();
+    }
+
+    const store = new SoloWorldStore(path);
+    const { room, step, handlers, tab, snapshot, onSaveError, send } = openRoom(store);
+    try {
+        const player = tab('player');
+        const other = tab('other');
+        const plankIds = [first.item.itemId, second.item.itemId];
+        const pack = () => snapshot(other).items.filter(item => item.kind === 'plank');
+        const currentHealth = () => send.mock.calls.find(([type]) => type === 'health-state')?.[1];
+        const command = (client: Client, type: string, fields: object) =>
+            handlers.get(type)?.(client, { type, inventoryVersion, protocolVersion, ...fields });
+        const advance = () => {
+            send.mockClear();
+            step();
+            vi.advanceTimersByTime(1);
+        };
+        const build = { siteId, baseRevision: start, plankIds };
+        command(player, 'build-bed', build);
+        command(other, 'build-bed', build);
+        step();
+        expect(send).not.toHaveBeenCalled();
+        expect(pack()).toHaveLength(2);
+        vi.advanceTimersByTime(1);
+        if (!diesAtBuild && outcome !== 'build failure') {
+            const base = { siteId, baseRevision: start + 3000 };
+            const remove = { ...base, sectionId: 'bed' };
+            expect(pack()).toHaveLength(0);
+            expect(snapshot(player).baseRevision).toBe(base.baseRevision);
+            command(other, 'build-bed', build);
+            command(player, 'sleep', { sequence: 1, base });
+            advance();
+            expect(currentHealth()).toHaveProperty('rest.state', 'resting');
+            command(other, 'dismantle-base', { ...remove, isBedOccupied: false });
+            advance();
+            expect(pack()).toHaveLength(0);
+            expect(snapshot(player).baseRevision).toBe(base.baseRevision);
+            if (death) {
+                expect(currentHealth()).toHaveProperty('rest.reason', 'damage');
+            } else {
+                for (let tick = 2; tick < ticks; tick++) advance();
+                expect(currentHealth()).toHaveProperty('rest.state', 'resting');
+                command(other, 'dismantle-base', remove);
+                send.mockClear();
+                step();
+                expect(send).not.toHaveBeenCalled();
+                vi.advanceTimersByTime(1);
+                if (outcome !== 'sleep failure') {
+                    expect(currentHealth()).toHaveProperty('rest.state', 'completed');
+                    expect(currentHealth()).toHaveProperty(
+                        'needs.fatigueMs',
+                        restSettings.awakeFatigueMs,
+                    );
+                    expect(pack()).toHaveLength(0);
+                    command(player, 'dismantle-base', { ...remove, baseRevision: start });
+                    command(other, 'dismantle-base', remove);
+                    advance();
+                    expect(pack()).toHaveLength(outcome === 'success' ? 1 : 0);
+                }
+            }
+        }
+
+        if (failureTick === undefined) expect(onSaveError).not.toHaveBeenCalled();
+        else {
+            expect(onSaveError).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'bed failure' }),
+            );
+            expect(send).not.toHaveBeenCalled();
+        }
+
+        store.close();
+        const saved = new SoloWorldStore(path);
+        const body = saved.initialCorpses[0];
+        if (body !== undefined) saved.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+        saved.close();
+        const boardLocations = (world: SoloWorldStore) =>
+            world.initialItemLocations
+                .filter(row => plankIds.includes(row.item.itemId))
+                .map(row => row.type);
+        expect(saved.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+        if (outcome === 'build failure') {
+            expect(saved.initialWorldTimeMs).toBe(start);
+            expect(boardLocations(saved)).toEqual(['container', 'container']);
+        } else if (death) {
+            if (body === undefined) throw new Error('Missing body');
+            const expired = new SoloWorldStore(path, () => body.expiresAtMs);
+            expired.close();
+            expect(expired.initialCorpses).toEqual([]);
+            expect(expired.initialWorldTimeMs).toBe(saved.initialWorldTimeMs);
+            expect(boardLocations(expired)).toEqual(
+                diesAtBuild ? ['expired', 'expired'] : ['bed', 'bed'],
+            );
+        } else {
+            expect(boardLocations(saved)).toEqual(
+                outcome === 'success' ? ['container', 'consumed'] : ['bed', 'bed'],
+            );
+            if (outcome === 'sleep failure')
+                expect(saved.initialNeeds.fatigueMs).toBeGreaterThanOrEqual(fatigueMs);
+            else
+                expect(saved.initialNeeds.fatigueMs).toBe(
+                    restSettings.awakeFatigueMs + (outcome === 'success' ? 3000 : 0),
+                );
+        }
+    } finally {
+        room.onDispose();
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});

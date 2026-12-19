@@ -1,4 +1,4 @@
-import { restSettings, sleepingBag, workshopBench } from '@zombi-survive/content';
+import { baseSites, restSettings, sleepingBag, workshopBench } from '@zombi-survive/content';
 import type { WorldPosition } from '@zombi-survive/domain';
 import {
     isRestCommand,
@@ -175,3 +175,108 @@ test.each(['damage', 'combat', 'breach'])('sleep loses to %s on the final tick',
     ).toBe(false);
     expect(rest.snapshot(worldTimeMs)).toEqual({ state: 'cancelled', reason, sleep: true });
 });
+
+const site = baseSites[0];
+const base = { siteId: site.id, baseRevision: 42 };
+const gate = { itemId: 'gate-plank', revision: 1, isOpen: false };
+const walls = {
+    siteId: site.id,
+    hasRoof: true,
+    hasBed: true,
+    gate,
+    sectionIds: site.sections.filter(section => !section.isEntrance).map(section => section.id),
+};
+const sleeper = { health: 100, position: site.bedPosition };
+const atHome = {
+    walls,
+    baseRevision: base.baseRevision,
+    playerFor: () => sleeper,
+    worldTimeMs: startedAtWorldMs,
+    fatigueMs: restSettings.sleepThresholdMs,
+};
+
+test('only a current safe base bed accepts sleep, independently of the workshop door', () => {
+    const command = { type: 'sleep', protocolVersion, sequence: 1, base };
+    expect(isRestCommand(command)).toBe(true);
+    for (const invalid of [null, {}, { ...base, siteId: '' }, { ...base, baseRevision: -1 }])
+        expect(isRestCommand({ ...command, base: invalid })).toBe(false);
+
+    const rest = new LocalWorldRest();
+    let sequence = 0;
+    for (const conditions of [
+        { isInCombat: true },
+        { fatigueMs: restSettings.sleepThresholdMs - 1 },
+        { baseRevision: base.baseRevision + 1 },
+        { playerFor: () => ({ ...sleeper, position: site.position }) },
+        { walls: { ...walls, siteId: baseSites[1].id } },
+        { walls: { ...walls, hasBed: false } },
+        { walls: { ...walls, hasRoof: false } },
+        { walls: { ...walls, sectionIds: walls.sectionIds.slice(1) } },
+        { walls: { ...walls, gate: null } },
+        { walls: { ...walls, gate: { ...gate, isOpen: true } } },
+    ]) {
+        rest.request(sessionId, ++sequence, base);
+        rest.step({ ...atHome, ...conditions });
+        expect(rest.snapshot(startedAtWorldMs).state).toBe('idle');
+    }
+
+    rest.request(sessionId, sequence, base);
+    rest.step(atHome);
+    expect(rest.isBedOccupied).toBe(false);
+    rest.request(sessionId, sequence + 1, base);
+    rest.step({ ...atHome, didBreakDoor: true });
+    expect(rest.isBedOccupied).toBe(true);
+    rest.leave(sessionId, startedAtWorldMs);
+    expect(rest.isBedOccupied).toBe(false);
+    expect(rest.snapshot(startedAtWorldMs)).toMatchObject({
+        state: 'cancelled',
+        reason: 'control',
+    });
+});
+
+test.each([
+    { reason: 'damage', change: { playerFor: () => ({ ...sleeper, health: 99 }) } },
+    { reason: 'combat', change: { isInCombat: true } },
+    { reason: 'movement', change: { playerFor: () => ({ ...sleeper, position: site.position }) } },
+    { reason: 'breach', baseThreat: 'roof', change: { walls: { ...walls, hasRoof: false } } },
+    { reason: 'breach', baseThreat: 'perimeter', change: { walls: { ...walls, gate: null } } },
+    {
+        reason: 'breach',
+        baseThreat: 'perimeter',
+        change: { walls: { ...walls, sectionIds: walls.sectionIds.slice(1) } },
+    },
+    {
+        reason: 'breach',
+        baseThreat: 'gate',
+        change: { walls: { ...walls, gate: { ...gate, isOpen: true } } },
+    },
+    {
+        reason: 'breach',
+        baseThreat: 'gate',
+        change: { walls: { ...walls, gate: { ...gate, revision: 3 } } },
+    },
+])(
+    'base sleep loses the last tick to $reason ($baseThreat) and can restart',
+    ({ change, ...expected }) => {
+        const rest = new LocalWorldRest();
+        const end = startedAtWorldMs + restSettings.sleepDurationWorldMs;
+        rest.request(sessionId, 1, base);
+        rest.step(atHome);
+        expect(rest.isBedOccupied).toBe(true);
+        expect(rest.step({ ...atHome, ...change, worldTimeMs: end })).toBe(false);
+        expect(rest.isBedOccupied).toBe(false);
+        const cancelled = rest.snapshot(end);
+        expect(isRestState(cancelled)).toBe(true);
+        expect(cancelled).toEqual({ state: 'cancelled', sleep: true, ...expected });
+
+        rest.request(sessionId, 2, base);
+        rest.step({ ...atHome, worldTimeMs: end });
+        const nextEnd = end + restSettings.sleepDurationWorldMs;
+        expect(rest.step({ ...atHome, worldTimeMs: nextEnd - 1 })).toBe(false);
+        expect(
+            rest.step({ ...atHome, worldTimeMs: nextEnd, didBreakDoor: true, baseRevision: 43 }),
+        ).toBe(true);
+        expect(rest.restedFatigueMs).toBe(restSettings.awakeFatigueMs);
+        expect(rest.isBedOccupied).toBe(false);
+    },
+);

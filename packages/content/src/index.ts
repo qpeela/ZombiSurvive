@@ -1,4 +1,5 @@
 export {
+    baseBed,
     type BaseSite,
     baseSites,
     fenceSettings,

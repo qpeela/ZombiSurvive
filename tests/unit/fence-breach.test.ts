@@ -3,6 +3,7 @@ import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import {
     firearmVersion,
     inventoryVersion,
+    isBuildBedCommand,
     isBuildRoofCommand,
     isDiscardPlankCommand,
     isDismantleBaseCommand,
@@ -12,6 +13,7 @@ import {
 import {
     addStarterWeapons,
     advanceWetness,
+    buildBed,
     buildRoof,
     buildWall,
     changeGate,
@@ -33,7 +35,12 @@ import {
 } from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
-import { dismantlingAction, fenceRepair, roofAssembly } from '../../apps/client/src/base-site.ts';
+import {
+    bedAction,
+    dismantlingAction,
+    fenceRepair,
+    roofAssembly,
+} from '../../apps/client/src/base-site.ts';
 import { readMovementSnapshot } from '../../apps/client/src/movement-contract.ts';
 import { LocalWorldZombie } from '../../apps/server/src/local-world-zombie.ts';
 import { createMovementSnapshot } from '../../apps/server/src/movement-contract.ts';
@@ -255,23 +262,90 @@ test.each(baseSites)(
     },
 );
 
-test('saved roofs require a single deck and two distinct world boards even after a breach', () => {
-    const base = addStarterWeapons([{ type: 'ground', item: initialGroundItem }], playerId);
-    const deck = fence(mill).slice(0, 2);
-    const roof = roofBoards.map(({ item }) => ({ type: 'roof', siteId, item }));
-    const read = (parts: unknown[]) =>
-        readSavedItems(JSON.stringify([...base, ...parts]), playerId);
-    expect(read([...deck, ...roof])).toEqual([...base, ...deck, ...roof]);
-    for (const invalid of [
-        roof,
-        [...deck, roof[0], roof[0]],
-        [...deck, roof[0], { type: 'consumed', item: plank(13) }],
-        [...deck, roof[0], { ...roof[1], playerId }],
-        [...deck, roof[0], { ...roof[1], siteId: baseSites[1].id }],
-        [...deck, roof[0], { ...roof[1], item: { ...plank(13), durability: 2 } }],
-    ])
-        expect(() => read(invalid)).toThrow('invalid item');
-});
+test.each(baseSites)(
+    'build one bed under a supported roof at $id and recover just one board',
+    site => {
+        const { id: siteId, bedPosition } = site;
+        const playerAt = (offset: number) =>
+            snapshot({ ...bedPosition, xMeters: bedPosition.xMeters + offset }).player;
+        const player = playerAt(1.5);
+        const deck = [...fence(site), ...roofBoards];
+        const roof = [14, 15].map(index => ({ type: 'roof' as const, item: plank(index), siteId }));
+        const locations = [...deck, ...roof];
+        const input = { locations, player, siteId, plankIds };
+        const boards = playerInventory(locations, playerId);
+        const walls = wallsOf(locations);
+        const preview = { boards, items: boards, walls, isBedOccupied: false, baseRevision: 0 };
+        const action = bedAction(preview);
+        if (action?.kind !== 'build-bed') throw new Error('Missing build action');
+        const command = { ...action.command, protocolVersion, inventoryVersion };
+        expect(isBuildBedCommand(command)).toBe(true);
+        expect(isBuildBedCommand({ ...command, baseRevision: undefined })).toBe(false);
+        expect(isBuildBedCommand({ ...command, plankIds: [plankIds[0], plankIds[0]] })).toBe(false);
+        expect(
+            bedAction({ ...preview, walls: { siteId, sectionIds: [], hasRoof: true } }),
+        ).toBeUndefined();
+        expect(
+            readMovementSnapshot({ ...snapshot(bedPosition), baseWalls: { ...walls, hasBed: 1 } }),
+        ).toBeNull();
+        expect(buildBed({ ...input, locations: deck })).toBe(deck);
+        for (const type of ['wall', 'gate']) {
+            const breach = locations.filter(row => row.type !== type);
+            expect(buildBed({ ...input, locations: breach })).toBe(breach);
+        }
+
+        for (const invalid of [
+            { player: playerAt(1.501) },
+            { player: { ...player, playerId: 'other' } },
+            { siteId: 'another-site' },
+            { plankIds: [spare.item.itemId] },
+            { plankIds: [spare.item.itemId, 'missing'] },
+        ])
+            expect(buildBed({ ...input, ...invalid })).toBe(locations);
+
+        const built = buildBed(input);
+        const installed = wallsOf(built);
+        expect(
+            readMovementSnapshot({ ...snapshot(bedPosition), baseWalls: installed })?.baseWalls
+                ?.hasBed,
+        ).toBe(true);
+        expect(playerInventory(built, playerId)).toEqual([]);
+        expect(buildBed({ ...input, locations: built })).toBe(built);
+        const removal = { player, siteId, sectionId: 'bed', locations: built };
+        expect(dismantleBase({ ...removal, player: playerAt(1.501) })).toBe(built);
+        expect(dismantleBase({ ...removal, isBedOccupied: true })).toBe(built);
+        const uncovered = built.filter(row => row.type === 'foundation' || row.type === 'bed');
+        expect(
+            planDismantling({ walls: wallsOf(uncovered), sectionId: 'foundation', items: [] }),
+        ).toMatchObject({ blocked: 'bed' });
+        const after = dismantleBase({ ...removal, locations: uncovered });
+        expect(wallsOf(after).hasBed).toBe(false);
+        expect(playerInventory(after, playerId)).toEqual([{ ...spare.item, cell: spare.cell }]);
+        expect(after).toContainEqual({ type: 'consumed', item: plank(13) });
+        expect(dismantleBase({ ...removal, locations: after })).toBe(after);
+    },
+);
+
+test.each(['roof', 'bed'])(
+    'saved %s requires a single deck and two distinct world boards even after a breach',
+    type => {
+        const base = addStarterWeapons([{ type: 'ground', item: initialGroundItem }], playerId);
+        const deck = fence(mill).slice(0, 2);
+        const parts = roofBoards.map(({ item }) => ({ type, siteId, item }));
+        const read = (parts: unknown[]) =>
+            readSavedItems(JSON.stringify([...base, ...parts]), playerId);
+        expect(read([...deck, ...parts])).toEqual([...base, ...deck, ...parts]);
+        for (const invalid of [
+            parts,
+            [...deck, parts[0], parts[0]],
+            [...deck, parts[0], { type: 'consumed', item: plank(13) }],
+            [...deck, parts[0], { ...parts[1], playerId }],
+            [...deck, parts[0], { ...parts[1], siteId: baseSites[1].id }],
+            [...deck, parts[0], { ...parts[1], item: { ...plank(13), durability: 2 } }],
+        ])
+            expect(() => read(invalid)).toThrow('invalid item');
+    },
+);
 
 test.each(baseSites)(
     'each damaged part at $id can be repaired from either side without changing its neighbours',
@@ -790,9 +864,9 @@ test('reject malformed revisions, distant parts, another site and early deck rem
     ]);
 });
 
-test('preserve the roof, deck and gate on overweight or fragmented packs, never repair on removal', () => {
+test('preserve the roof, bed, deck and gate on overweight or fragmented packs, never repair on removal', () => {
     const deck = fence(mill).filter(row => row.type === 'foundation');
-    const player = snapshot(mill.position).player;
+    const player = snapshot({ ...mill.position, yMeters: mill.position.yMeters - 1 }).player;
     const gate = { type: 'gate' as const, siteId, isOpen: true, revision: 3, item: plank(2) };
     const fragmented = [0, 1, 2].flatMap(row =>
         [1, 3].map(column => ({
@@ -807,6 +881,7 @@ test('preserve the roof, deck and gate on overweight or fragmented packs, never 
         cell: { column, row: 0 },
     }));
     const parts = {
+        bed: [...deck, ...roofBoards.map(({ item }) => ({ type: 'bed' as const, item, siteId }))],
         foundation: deck,
         gate: [...deck, gate],
         roof: buildRoof({ siteId, player, locations: [...fence(mill), ...roofBoards], plankIds }),
