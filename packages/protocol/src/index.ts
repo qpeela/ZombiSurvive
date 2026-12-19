@@ -42,6 +42,7 @@ export { isWorkshopCommand } from './movement.ts';
 export {
     type AppleCommand,
     type BoilWaterCommand,
+    type BuildChestCommand,
     type BuildRoofCommand,
     type BuildWallCommand,
     type ChopFirewoodCommand,
@@ -56,6 +57,7 @@ export {
     type GateCommand,
     isAppleCommand,
     isBoilWaterCommand,
+    isBuildChestCommand,
     isBuildRoofCommand,
     isBuildWallCommand,
     isChopFirewoodCommand,
@@ -77,6 +79,7 @@ export {
     isRepairFenceCommand,
     isSawFirewoodCommand,
     isStoreItemCommand,
+    isTransferChestCommand,
     isTreatWoundCommand,
     isUseBandageCommand,
     type LayFoundationCommand,
@@ -92,6 +95,7 @@ export {
     type SawFirewoodCommand,
     type StorageLoot,
     type StoreItemCommand,
+    type TransferChestCommand,
     type TreatWoundCommand,
     type UseBandageCommand,
 } from './pickup.ts';

@@ -7,7 +7,7 @@ import type {
     WorldId,
     WorldPosition,
 } from '@zombi-survive/domain';
-import { isWorkshopState } from '@zombi-survive/domain';
+import { isChestSlot, isWorkshopState } from '@zombi-survive/domain';
 
 export const protocolVersion = 5;
 export const maxWorldPlayers = 8;
@@ -228,6 +228,12 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     if (walls !== undefined) {
         if (!isRecord(walls) || !isId(walls['siteId'])) return false;
         if ('hasRoof' in walls && typeof walls['hasRoof'] !== 'boolean') return false;
+        const chest = walls['chest'];
+        if (chest !== undefined && chest !== null) {
+            if (!isRecord(chest) || !isChestSlot(chest['slot']) || !isTick(chest['count']))
+                return false;
+        }
+
         const ids = walls['sectionIds'];
         if (!Array.isArray(ids) || ids.length > 9 || !ids.every(isId)) return false;
         if (new Set(ids).size !== ids.length) return false;

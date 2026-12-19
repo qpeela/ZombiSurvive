@@ -11,6 +11,7 @@ import {
     farmstead,
     forestSpring,
     sawmill,
+    supplyChest,
     workshopCrate,
     workshopHearth,
     workshopWater,
@@ -87,11 +88,13 @@ const openRoom = (store: SoloWorldStore) => {
         capabilities: {
             firewood?: boolean;
             planks?: boolean;
+            chest?: boolean;
             potato?: boolean;
             potatoStew?: boolean;
         } = {
             firewood: true,
             planks: true,
+            chest: true,
             potato: true,
             potatoStew: true,
         },
@@ -713,6 +716,7 @@ test.each(
                         baseWalls: {
                             siteId,
                             hasRoof: false,
+                            chest: null,
                             sectionIds: isGate ? [] : ['north-1'],
                             health: isGate ? { gate: 4 } : { 'north-1': 4 },
                             gate: isGate
@@ -1787,6 +1791,7 @@ test.each([false, true])(
                         baseWalls: {
                             siteId,
                             hasRoof: false,
+                            chest: null,
                             sectionIds: ['south-0'],
                             health: { 'south-0': 4, gate: 4 },
                             gate: { itemId: command.itemId, isOpen: false, revision: 2 },
@@ -2159,3 +2164,186 @@ test('reject old gate actions and stale dismantling even when the exact board is
         rmSync(folder, { recursive: true, force: true });
     }
 });
+
+test.each(['success', 'build failure', 'deposit failure', 'pickup failure', 'death'])(
+    'the eastern chest and its contents commit once across two tabs (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const seed = new SoloWorldStore(path);
+        const site = baseSites[1];
+        const siteId = site.id;
+        const { playerId } = seed.initialWorld;
+        const { equipment, first, second } = repairStock(seed);
+        const deadline = startMs + 3000;
+        const knife = { kind: 'knife', itemId: playerId + ':knife' };
+        const stored = { type: 'storage', storageId: supplyChest.id, item: knife };
+        const deck = [1, 2].map(index => ({
+            type: 'foundation' as const,
+            siteId,
+            item: fencePlank(startMs, index),
+        }));
+        const position = site.chestSlots[1].position;
+        seed.saveCombat(
+            outcome === 'death'
+                ? { health: 1, bleedingTicks: 3, cooldownTicks: 0 }
+                : seed.initialCombat,
+            [...equipment, ...deck, first, second],
+            position,
+            undefined,
+            undefined,
+            undefined,
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, deadline]]) },
+        );
+        seed.close();
+
+        const failureTick =
+            ['build failure', 'deposit failure', 'pickup failure'].indexOf(outcome) + 1;
+        if (failureTick > 0) {
+            const database = new DatabaseSync(path);
+            database.exec(`CREATE TRIGGER reject_chest BEFORE UPDATE OF item_location ON solo_world
+                WHEN NEW.world_time_ms = ${String(startMs + failureTick * 3000)}
+                BEGIN SELECT RAISE(ABORT, 'chest failure'); END`);
+            database.close();
+        }
+
+        const store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, snapshot, onSaveError, send } = openRoom(store);
+        const reopen = () => {
+            store.close();
+            const saved = new SoloWorldStore(path);
+            if (outcome === 'death') saved.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+            saved.close();
+
+            return saved;
+        };
+        try {
+            const builder = tab('builder');
+            const other = tab('other');
+            const legacy = tab('legacy', { planks: true });
+            const request = (client: Client, type: string, fields: object) =>
+                handlers.get(type)?.(client, {
+                    type,
+                    inventoryVersion,
+                    protocolVersion,
+                    siteId,
+                    slot: 'east',
+                    ...fields,
+                });
+            const command = (type: string, fields: object, failure: string) => {
+                const before = snapshot(builder);
+                const input = { ...fields, baseRevision: before.baseRevision };
+                const failed = outcome === failure;
+                send.mockClear();
+                request(builder, type, input);
+                request(other, type, input);
+                step();
+                expect(send).not.toHaveBeenCalled();
+                expect(snapshot(other).storage).toEqual(before.storage);
+                expect(snapshot(other).items).toEqual(before.items);
+                vi.advanceTimersByTime(1);
+                const after = snapshot(other);
+                if (failed) {
+                    expect(onSaveError).toHaveBeenCalledWith(
+                        expect.objectContaining({ message: 'chest failure' }),
+                    );
+                    expect(send).not.toHaveBeenCalled();
+                    expect(after.items).toEqual(before.items);
+                    expect(after.storage).toEqual(before.storage);
+                } else {
+                    expect(onSaveError).not.toHaveBeenCalled();
+                    expect(snapshot(builder).storage).toEqual(after.storage);
+                    expect(snapshot(legacy).storage).toBeUndefined();
+                }
+                return after;
+            };
+            const plankIds = [first.item.itemId, second.item.itemId];
+            const built = command('build-chest', { plankIds }, 'build failure');
+            if (outcome === 'build failure') {
+                const saved = reopen();
+                expect(saved.initialWorldTimeMs).toBe(startMs);
+                expect(saved.initialItemLocations).toContainEqual(first);
+                expect(saved.initialItemLocations).toContainEqual(second);
+                return;
+            }
+
+            expect(built.baseRevision).toBe(startMs + 3000);
+            expect(built.storage).toEqual({ storageId: supplyChest.id, position, items: [] });
+            expect(built.items.filter(item => item.kind === 'plank')).toHaveLength(0);
+            const target = { itemId: knife.itemId };
+            const deposit = command('store-in-chest', target, 'deposit failure');
+            if (outcome === 'deposit failure') {
+                const saved = reopen();
+                expect(saved.initialWorldTimeMs).toBe(built.baseRevision);
+                expect(
+                    saved.initialItemLocations.find(row => row.item.itemId === knife.itemId)?.type,
+                ).toBe('container');
+                return;
+            }
+            expect(deposit.storage?.items).toEqual([knife]);
+            expect(deposit.baseRevision).toBe(startMs + 6000);
+
+            const taken = command('take-from-chest', target, 'pickup failure');
+            if (outcome === 'success') {
+                expect(taken.baseRevision).toBe(startMs + 9000);
+                expect(taken.storage?.items).toEqual([]);
+                expect(taken.items).toContainEqual(expect.objectContaining(knife));
+                // The same knife is back in the same backpack. The first deposit must stay stale.
+                request(other, 'store-in-chest', { ...target, baseRevision: built.baseRevision });
+                request(builder, 'dismantle-base', {
+                    sectionId: 'chest',
+                    baseRevision: built.baseRevision,
+                });
+                request(legacy, 'dismantle-base', {
+                    sectionId: 'chest',
+                    baseRevision: taken.baseRevision,
+                });
+                step();
+                vi.advanceTimersByTime(1);
+                expect(snapshot(builder).storage?.items).toEqual([]);
+                expect(snapshot(other).baseRevision).toBe(taken.baseRevision);
+                request(builder, 'store-in-chest', { ...target, baseRevision: taken.baseRevision });
+                step();
+                vi.advanceTimersByTime(1);
+                request(other, 'take-from-chest', {
+                    ...target,
+                    baseRevision: deposit.baseRevision,
+                });
+                request(legacy, 'pickup-item', target);
+                step();
+                vi.advanceTimersByTime(1);
+                expect(snapshot(other).storage?.items).toEqual([knife]);
+            }
+
+            const saved = reopen();
+            if (outcome === 'pickup failure')
+                expect(saved.initialWorldTimeMs).toBe(deposit.baseRevision);
+            expect(saved.initialItemLocations).toContainEqual(stored);
+            expect(saved.initialWorld.position).toEqual(position);
+            expect(saved.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+            expect(
+                saved.initialItemLocations.filter(row => row.type === 'chest').map(row => row.item),
+            ).toEqual([first.item, second.item]);
+            if (outcome === 'death') {
+                const body = saved.initialCorpses[0];
+                if (body === undefined) throw new Error('Missing body');
+                expect(saved.initialItemLocations).toContainEqual({
+                    type: 'corpse',
+                    corpseId: body.corpseId,
+                    item: { kind: 'axe', itemId: playerId + ':axe' },
+                });
+                const expired = new SoloWorldStore(path, () => body.expiresAtMs);
+                expired.close();
+                expect(expired.initialCorpses).toEqual([]);
+                expect(expired.initialItemLocations).toContainEqual(stored);
+                expect(expired.initialWorldTimeMs).toBe(startMs + 9000);
+                return;
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);

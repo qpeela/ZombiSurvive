@@ -106,8 +106,16 @@ export type Dismantling = {
 };
 
 const plank = itemDefinitions.plank;
-const partNames = { wall: 'стену', gate: 'калитку', foundation: 'основание', roof: 'крышу' };
+const partNames = {
+    wall: 'стену',
+    gate: 'калитку',
+    foundation: 'основание',
+    roof: 'крышу',
+    chest: 'сундук',
+};
 const blockedReasons = {
+    chest: 'Сначала разберите сундук на настиле.',
+    contents: 'Перед разборкой заберите все вещи из сундука.',
     roof: 'Сначала снимите крышу у южного входа.',
     gate: 'Сначала разберите калитку.',
     walls: 'Чтобы снять основание, разберите все стены.',
@@ -146,6 +154,17 @@ export const roofAssembly = ({
     };
 };
 
+const dismantlingTarget = (
+    walls: BaseWalls,
+    section: Section | 'chest',
+): keyof typeof partNames => {
+    if (section === 'chest') return 'chest';
+    if (!section.isEntrance) return 'wall';
+    if (walls.hasRoof === true) return 'roof';
+
+    return walls.gate === null ? 'foundation' : 'gate';
+};
+
 export const dismantlingAction = ({
     walls,
     section,
@@ -153,23 +172,21 @@ export const dismantlingAction = ({
     items,
 }: {
     readonly walls: BaseWalls;
-    readonly section: Section;
+    readonly section: Section | 'chest';
     readonly baseRevision: number | undefined;
     readonly items: readonly InventoryItem[];
 }): Dismantling | undefined => {
     if (baseRevision === undefined) return;
 
-    const support = walls.gate === null ? 'foundation' : 'gate';
-    const entrance = walls.hasRoof === true ? 'roof' : support;
-    const sectionId = section.isEntrance ? entrance : section.id;
+    const target = dismantlingTarget(walls, section);
+    const sectionId = target === 'wall' && section !== 'chest' ? section.id : target;
     const plan = planDismantling({ walls, sectionId, items });
     if (plan === null) return;
 
-    const part = section.isEntrance ? entrance : 'wall';
     const refund = plan.refund === 0 ? 'без возврата' : '+1\u00a0доска';
     let hint = null;
-    if (part === 'gate') hint = 'Основание снимается после калитки и стен.';
-    if (part === 'roof') {
+    if (target === 'gate') hint = 'Основание снимается после калитки и стен.';
+    if (target === 'roof') {
         hint = hasRoofSupports(walls)
             ? 'Крыша защищает от дождя. Для разборки ограды снимите крышу.'
             : 'Крыша пропускает дождь. Восстановите ограду.';
@@ -177,7 +194,7 @@ export const dismantlingAction = ({
 
     return {
         command: { type: 'dismantle-base', siteId: walls.siteId, sectionId, baseRevision },
-        label: `${part === 'roof' ? 'Снять' : 'Разобрать'} ${partNames[part]} · ${refund}`,
+        label: `${target === 'roof' ? 'Снять' : 'Разобрать'} ${partNames[target]} · ${refund}`,
         reason: plan.blocked === null ? hint : blockedReasons[plan.blocked],
         disabled: plan.blocked !== null,
     };
@@ -382,6 +399,8 @@ const drawCracks = (
 
 type Deck = {
     readonly site: BaseSite;
+    readonly chestSlots: readonly BaseSite['chestSlots'][number][];
+    readonly hasChest: boolean;
     readonly roof: 'dry' | 'breached' | undefined;
     readonly sectionIds: readonly string[];
     readonly health: BaseWalls['health'];
@@ -389,6 +408,51 @@ type Deck = {
     readonly isEntranceVisible: boolean;
     readonly isGateOpen: boolean | undefined;
     readonly hint: Section | undefined;
+};
+
+const drawChest = (
+    drawing: GameObjects.Graphics,
+    position: WorldPosition,
+    scale: number,
+    isBuilt: boolean,
+): void => {
+    const x = Math.round(position.xMeters * scale);
+    const y = Math.round(position.yMeters * scale);
+    if (!isBuilt) {
+        drawing
+            .fillStyle(0x302119, 0.6)
+            .fillRect(x - 13, y - 9, 26, 18)
+            .lineStyle(2, 0xffd387)
+            .strokeRect(x - 13, y - 9, 26, 18)
+            .lineBetween(x - 5, y, x + 5, y)
+            .lineBetween(x, y - 5, x, y + 5);
+        return;
+    }
+
+    drawing
+        .fillStyle(0x241815, 0.65)
+        .fillRect(x - 13, y + 6, 28, 8)
+        .fillStyle(0x221b18)
+        .fillRect(x - 14, y - 10, 28, 22)
+        .fillStyle(0xa56531)
+        .fillRect(x - 12, y - 8, 24, 9)
+        .fillStyle(0xf8c371)
+        .fillRect(x - 12, y - 8, 24, 3)
+        .fillStyle(0x764626)
+        .fillRect(x - 12, y + 3, 24, 7);
+    for (const offset of [-10, 7]) {
+        drawing
+            .fillStyle(0x344946)
+            .fillRect(x + offset, y - 10, 3, 21)
+            .fillStyle(0xa1b7aa)
+            .fillRect(x + offset, y - 9, 3, 5);
+    }
+
+    drawing
+        .fillStyle(0x281d18)
+        .fillRect(x - 4, y, 8, 7)
+        .fillStyle(0xffcd6b)
+        .fillRect(x - 2, y + 1, 4, 4);
 };
 
 /** A cutaway below the characters keeps the floor, loot and combat readable. */
@@ -463,6 +527,7 @@ const drawDeck = (drawing: GameObjects.Graphics, deck: Deck, scale: number): voi
     }
 
     if (deck.roof !== undefined) drawRoof(drawing, deck, scale);
+    for (const slot of deck.chestSlots) drawChest(drawing, slot.position, scale, deck.hasChest);
 
     for (const section of site.sections) {
         if (section.isEntrance && isGateOpen === false) continue;
@@ -551,7 +616,23 @@ export const createBaseSiteMarker = (
             const dy = (player.yMeters - site.position.yMeters) * scale;
             const isInFront = Math.abs(dx) < 38 && Math.abs(dy - 45) < 44;
             const labelX = site.position.xMeters * scale + (isInFront ? 56 : 0);
-            if (hint !== undefined) {
+            const distance = (point: WorldPosition) =>
+                Math.hypot(point.xMeters - player.xMeters, point.yMeters - player.yMeters);
+            const chest = deck.chestSlots.find(slot => isWithinPickupRange(player, slot.position));
+            if (
+                chest !== undefined &&
+                (hint === undefined || distance(chest.position) <= distance(hint.position))
+            ) {
+                const offset = player.yMeters <= chest.position.yMeters + 0.4 ? 25 : -26;
+
+                label
+                    .setVisible(true)
+                    .setText(deck.hasChest ? 'E · Сундук' : 'E · Место для сундука')
+                    .setPosition(
+                        480 + chest.position.xMeters * scale,
+                        270 + chest.position.yMeters * scale + offset,
+                    );
+            } else if (hint !== undefined) {
                 // Keep the entrance, the player's name and the weapon clear at contact.
                 const gateOffset = dx < 0 ? 78 : -78;
                 const offsetX = hint.isEntrance ? gateOffset : 0;
@@ -575,6 +656,8 @@ export const createBaseSiteMarker = (
 
             const next = [
                 site.id,
+                deck.hasChest,
+                ...deck.chestSlots.map(slot => slot.side),
                 deck.roof,
                 deck.isGateOpen,
                 ...sectionIds,

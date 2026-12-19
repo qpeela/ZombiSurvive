@@ -1,4 +1,4 @@
-import { fenceSettings } from '@zombi-survive/content';
+import { fenceSettings, supplyChest } from '@zombi-survive/content';
 import type { MovementDirection, MovementModifiers, WorldPosition } from '@zombi-survive/domain';
 import {
     copyMovementPlayer,
@@ -61,6 +61,10 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
     const gate = value.baseWalls?.gate;
     const gateState = gate === null || gate === undefined ? gate : { ...gate };
     const health = value.baseWalls?.health;
+    const chest = value.baseWalls?.chest;
+    if (chest && chest.count > supplyChest.capacity) return null;
+    const chestState = chest === undefined || chest === null ? chest : { ...chest };
+
     if (health !== undefined && Object.values(health).some(hp => hp > fenceSettings.maxHealth))
         return null;
 
@@ -83,6 +87,7 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                   baseWalls: {
                       siteId: value.baseWalls.siteId,
                       sectionIds: [...value.baseWalls.sectionIds],
+                      ...(chestState === undefined ? {} : { chest: chestState }),
                       ...(value.baseWalls.hasRoof === undefined
                           ? {}
                           : { hasRoof: value.baseWalls.hasRoof }),

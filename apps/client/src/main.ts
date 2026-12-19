@@ -1,6 +1,7 @@
 import './style.css';
 
 import {
+    baseSites,
     burner,
     clubDurability,
     clubMaxDurability,
@@ -19,6 +20,7 @@ import {
     sawmill,
     sleepingBag,
     storageName,
+    supplyChest,
     workbench,
     workshopBench,
     workshopCrate,
@@ -45,6 +47,7 @@ import type {
     MovementSnapshot,
     PickupSnapshot,
     StorageLoot,
+    TransferChestCommand,
 } from '@zombi-survive/protocol';
 import {
     barricadeAction,
@@ -838,25 +841,47 @@ const storageReason = (crate: StorageLoot): string | null => {
     if (!canReachLoot(position, crate.position)) return 'Путь к ящику перекрыт.';
     if (crate.storageId === fridge.id)
         return crate.items.length >= fridge.capacity ? 'Холодильник заполнен.' : null;
+    if (crate.storageId === supplyChest.id)
+        return crate.items.length >= supplyChest.capacity ? 'Сундук заполнен.' : null;
     if (crate.items.length >= workshopCrate.capacity) return 'Ящик заполнен.';
 
     return null;
+};
+const transferChestItem = (type: TransferChestCommand['type'], itemId: string): void => {
+    const walls = scene.baseWalls;
+    if (!walls?.chest || baseRevision === undefined || lifeState !== 'alive') return;
+
+    connection.transferChestItem({
+        type,
+        itemId,
+        siteId: walls.siteId,
+        slot: walls.chest.slot,
+        baseRevision,
+    });
 };
 const getContextActions = (item: InventoryItem): readonly InventoryContextAction[] => {
     const actions = getItemActions(item);
     const crate = storage;
     if (crate === null || !scene.canSee(crate.position)) return actions;
     const isFridge = crate.storageId === fridge.id;
-    if (!isFridge && crate.storageId !== workshopCrate.id) return actions;
+    const isChest = crate.storageId === supplyChest.id;
+    if (!isFridge && !isChest && crate.storageId !== workshopCrate.id) return actions;
     if (isFridge && !('harvestedAtWorldMs' in item) && item.kind !== 'ration') return actions;
+
+    const label = isFridge ? 'Положить в холодильник' : 'Положить в ящик';
 
     return [
         ...actions,
         {
             id: 'store',
-            label: isFridge ? 'Положить в холодильник' : 'Положить в ящик',
+            label: isChest ? 'Положить в сундук' : label,
             unavailable: storageReason(crate),
             run: () => {
+                if (isChest) {
+                    transferChestItem('store-in-chest', item.itemId);
+                    return;
+                }
+
                 if (lifeState === 'alive')
                     connection.storeItem({ itemId: item.itemId, storageId: crate.storageId });
             },
@@ -976,6 +1001,13 @@ let storage: StorageLoot | null = null;
 const canReachLoot = (from: WorldPosition, to: WorldPosition): boolean =>
     scene.canReachLoot(from, to);
 const pickUp = (itemId: string): void => {
+    const inChest =
+        storage?.storageId === supplyChest.id && storage.items.some(item => item.itemId === itemId);
+    if (inChest) {
+        transferChestItem('take-from-chest', itemId);
+        return;
+    }
+
     if (lifeState === 'alive') connection.pickUp(itemId);
 };
 const nearbyUi = createNearbyLoot({
@@ -1201,8 +1233,20 @@ const worldContext = createWorldContext({
         }
 
         if (storage !== null) {
+            const walls = scene.baseWalls;
+            const dismantling =
+                storage.storageId === supplyChest.id && walls?.chest
+                    ? dismantlingAction({
+                          walls,
+                          section: 'chest',
+                          baseRevision,
+                          items: inventoryItems,
+                      })
+                    : undefined;
+
             targets.push({
                 kind: 'storage',
+                dismantling,
                 id: storage.storageId,
                 position: storage.position,
                 label: storageName(storage.storageId),
@@ -1237,6 +1281,29 @@ const worldContext = createWorldContext({
             if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
                 const boards = carriedPlanks();
                 const plankId = boards[0]?.itemId;
+                if (walls.chest === null && baseRevision !== undefined) {
+                    const site = baseSites.find(candidate => candidate.id === walls.siteId);
+                    const plankIds = boards.slice(0, supplyChest.planks).map(board => board.itemId);
+                    for (const { side, position } of site?.chestSlots ?? []) {
+                        const direction = side === 'west' ? 'Запад' : 'Восток';
+
+                        targets.push({
+                            kind: 'build-chest',
+                            id: `${walls.siteId}:${side}:${String(baseRevision)}:${plankIds.join(',')}`,
+                            command: {
+                                type: 'build-chest',
+                                siteId: walls.siteId,
+                                slot: side,
+                                baseRevision,
+                                plankIds,
+                            },
+                            position,
+                            label: `${direction} · Сундук на ${String(supplyChest.capacity)} предмета`,
+                            item: null,
+                        });
+                    }
+                }
+
                 for (const section of nearbyWallSections(walls, position, 'inspect')) {
                     const repair = fenceRepair({ walls, section, plankId });
                     const dismantling = dismantlingAction({
@@ -1417,6 +1484,9 @@ const worldContext = createWorldContext({
                 reason = choppingReason();
             } else if (source.kind === 'saw-firewood') {
                 reason = sawingReason(source.itemId);
+            } else if (source.kind === 'build-chest') {
+                if (source.command.plankIds.length < supplyChest.planks)
+                    reason = `Для сундука нужны ${String(supplyChest.planks)} доски в рюкзаке.`;
             } else if (
                 source.kind === 'build-wall' ||
                 source.kind === 'build-gate' ||
@@ -1473,6 +1543,7 @@ const worldContext = createWorldContext({
 
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
+        else if (kind === 'build-chest') connection.buildChest(source.command);
         else if (kind === 'bed') connection.sendRest('sleep');
         else if (kind === 'bench') connection.sendRest('rest-at-bench');
         else if (kind === 'cancel-chopping') connection.sendRest('cancel-chopping');

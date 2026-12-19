@@ -1,11 +1,23 @@
-import { type BaseSite, fenceSettings, fridge } from '@zombi-survive/content';
+import {
+    type BaseSite,
+    fenceSettings,
+    fridge,
+    itemDefinitions,
+    supplyChest,
+} from '@zombi-survive/content';
 import type { WorkshopAction } from '@zombi-survive/domain';
+import type { BuildChestCommand } from '@zombi-survive/protocol';
 
 import { type Dismantling, type FenceRepair, type RoofAssembly, roofCost } from './base-site';
 import type { LootSource } from './loot-highlight';
 
 export type WorldContextSource =
-    | LootSource
+    | (LootSource & { readonly dismantling?: Dismantling | undefined })
+    | {
+          readonly kind: 'build-chest';
+          readonly id: string;
+          readonly command: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>;
+      }
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
     | {
           readonly kind: 'inspect-wall';
@@ -65,6 +77,7 @@ const actionLabels = {
     'inspect-site': 'Осмотреть площадку',
     'inspect-wall': 'Закрыть',
     'build-wall': 'Поставить стену · 1 доска',
+    'build-chest': `Собрать сундук · ${String(supplyChest.planks)}\u00a0доски (${String(supplyChest.planks * itemDefinitions.plank.weightGrams)}\u00a0г)`,
     'build-gate': 'Поставить калитку · 1 доска',
     'open-gate': 'Открыть калитку',
     'close-gate': 'Закрыть калитку',
@@ -162,10 +175,9 @@ export const createWorldContext = ({
     };
     const render = (target: Target): void => {
         if (title.textContent !== target.label) title.textContent = target.label;
-        const label =
-            target.kind === 'storage' && target.id === fridge.id
-                ? 'Открыть холодильник'
-                : actionLabels[target.kind];
+        let label = actionLabels[target.kind];
+        if (target.kind === 'storage' && target.id === fridge.id) label = 'Открыть холодильник';
+        if (target.kind === 'storage' && target.id === supplyChest.id) label = 'Открыть сундук';
         if (action.textContent !== label) action.textContent = label;
         const repair = 'repair' in target ? target.repair : undefined;
         const secondLabel =

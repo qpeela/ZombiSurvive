@@ -10,6 +10,7 @@ import type {
 import {
     type AppleCommand,
     type BoilWaterCommand,
+    type BuildChestCommand,
     type BuildRoofCommand,
     type BuildWallCommand,
     type ChopFirewoodCommand,
@@ -55,6 +56,7 @@ import {
     type ShotAction,
     type ShotAim,
     type StoreItemCommand,
+    type TransferChestCommand,
     type TreatWoundCommand,
     type ZombieSnapshot,
 } from '@zombi-survive/protocol';
@@ -139,6 +141,10 @@ export const createWorldConnection = (
         target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
     ) => void;
     buildRoof: (target: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    buildChest: (target: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    transferChestItem: (
+        target: Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>,
+    ) => void;
     dismantleBase: (
         target: Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>,
     ) => void;
@@ -237,6 +243,7 @@ export const createWorldConnection = (
                 client.joinById<unknown>(localWorldRoomId, {
                     firewood: true,
                     planks: true,
+                    chest: true,
                     potato: true,
                     potatoStew: true,
                 }),
@@ -690,6 +697,8 @@ export const createWorldConnection = (
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairFenceCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -863,6 +872,8 @@ export const createWorldConnection = (
         changeGate: useInventoryItem,
         repairFence: useInventoryItem,
         buildRoof: useInventoryItem,
+        buildChest: useInventoryItem,
+        transferChestItem: useInventoryItem,
         dismantleBase: useInventoryItem,
         discardPlank: target => {
             useInventoryItem({ type: 'discard-plank', ...target });

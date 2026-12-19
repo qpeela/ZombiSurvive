@@ -18,6 +18,9 @@ import type { PlayerId } from './movement.ts';
 
 export type InventoryCell = { readonly column: number; readonly row: number };
 export type InventoryItem = Item & { readonly cell: InventoryCell };
+export type ChestSlot = 'west' | 'east';
+export const isChestSlot = (value: unknown): value is ChestSlot =>
+    value === 'west' || value === 'east';
 export type InventorySettings = {
     readonly columns: number;
     readonly rows: number;
@@ -29,6 +32,12 @@ type Plank = Extract<Item, { kind: 'plank' }>;
 type InstalledPlank = Plank & { readonly durability?: number };
 
 export type ItemLocation =
+    | {
+          readonly type: 'chest';
+          readonly siteId: string;
+          readonly slot: ChestSlot;
+          readonly item: Plank;
+      }
     | {
           readonly type: 'gate';
           readonly siteId: string;

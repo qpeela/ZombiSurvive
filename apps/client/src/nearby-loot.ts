@@ -6,6 +6,7 @@ import {
     itemWeightGrams,
     pickupSettings,
     storageName,
+    supplyChest,
     workshopCrate,
 } from '@zombi-survive/content';
 import type {
@@ -132,6 +133,8 @@ const createGroup = (source: GroupSource): LootGroup => {
     const empty = document.createElement('p');
     empty.textContent = isCorpse ? 'В теле ничего нет.' : 'Ящик пуст.';
     if (source.id === fridge.id) empty.textContent = 'Холодильник пуст.';
+    if (source.id === supplyChest.id)
+        empty.textContent = 'Сундук пуст. Чтобы положить вещь, откройте её меню в рюкзаке.';
     element.append(heading, empty);
     const capacity = isCorpse || isGrocery ? null : document.createElement('p');
     if (capacity !== null) element.append(capacity);
@@ -333,11 +336,13 @@ export const createNearbyLoot = ({
                 group.empty.hidden = !isEmpty;
                 if (group.capacity !== null) {
                     const isFridge = source.id === fridge.id;
-                    const capacity = isFridge ? fridge.capacity : workshopCrate.capacity;
+                    const isChest = source.id === supplyChest.id;
+                    const crate = isChest ? supplyChest : workshopCrate;
+                    const capacity = isFridge ? fridge.capacity : crate.capacity;
                     const isPowered = state.worldTimeMs < (source.powerCutoffMs ?? Infinity);
                     const status = isPowered ? 'Охлаждение · ' : 'Нет питания · ';
                     const prefix = isFridge ? status : '';
-                    group.capacity.hidden = isEmpty && !isFridge;
+                    group.capacity.hidden = isEmpty && !isFridge && !isChest;
                     setText(
                         group.capacity,
                         `${prefix}Занято ${String(source.items.length)} из ${String(capacity)}`,
@@ -366,7 +371,11 @@ export const createNearbyLoot = ({
                         freshness = isFoodSpoiled(item, state.worldTimeMs, source.powerCutoffMs)
                             ? ' · испорчено'
                             : ' · свежее';
-                    setText(row.name, itemDisplayName(item) + freshness);
+                    const magazine =
+                        source.id === supplyChest.id && item.kind === 'pistol'
+                            ? ` · ${String(item.rounds)}/${String(item.magazineCapacity)}`
+                            : '';
+                    setText(row.name, itemDisplayName(item) + freshness + magazine);
                     row.name.dataset['lootDragId'] = item.itemId;
                     setText(row.reason, reason ?? '');
                     row.element.tabIndex = reason === null ? -1 : 0;

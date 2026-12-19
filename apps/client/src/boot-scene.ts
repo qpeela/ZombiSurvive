@@ -518,6 +518,7 @@ export class BootScene extends Scene {
         const { dataset } = this.game.canvas;
         this.previewStatus = '';
         dataset['baseRoof'] = '';
+        dataset['baseChest'] = '';
         if (site === undefined || this.player === null) {
             dataset['baseSite'] = '';
             this.siteMarker.hide();
@@ -529,6 +530,14 @@ export class BootScene extends Scene {
             dataset['baseSite'] = `${site.id}:foundation`;
             const player = this.player.position;
             const walls = this.baseWalls?.siteId === site.id ? this.baseWalls : undefined;
+            const chest = walls?.chest;
+            const chestSlots = site.chestSlots.filter(slot => {
+                const isSelected = chest === null || chest?.slot === slot.side;
+
+                return isSelected && this.canSee(slot.position);
+            });
+            if (chest && chestSlots.length > 0) dataset['baseChest'] = chest.slot;
+
             let roof: 'dry' | 'breached' | undefined;
             if (walls?.hasRoof === true) {
                 roof = shelteredFloor(walls) === undefined ? 'breached' : 'dry';
@@ -549,6 +558,8 @@ export class BootScene extends Scene {
                       });
             this.siteMarker.showDeck({
                 site,
+                chestSlots,
+                hasChest: Boolean(chest),
                 roof,
                 player,
                 isEntranceVisible: this.canSee(site.position),
