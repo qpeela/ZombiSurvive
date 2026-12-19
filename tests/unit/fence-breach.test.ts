@@ -3,6 +3,8 @@ import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import {
     firearmVersion,
     inventoryVersion,
+    isDiscardPlankCommand,
+    isDismantleBaseCommand,
     isRepairFenceCommand,
     protocolVersion,
 } from '@zombi-survive/protocol';
@@ -10,10 +12,14 @@ import {
     addStarterWeapons,
     buildWall,
     changeGate,
+    discardPlank,
+    dismantleBase,
     installedWalls,
     isPositionVisible,
     movementStepSeconds,
     nearbyWallSections,
+    planDismantling,
+    playerInventory,
     type Pursuer,
     repairFence,
     resolveMovement,
@@ -24,7 +30,7 @@ import {
 } from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
-import { fenceRepair } from '../../apps/client/src/base-site.ts';
+import { dismantlingAction, fenceRepair } from '../../apps/client/src/base-site.ts';
 import { readMovementSnapshot } from '../../apps/client/src/movement-contract.ts';
 import { LocalWorldZombie } from '../../apps/server/src/local-world-zombie.ts';
 import { createMovementSnapshot } from '../../apps/server/src/movement-contract.ts';
@@ -510,4 +516,130 @@ test('opening preserves durability and a spent board cannot operate or rebuild t
     expect(() => read({ type: 'consumed', item: { ...gate.item, durability: 1 } })).toThrow(
         'invalid item',
     );
+});
+
+test.each(baseSites)('salvage only the selected board on either face at $id', site => {
+    const locations = fence(site);
+    const walls = wallsOf(locations);
+    for (const [index, section] of site.sections.entries()) {
+        const input = { walls, section, items: [] };
+        expect(dismantlingAction({ ...input, baseRevision: undefined })).toBeUndefined();
+        const action = dismantlingAction({ ...input, baseRevision: 0 });
+        if (action === undefined) throw new Error('Missing dismantle action');
+        const { command } = action;
+        expect(isDismantleBaseCommand({ ...command, inventoryVersion, protocolVersion })).toBe(
+            true,
+        );
+        expect(action.disabled).toBe(false);
+        const vertical = section.side === 'west' || section.side === 'east';
+        for (const offset of [-1.5, 1.5]) {
+            const player = snapshot({
+                xMeters: section.position.xMeters + (vertical ? offset : 0),
+                yMeters: section.position.yMeters + (vertical ? 0 : offset),
+            }).player;
+            const after = dismantleBase({ ...command, player, locations });
+            const board = plank(index + 2);
+            expect(playerInventory(after, playerId)).toEqual([
+                { ...board, cell: { column: 0, row: 0 } },
+            ]);
+            expect(wallObstacles(wallsOf(after))).toHaveLength(9);
+            expect(after.filter(row => row.type !== 'container')).toEqual(
+                locations.filter(row => row.item.itemId !== board.itemId),
+            );
+            expect(dismantleBase({ ...command, player, locations: after })).toBe(after);
+        }
+    }
+});
+
+test('reject malformed revisions, distant parts, another site and early deck removal', () => {
+    const target = { siteId, sectionId: 'foundation', baseRevision: 0 };
+    const envelope = { inventoryVersion, protocolVersion };
+    const command = { ...envelope, ...target, type: 'dismantle-base' };
+    const discard = {
+        ...envelope,
+        type: 'discard-plank',
+        itemId: spare.item.itemId,
+        baseRevision: 0,
+    };
+    expect(isDiscardPlankCommand(discard)).toBe(true);
+    for (const invalid of [
+        { baseRevision: undefined },
+        { baseRevision: -1 },
+        { baseRevision: 0.1 },
+        { baseRevision: Number.MAX_SAFE_INTEGER + 1 },
+        { protocolVersion: 0 },
+        { inventoryVersion: 0 },
+    ]) {
+        expect(isDismantleBaseCommand({ ...command, ...invalid })).toBe(false);
+        expect(isDiscardPlankCommand({ ...discard, ...invalid })).toBe(false);
+    }
+    expect(isDismantleBaseCommand({ ...command, siteId: '' })).toBe(false);
+    expect(isDismantleBaseCommand({ ...command, sectionId: null })).toBe(false);
+    expect(isDiscardPlankCommand({ ...discard, itemId: '' })).toBe(false);
+
+    const full = fence(mill);
+    const deck = full.filter(row => row.type === 'foundation');
+    const player = snapshot(mill.position).player;
+    const input = { ...target, player, locations: deck };
+    for (const part of full.filter(row => row.type !== 'foundation')) {
+        const locations = [...deck, part];
+        expect(dismantleBase({ ...input, locations })).toBe(locations);
+    }
+    for (const change of [
+        { player: snapshot({ xMeters: -61, yMeters: 53.501 }).player },
+        { siteId: baseSites[1].id },
+        { sectionId: 'gate' },
+        { sectionId: 'south-1' },
+        { sectionId: 'unknown' },
+    ])
+        expect(dismantleBase({ ...input, ...change })).toBe(deck);
+
+    expect(dismantleBase({ ...input, locations: full, sectionId: 'north-0' })).toBe(full);
+    expect(dismantleBase(input)).toEqual([
+        { type: 'container', playerId, item: plank(0), cell: { column: 0, row: 0 } },
+        { type: 'consumed', item: plank(1) },
+    ]);
+});
+
+test('preserve the deck and gate on overweight or fragmented packs, never repair on removal', () => {
+    const deck = fence(mill).filter(row => row.type === 'foundation');
+    const player = snapshot(mill.position).player;
+    const gate = { type: 'gate' as const, siteId, isOpen: true, revision: 3, item: plank(2) };
+    const fragmented = [0, 1, 2].flatMap(row =>
+        [1, 3].map(column => ({
+            ...spare,
+            item: { kind: 'cloth' as const, itemId: `cloth-${String(row)}-${String(column)}` },
+            cell: { column, row },
+        })),
+    );
+    const heavy = [0, 1, 2].map(column => ({
+        ...spare,
+        item: { kind: 'crowbar' as const, itemId: `crowbar-${String(column)}` },
+        cell: { column, row: 0 },
+    }));
+    for (const stock of [fragmented, heavy]) {
+        for (const sectionId of ['foundation', 'gate']) {
+            const locations =
+                sectionId === 'gate' ? [...stock, ...deck, gate] : [...stock, ...deck];
+            const walls = wallsOf(locations);
+            const items = playerInventory(locations, playerId);
+            expect(planDismantling({ walls, sectionId, items })).toEqual({
+                refund: 1,
+                blocked: stock === fragmented ? 'space' : 'weight',
+            });
+            expect(dismantleBase({ player, locations, siteId, sectionId })).toBe(locations);
+        }
+    }
+
+    const damaged = { ...gate, item: { ...gate.item, durability: 3 } };
+    const locations = [...deck, ...heavy, damaged];
+    const after = dismantleBase({ player, locations, siteId, sectionId: 'gate' });
+    expect(after).toEqual([...deck, ...heavy, { type: 'consumed', item: gate.item }]);
+    expect(discardPlank({ playerId, locations, itemId: gate.item.itemId })).toBe(locations);
+    const packed = [...deck, spare];
+    const itemId = spare.item.itemId;
+    expect(discardPlank({ playerId: 'other', locations: packed, itemId })).toBe(packed);
+    const discarded = discardPlank({ playerId, locations: packed, itemId });
+    expect(discarded).toEqual([...deck, { type: 'consumed', item: spare.item }]);
+    expect(discardPlank({ playerId, locations: discarded, itemId })).toBe(discarded);
 });

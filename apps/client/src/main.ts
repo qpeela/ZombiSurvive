@@ -64,6 +64,7 @@ import {
 import { AUTO, Game, Scale } from 'phaser';
 
 import {
+    dismantlingAction,
     fenceCondition,
     fenceRepair,
     foundationCost,
@@ -416,6 +417,8 @@ let hands: Item | null = null;
 let pile: PickupSnapshot['deadwood'];
 let blockedSiteId: PickupSnapshot['blockedSiteId'];
 let blockedSectionIds: PickupSnapshot['blockedSectionIds'];
+let baseRevision: PickupSnapshot['baseRevision'];
+const baseFields = () => (baseRevision === undefined ? {} : { baseRevision });
 const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
 const isAtSawmill = (position: WorldPosition): boolean =>
@@ -648,6 +651,23 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 },
             },
             ...repairActions(item),
+        ];
+    }
+
+    if (kind === 'plank' && baseRevision !== undefined) {
+        const revision = baseRevision;
+
+        return [
+            {
+                id: 'discard-plank',
+                label: 'Выбросить доску',
+                confirmation: 'Выбросить 1 доску безвозвратно',
+                unavailable: null,
+                run: () => {
+                    if (lifeState === 'alive')
+                        connection.discardPlank({ itemId, baseRevision: revision });
+                },
+            },
         ];
     }
 
@@ -1052,7 +1072,7 @@ const onLayFoundation = (): void => {
     const plankIds = carriedPlanks()
         .slice(0, foundation.planks)
         .map(item => item.itemId);
-    connection.layFoundation({ siteId: site.id, plankIds });
+    connection.layFoundation({ siteId: site.id, plankIds, ...baseFields() });
 };
 buildButton.addEventListener('click', onLayFoundation);
 const updatePickup = (): void => {
@@ -1145,7 +1165,10 @@ const worldContext = createWorldContext({
     reason: worldContextReason,
     playfield: container,
     onRepair: target => {
-        connection.repairFence(target);
+        connection.repairFence({ ...target, ...baseFields() });
+    },
+    onDismantle: target => {
+        connection.dismantleBase(target);
     },
     getTargets: () => {
         const position = confirmedPosition;
@@ -1211,6 +1234,12 @@ const worldContext = createWorldContext({
                 const plankId = carriedPlanks()[0]?.itemId;
                 for (const section of nearbyWallSections(walls, position, 'inspect')) {
                     const repair = fenceRepair({ walls, section, plankId });
+                    const dismantling = dismantlingAction({
+                        walls,
+                        section,
+                        baseRevision,
+                        items: inventoryItems,
+                    });
                     if (section.isEntrance) {
                         const { gate, siteId } = walls;
                         const itemId = gate?.itemId ?? plankId;
@@ -1222,6 +1251,7 @@ const worldContext = createWorldContext({
                         targets.push({
                             kind: gate === null ? 'build-gate' : toggle,
                             repair,
+                            dismantling,
                             id: `${siteId}:${section.id}:${itemId ?? ''}:${String(revision)}`,
                             siteId,
                             sectionId: section.id,
@@ -1242,6 +1272,7 @@ const worldContext = createWorldContext({
                         targets.push({
                             kind: 'inspect-wall',
                             repair,
+                            dismantling,
                             id: `${walls.siteId}:${section.id}`,
                             position: section.position,
                             label: wallTitle(section, health),
@@ -1390,7 +1421,11 @@ const worldContext = createWorldContext({
                         source.kind === 'build-wall'
                             ? 'Место занято. Освободите полосу для стены.'
                             : 'Проём занят. Освободите проход.';
-                else if (source.itemId === undefined) reason = 'Нужна 1 доска в рюкзаке.';
+                else if (source.itemId === undefined)
+                    reason =
+                        source.kind === 'build-gate'
+                            ? 'Нужна 1 доска в рюкзаке для установки калитки.'
+                            : 'Нужна 1 доска в рюкзаке.';
             } else if (source.kind === 'light-hearth') {
                 reason = hearthReason();
             } else if (isDoor && workshop?.doorHealth === 0) {
@@ -1445,11 +1480,12 @@ const worldContext = createWorldContext({
             updatePreview();
         } else if (kind === 'build-wall') {
             const { siteId, sectionId, itemId } = source;
-            if (itemId !== undefined) connection.buildWall({ siteId, sectionId, itemId });
+            if (itemId !== undefined)
+                connection.buildWall({ siteId, sectionId, itemId, ...baseFields() });
         } else if (kind === 'build-gate' || kind === 'open-gate' || kind === 'close-gate') {
             const { siteId, itemId, revision } = source;
             if (itemId !== undefined)
-                connection.changeGate({ type: kind, siteId, itemId, revision });
+                connection.changeGate({ type: kind, siteId, itemId, revision, ...baseFields() });
         } else if (kind === 'saw-firewood') {
             if (source.itemId !== undefined) connection.sawFirewood(source.itemId);
         } else if (kind === 'harvest-potato') {
@@ -1688,6 +1724,7 @@ const connection = createWorldConnection(
         scene.foundationSiteId = undefined;
         blockedSiteId = undefined;
         blockedSectionIds = undefined;
+        baseRevision = undefined;
         sawmillLabel.hidden = true;
         springLabel.hidden = true;
         hearthLabel.hidden = true;
@@ -1752,6 +1789,7 @@ const connection = createWorldConnection(
         scene.foundationSiteId = snapshot.foundationSiteId;
         blockedSiteId = snapshot.blockedSiteId;
         blockedSectionIds = snapshot.blockedSectionIds;
+        baseRevision = snapshot.baseRevision;
         scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
         scene.gardenCrop = snapshot.gardenCrop;
         scene.potatoRows = readPotatoRows(snapshot.potatoRows);

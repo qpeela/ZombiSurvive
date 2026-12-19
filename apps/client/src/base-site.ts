@@ -6,9 +6,9 @@ import {
     itemDefinitions,
     pickupSettings,
 } from '@zombi-survive/content';
-import type { BaseWalls, WorldPosition } from '@zombi-survive/domain';
-import type { RepairFenceCommand } from '@zombi-survive/protocol';
-import { overlapsObstacle } from '@zombi-survive/simulation';
+import type { BaseWalls, InventoryItem, WorldPosition } from '@zombi-survive/domain';
+import type { DismantleBaseCommand, RepairFenceCommand } from '@zombi-survive/protocol';
+import { overlapsObstacle, planDismantling } from '@zombi-survive/simulation';
 import type { GameObjects, Scene } from 'phaser';
 
 import { isWithinPickupRange } from './nearby-loot.js';
@@ -90,6 +90,52 @@ export const fenceRepair = ({
         durability,
         itemId: plankId,
         ...(section.isEntrance && walls.gate ? { gateRevision: walls.gate.revision } : {}),
+    };
+};
+
+export type Dismantling = {
+    readonly command: Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>;
+    readonly label: string;
+    readonly disabled: boolean;
+    readonly reason: string | null;
+};
+
+const plank = itemDefinitions.plank;
+const partNames = { wall: 'стену', gate: 'калитку', foundation: 'основание' };
+const blockedReasons = {
+    gate: 'Сначала разберите калитку.',
+    walls: 'Чтобы снять основание, разберите все стены.',
+    weight: `Доска весит ${String(plank.weightGrams)} г. Разгрузите рюкзак.`,
+    space: `Для возврата доски освободите в рюкзаке место ${String(plank.columns)} × ${String(plank.rows)}.`,
+};
+
+export const dismantlingAction = ({
+    walls,
+    section,
+    baseRevision,
+    items,
+}: {
+    readonly walls: BaseWalls;
+    readonly section: Section;
+    readonly baseRevision: number | undefined;
+    readonly items: readonly InventoryItem[];
+}): Dismantling | undefined => {
+    if (baseRevision === undefined) return;
+
+    const entrance = walls.gate === null ? 'foundation' : 'gate';
+    const sectionId = section.isEntrance ? entrance : section.id;
+    const plan = planDismantling({ walls, sectionId, items });
+    if (plan === null) return;
+
+    const part = section.isEntrance ? entrance : 'wall';
+    const refund = plan.refund === 0 ? 'без возврата' : '+1\u00a0доска';
+    const hint = part === 'gate' ? 'Основание снимается после калитки и стен.' : null;
+
+    return {
+        command: { type: 'dismantle-base', siteId: walls.siteId, sectionId, baseRevision },
+        label: `Разобрать ${partNames[part]} · ${refund}`,
+        reason: plan.blocked === null ? hint : blockedReasons[plan.blocked],
+        disabled: plan.blocked !== null,
     };
 };
 
@@ -425,10 +471,11 @@ export const createBaseSiteMarker = (
                 const offsetX = hint.isEntrance ? gateOffset : 0;
                 const offsetY =
                     hint.isEntrance || player.yMeters < hint.position.yMeters ? 24 : -26;
+                const entranceHint = deck.isGateOpen === undefined ? 'Вход и настил' : 'Калитка';
 
                 label
                     .setVisible(true)
-                    .setText(hint.isEntrance ? 'E · Калитка' : 'E · Стена')
+                    .setText(hint.isEntrance ? `E · ${entranceHint}` : 'E · Стена')
                     .setPosition(
                         480 + hint.position.xMeters * scale + offsetX,
                         270 + hint.position.yMeters * scale + offsetY,

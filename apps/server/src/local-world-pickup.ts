@@ -30,6 +30,8 @@ import {
     type AppleCommand,
     type BuildWallCommand,
     type CraftBandageCommand,
+    type DiscardPlankCommand,
+    type DismantleBaseCommand,
     type DrinkWaterCommand,
     type EatRationCommand,
     type FillBottleCommand,
@@ -40,6 +42,8 @@ import {
     isAppleCommand,
     isBuildWallCommand,
     isCraftBandageCommand,
+    isDiscardPlankCommand,
+    isDismantleBaseCommand,
     isDrinkWaterCommand,
     isEatRationCommand,
     isFillBottleCommand,
@@ -75,6 +79,7 @@ import {
     canReachPickupPosition,
     changeGate,
     craftBandage,
+    discardPlank,
     equipmentWeightGrams,
     expireCorpses,
     fillBottle,
@@ -164,6 +169,8 @@ type ItemCommand =
     | SawFirewoodCommand
     | LayFoundationCommand
     | BuildWallCommand
+    | DiscardPlankCommand
+    | DismantleBaseCommand
     | RepairFenceCommand
     | GateCommand
     | FillBottleCommand
@@ -173,9 +180,9 @@ type ItemCommand =
     | EatRationCommand
     | Exclude<MeleeCommand, { type: 'melee-attack' }>;
 
-type FenceRepair = {
+type BaseWork = {
     readonly player: MovementSnapshot['player'];
-    readonly command: RepairFenceCommand;
+    readonly command: RepairFenceCommand | DismantleBaseCommand;
 };
 
 type UseItem = (input: {
@@ -294,6 +301,8 @@ export class LocalWorldPickup {
             isLayFoundationCommand(value) ||
             isBuildWallCommand(value) ||
             isRepairFenceCommand(value) ||
+            isDiscardPlankCommand(value) ||
+            isDismantleBaseCommand(value) ||
             isGateCommand(value) ||
             isLightHearthCommand(value) ||
             isSawFirewoodCommand(value) ||
@@ -357,16 +366,17 @@ export class LocalWorldPickup {
         ) => readonly ItemLocation[] = input => input.locations,
         sources: {
             readonly isTapRunning: boolean;
+            readonly baseRevision?: number;
             readonly lootTimers?: LocalWorldLootTimers;
             readonly cookingId?: string;
             readonly chunks?: readonly WorldChunk[];
             rainStockMs?: number;
             workshop?: WorkshopState | undefined;
         } = { isTapRunning: false },
-    ): readonly FenceRepair[] {
+    ): readonly BaseWork[] {
         if (this.pendingSave !== null) return [];
 
-        const repairs: FenceRepair[] = [];
+        const baseWork: BaseWork[] = [];
         let next = this.locations;
 
         for (const [sessionId, command] of this.pending) {
@@ -376,12 +386,22 @@ export class LocalWorldPickup {
 
             if (health(snapshot) <= 0) continue;
 
-            if (command.type === 'repair-fence') {
-                if (this.requiresCommit) repairs.push({ command, player: snapshot.player });
+            // A salvaged board may be installed again with the same item ID.
+            if ('baseRevision' in command && command.baseRevision !== sources.baseRevision)
+                continue;
+
+            if (command.type === 'repair-fence' || command.type === 'dismantle-base') {
+                if (this.requiresCommit) baseWork.push({ command, player: snapshot.player });
                 continue;
             }
 
             const playerId = snapshot.player.playerId;
+            if (command.type === 'discard-plank') {
+                if (this.requiresCommit)
+                    next = discardPlank({ playerId, locations: next, itemId: command.itemId });
+                continue;
+            }
+
             const items = playerInventory(next, playerId);
 
             if (command.type === 'use-bandage') {
@@ -697,7 +717,7 @@ export class LocalWorldPickup {
             this.locations = next;
         }
 
-        return repairs;
+        return baseWork;
     }
 
     private storeItem({

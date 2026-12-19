@@ -12,6 +12,7 @@ export { stepBoiling, stepCooking } from './cooking.ts';
 export { expireCorpses } from './corpse-expiry.ts';
 export { getDaylightPhase } from './daylight.ts';
 export { stepChopping } from './deadwood.ts';
+export { discardPlank, dismantleBase, planDismantling } from './dismantle-base.ts';
 export { stepDoorAttacks } from './door-attack.ts';
 export {
     addStarterWeapons,
