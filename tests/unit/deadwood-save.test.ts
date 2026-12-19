@@ -713,6 +713,7 @@ test.each(
                         baseWalls: {
                             siteId,
                             sectionIds: isGate ? [] : ['north-1'],
+                            health: isGate ? { gate: 4 } : { 'north-1': 4 },
                             gate: isGate
                                 ? { itemId: first.itemId, isOpen: false, revision: 0 }
                                 : null,
@@ -1366,6 +1367,142 @@ test.each(['success', 'pickup failure', 'fill failure', 'death'])(
     },
 );
 
+test.each([
+    { durability: 4, failure: false },
+    { durability: 1, failure: false },
+    { durability: 1, failure: true },
+])(
+    'two tabs see one committed strike at $durability HP (failure: $failure)',
+    ({ durability, failure }) => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const seed = new SoloWorldStore(path);
+        const siteId = baseSites[0].id;
+        const deadline = startMs + deadwood.restockMs;
+        const plank = (timeMs: number, index: number) => ({
+            kind: 'plank' as const,
+            itemId: `deadwood:restock:${String(timeMs)}:plank:${String(index)}`,
+        });
+        const item = plank(deadline, 1);
+        const neighbour = {
+            type: 'wall' as const,
+            siteId,
+            sectionId: 'south-0',
+            item: { ...plank(deadline, 2), durability: 2 },
+        };
+        const gate = {
+            type: 'gate' as const,
+            siteId,
+            isOpen: true,
+            revision: 1,
+            item: { ...item, durability },
+        };
+        const player = { xMeters: -61, yMeters: 51 };
+        seed.saveCombat(
+            { health: 1, bleedingTicks: 22, cooldownTicks: 0 },
+            [
+                ...seed.initialItemLocations,
+                { type: 'foundation', siteId, item: plank(startMs, 1) },
+                { type: 'foundation', siteId, item: plank(startMs, 2) },
+                gate,
+                neighbour,
+            ],
+            player,
+            undefined,
+            undefined,
+            new Map([['slow-zombie-1', { xMeters: -61, yMeters: 52.65 }]]),
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, deadline]]) },
+        );
+        seed.close();
+        if (failure) {
+            const database = new DatabaseSync(path);
+            database.exec(`CREATE TRIGGER reject_strike BEFORE UPDATE OF item_location ON solo_world
+            WHEN instr(NEW.item_location, '"gate"') = 0 BEGIN SELECT RAISE(ABORT, 'strike failure'); END`);
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, send, onSaveError } = openRoom(store);
+        const movements = () =>
+            send.mock.calls
+                .filter(([type]) => type === 'movement-snapshot')
+                .map(([, movement]) => movement);
+        const advance = () => {
+            step();
+            vi.advanceTimersByTime(1);
+        };
+        const reload = () => {
+            store.close();
+            store = new SoloWorldStore(path);
+        };
+        try {
+            const client = tab('walker');
+            tab('other');
+            advance();
+            handlers.get('close-gate')?.(client, {
+                type: 'close-gate',
+                protocolVersion,
+                inventoryVersion,
+                siteId,
+                itemId: item.itemId,
+                revision: 1,
+            });
+            for (let tick = 0; tick < 19; tick++) advance();
+            expect(movements().at(-1)).toMatchObject({
+                tick: 20,
+                baseWalls: { health: { gate: durability, 'south-0': 2 } },
+            });
+
+            send.mockClear();
+            step();
+            expect(send).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(1);
+            if (failure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'strike failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                reload();
+                expect(store.initialItemLocations).toContainEqual({
+                    ...gate,
+                    isOpen: false,
+                    revision: 2,
+                });
+                expect(store.initialWorldTimeMs).toBe(startMs + 20 * 3000);
+                return;
+            }
+
+            const health = durability === 1 ? { 'south-0': 2 } : { 'south-0': 2, gate: 3 };
+            const published = movements();
+            expect(published).toHaveLength(2);
+            for (const movement of published)
+                expect(movement).toMatchObject({ tick: 21, baseWalls: { health } });
+            advance();
+            expect(onSaveError).not.toHaveBeenCalled();
+            reload();
+            expect(store.initialCombat.health).toBe(0);
+            expect(store.initialCorpses).toHaveLength(1);
+            store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+            vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+            reload();
+            expect(store.initialCorpses).toEqual([]);
+            expect(store.initialWorldTimeMs).toBe(startMs + 22 * 3000);
+            expect(store.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+            expect(store.initialItemLocations).toContainEqual(neighbour);
+            const expected =
+                durability === 1
+                    ? { type: 'consumed', item }
+                    : { ...gate, item: { ...item, durability: 3 }, isOpen: false, revision: 2 };
+            expect(store.initialItemLocations).toContainEqual(expected);
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
 test.each([false, true])(
     'closing as the player steps out commits the new position and gate together (failure: %s)',
     failed => {
@@ -1445,6 +1582,7 @@ test.each([false, true])(
                         baseWalls: {
                             siteId,
                             sectionIds: ['south-0'],
+                            health: { 'south-0': 4, gate: 4 },
                             gate: { itemId: command.itemId, isOpen: false, revision: 2 },
                         },
                     }),

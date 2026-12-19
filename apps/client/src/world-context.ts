@@ -6,6 +6,7 @@ import type { LootSource } from './loot-highlight';
 export type WorldContextSource =
     | LootSource
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
+    | { readonly kind: 'inspect-wall'; readonly id: string }
     | {
           readonly kind: 'build-gate' | 'open-gate' | 'close-gate';
           readonly id: string;
@@ -44,9 +45,14 @@ export type WorldContextSource =
           readonly id: string;
       };
 
+/** A solid part hides its centre from ordinary loot reach and sight checks. */
+export const isInstalledFence = (kind: WorldContextSource['kind']): boolean =>
+    kind === 'open-gate' || kind === 'close-gate' || kind === 'inspect-wall';
+
 const actionLabels = {
     ground: 'Взять',
     'inspect-site': 'Осмотреть площадку',
+    'inspect-wall': 'Закрыть',
     'build-wall': 'Поставить стену · 1 доска',
     'build-gate': 'Поставить калитку · 1 доска',
     'open-gate': 'Открыть калитку',

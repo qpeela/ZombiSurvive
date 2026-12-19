@@ -186,7 +186,7 @@ test('a save needs both distinct boards and cannot also contain their source bun
     );
 });
 
-test('a later harvest removes only fully expired pairs, even when a sibling is stored elsewhere', () => {
+test('a later harvest removes only lost pairs, including destroyed boards and expired siblings', () => {
     const axeId = 'held-axe';
     const split = [
         {
@@ -199,7 +199,7 @@ test('a later harvest removes only fully expired pairs, even when a sibling is s
     const locations = [
         ...split,
         { type: 'hands', playerId, item: { kind: 'axe', itemId: axeId } },
-        { type: 'expired', item: { kind: 'plank', itemId: 'deadwood:restock:2:plank:1' } },
+        { type: 'consumed', item: { kind: 'plank', itemId: 'deadwood:restock:2:plank:1' } },
         { type: 'expired', item: { kind: 'plank', itemId: 'deadwood:restock:2:plank:2' } },
     ] as const;
     const result = stepChopping({

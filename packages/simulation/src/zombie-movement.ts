@@ -5,6 +5,7 @@ import { resolveMovement } from './collisions.ts';
 import { distanceBetween, findZombieWaypoint } from './zombie-navigation.ts';
 
 export type Pursuer = ZombieState & {
+    readonly fenceContact?: string;
     readonly lastSeen?: {
         readonly playerId: string;
         readonly position: WorldPosition;

@@ -1,4 +1,10 @@
-import { type BaseSite, baseSites, foundation, pickupSettings } from '@zombi-survive/content';
+import {
+    type BaseSite,
+    baseSites,
+    fenceSettings,
+    foundation,
+    pickupSettings,
+} from '@zombi-survive/content';
 import type {
     BaseWalls,
     ItemLocation,
@@ -17,33 +23,44 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     if (deck.some(plank => plank.siteId !== siteId)) return undefined;
 
     const sectionIds: string[] = [];
+    const health: Record<string, number> = {};
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
-        if (location.type === 'wall' && location.siteId === siteId)
-            sectionIds.push(location.sectionId);
+        if (location.type !== 'wall' && location.type !== 'gate') continue;
+        if (location.siteId !== siteId) continue;
 
-        if (location.type === 'gate' && location.siteId === siteId) {
+        const durability = location.item.durability ?? fenceSettings.maxHealth;
+        if (location.type === 'wall') {
+            sectionIds.push(location.sectionId);
+            health[location.sectionId] = durability;
+        } else {
             const { item, isOpen, revision } = location;
             gate = { itemId: item.itemId, isOpen, revision };
+            health['gate'] = durability;
         }
     }
 
-    return { siteId, sectionIds, gate };
+    return { siteId, sectionIds, gate, health };
 };
 
 type Section = BaseSite['sections'][number];
 
-export const nearbyWallSections = (walls: BaseWalls, player: WorldPosition): readonly Section[] => {
+export const nearbyWallSections = (
+    walls: BaseWalls,
+    player: WorldPosition,
+    mode: 'build' | 'inspect' = 'build',
+): readonly Section[] => {
     const site = baseSites.find(candidate => candidate.id === walls.siteId);
     if (site === undefined) return [];
 
     const distance = (section: Section) => distanceBetween(player, section.position);
+    const canInspect = mode === 'inspect' && walls.health !== undefined;
 
     return site.sections
         .filter(section => {
             const isAvailable = section.isEntrance
                 ? walls.gate !== undefined
-                : !walls.sectionIds.includes(section.id);
+                : canInspect || !walls.sectionIds.includes(section.id);
 
             return isAvailable && distance(section) <= pickupSettings.rangeMeters;
         })
@@ -82,10 +99,11 @@ export const wallObstacles = (
                 section.maxYMeters === candidate.minYMeters
             );
         });
-        if (next === undefined) return section;
+        const obstacle = { ...section, fenceSection: section };
+        if (next === undefined) return obstacle;
         if (section.maxXMeters === next.minXMeters)
-            return { ...section, maxXMeters: next.position.xMeters };
+            return { ...obstacle, maxXMeters: next.position.xMeters };
 
-        return { ...section, maxYMeters: next.position.yMeters };
+        return { ...obstacle, maxYMeters: next.position.yMeters };
     });
 };
