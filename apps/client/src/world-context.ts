@@ -8,11 +8,19 @@ import {
 import type { WorkshopAction } from '@zombi-survive/domain';
 import type { BuildChestCommand } from '@zombi-survive/protocol';
 
-import { type Dismantling, type FenceRepair, type RoofAssembly, roofCost } from './base-site';
+import {
+    type BedAction,
+    bedCost,
+    type Dismantling,
+    type FenceRepair,
+    type RoofAssembly,
+    roofCost,
+} from './base-site';
 import type { LootSource } from './loot-highlight';
 
 export type WorldContextSource =
     | (LootSource & { readonly dismantling?: Dismantling | undefined })
+    | (BedAction & { readonly id: string })
     | {
           readonly kind: 'build-chest';
           readonly id: string;
@@ -61,8 +69,7 @@ export type WorldContextSource =
           readonly revision: number;
       }
     | {
-          readonly kind:
-              'bench' | 'bed' | 'chop-firewood' | 'cancel-chopping' | WorkshopAction['action'];
+          readonly kind: 'bench' | 'chop-firewood' | 'cancel-chopping' | WorkshopAction['action'];
           readonly id: string;
       };
 
@@ -77,6 +84,7 @@ const actionLabels = {
     'inspect-site': 'Осмотреть площадку',
     'inspect-wall': 'Закрыть',
     'build-wall': 'Поставить стену · 1 доска',
+    'build-bed': bedCost,
     'build-chest': `Собрать сундук · ${String(supplyChest.planks)}\u00a0доски (${String(supplyChest.planks * itemDefinitions.plank.weightGrams)}\u00a0г)`,
     'build-gate': 'Поставить калитку · 1 доска',
     'open-gate': 'Открыть калитку',

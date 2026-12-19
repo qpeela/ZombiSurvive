@@ -4,6 +4,7 @@ const span = 2;
 const thickness = 0.4;
 export const fenceSettings = Object.freeze({ maxHealth: 4, hitIntervalTicks: 20 });
 export const roofSettings = Object.freeze({ planks: 2 });
+export const baseBed = Object.freeze({ planks: 2 });
 export const supplyChest = Object.freeze({
     id: 'supply-chest',
     name: 'Сундук для припасов',
@@ -74,6 +75,7 @@ const planSite = ({
             maxYMeters: yMeters + thickness / 2,
         }),
         floor: Object.freeze({ minXMeters: left, minYMeters: top, widthMeters, heightMeters }),
+        bedPosition: Object.freeze({ xMeters, yMeters: top + heightMeters / 2 }),
         chestSlots: Object.freeze([chestSlot('west'), chestSlot('east')] as const),
         sections: Object.freeze([
             ...[0, 1, 2].map(index => section('north', index)),

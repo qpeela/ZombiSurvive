@@ -33,6 +33,11 @@ type InstalledPlank = Plank & { readonly durability?: number };
 
 export type ItemLocation =
     | {
+          readonly type: 'bed';
+          readonly siteId: string;
+          readonly item: Plank;
+      }
+    | {
           readonly type: 'chest';
           readonly siteId: string;
           readonly slot: ChestSlot;

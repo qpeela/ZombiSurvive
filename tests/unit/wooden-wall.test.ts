@@ -131,6 +131,7 @@ test('both faces are usable, but the host requires the exact plank, deck and ope
         sectionIds: ['north-1'],
         gate: null,
         hasRoof: false,
+        hasBed: false,
         chest: null,
         health: { 'north-1': 4 },
     });
@@ -456,6 +457,7 @@ test('one gate per deck costs the exact carried board, opening and closing need 
         sectionIds: [],
         gate: closedGate,
         hasRoof: false,
+        hasBed: false,
         chest: null,
         health: { gate: 4 },
     });

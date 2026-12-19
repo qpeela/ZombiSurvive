@@ -228,6 +228,7 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     if (walls !== undefined) {
         if (!isRecord(walls) || !isId(walls['siteId'])) return false;
         if ('hasRoof' in walls && typeof walls['hasRoof'] !== 'boolean') return false;
+        if ('hasBed' in walls && typeof walls['hasBed'] !== 'boolean') return false;
         const chest = walls['chest'];
         if (chest !== undefined && chest !== null) {
             if (!isRecord(chest) || !isChestSlot(chest['slot']) || !isTick(chest['count']))

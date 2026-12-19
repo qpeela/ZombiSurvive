@@ -1,5 +1,6 @@
 import {
     ammoSettings,
+    baseBed,
     baseSites,
     clubMaxDurability,
     deadwood,
@@ -122,6 +123,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
 
     if (
         location.type === 'foundation' ||
+        location.type === 'bed' ||
         location.type === 'chest' ||
         location.type === 'roof' ||
         location.type === 'wall' ||
@@ -379,6 +381,7 @@ export const readSavedItems = (
     let foundationSiteId: string | undefined;
     let installedPlanks = 0;
     let roofPlanks = 0;
+    let bedPlanks = 0;
     let chestPlanks = 0;
     let chestSlot: ChestSlot | undefined;
     let itemsInChest = 0;
@@ -401,7 +404,14 @@ export const readSavedItems = (
         ids.add(item.itemId);
         let location: ItemLocation;
         const isChest = entry['type'] === 'chest';
-        if (entry['type'] === 'foundation' || entry['type'] === 'roof' || isChest || isFence) {
+        const isBed = entry['type'] === 'bed';
+        if (
+            entry['type'] === 'foundation' ||
+            entry['type'] === 'roof' ||
+            isBed ||
+            isChest ||
+            isFence
+        ) {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'plank') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -438,6 +448,17 @@ export const readSavedItems = (
 
                 wallIds.add(section.id);
                 location = { type: 'wall', siteId: site.id, sectionId: section.id, item: plank };
+            } else if (isBed) {
+                if (
+                    'sectionId' in entry ||
+                    'isOpen' in entry ||
+                    'revision' in entry ||
+                    'slot' in entry
+                )
+                    return invalidItem();
+
+                bedPlanks++;
+                location = { type: 'bed', siteId: site.id, item };
             } else if (isChest) {
                 if ('sectionId' in entry || 'isOpen' in entry || 'revision' in entry)
                     return invalidItem();
@@ -643,6 +664,7 @@ export const readSavedItems = (
         return invalidItem();
     // Any number of supports may have been lost to zombies while this roof stayed installed.
     if (roofPlanks !== 0 && roofPlanks !== roofSettings.planks) return invalidItem();
+    if (bedPlanks !== 0 && bedPlanks !== baseBed.planks) return invalidItem();
     const needsChest = chestPlanks > 0 || itemsInChest > 0;
     if (needsChest && chestPlanks !== supplyChest.planks) return invalidItem();
 

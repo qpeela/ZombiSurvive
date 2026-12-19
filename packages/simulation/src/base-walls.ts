@@ -1,4 +1,5 @@
 import {
+    baseBed,
     type BaseSite,
     baseSites,
     fenceSettings,
@@ -8,6 +9,7 @@ import {
     supplyChest,
 } from '@zombi-survive/content';
 import type {
+    BaseSleepThreat,
     BaseWalls,
     ChestSlot,
     ItemLocation,
@@ -27,12 +29,14 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
 
     const sectionIds: string[] = [];
     let roofPlanks = 0;
+    let bedPlanks = 0;
     let chestSlot: ChestSlot | undefined;
     let count = 0;
     const health: Record<string, number> = {};
     let damagedPlanks: Record<string, string> | undefined;
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
+        if (location.type === 'bed' && location.siteId === siteId) bedPlanks++;
         if (location.type === 'chest' && location.siteId === siteId) chestSlot = location.slot;
         if (location.type === 'storage' && location.storageId === supplyChest.id) count++;
         if (location.type === 'roof' && location.siteId === siteId) roofPlanks++;
@@ -65,6 +69,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         gate,
         health,
         hasRoof,
+        hasBed: bedPlanks === baseBed.planks,
         chest,
         ...(damagedPlanks && { damagedPlanks }),
     };
@@ -88,6 +93,21 @@ export const hasRoofSupports = (walls: BaseWalls): boolean => supportedSite(wall
 
 export const shelteredFloor = (walls?: BaseWalls): BaseSite['floor'] | undefined =>
     walls?.hasRoof === true ? supportedSite(walls)?.floor : undefined;
+
+export const baseSleepThreat = (walls: BaseWalls): BaseSleepThreat | null => {
+    if (walls.hasRoof !== true) return 'roof';
+    if (!hasRoofSupports(walls)) return 'perimeter';
+
+    return walls.gate?.isOpen === false ? null : 'gate';
+};
+
+/** The entire reach circle lies inside the obstacle-free deck, between the two chest slots. */
+export const canReachBed = (walls: BaseWalls, player: WorldPosition): boolean => {
+    const site = baseSites.find(candidate => candidate.id === walls.siteId);
+    if (site === undefined) return false;
+
+    return distanceBetween(player, site.bedPosition) <= pickupSettings.rangeMeters;
+};
 
 type Section = BaseSite['sections'][number];
 

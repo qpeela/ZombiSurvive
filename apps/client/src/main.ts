@@ -67,6 +67,7 @@ import {
 import { AUTO, Game, Scale } from 'phaser';
 
 import {
+    bedAction,
     dismantlingAction,
     fenceCondition,
     fenceRepair,
@@ -75,6 +76,7 @@ import {
     isNearPlan,
     nearbyBaseSite,
     roofAssembly,
+    sleepDuration,
     wallTitle,
 } from './base-site';
 import { BootScene } from './boot-scene';
@@ -1281,6 +1283,16 @@ const worldContext = createWorldContext({
             if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
                 const boards = carriedPlanks();
                 const plankId = boards[0]?.itemId;
+                const rest = lastHealth?.rest;
+                const bed = bedAction({
+                    walls,
+                    boards,
+                    baseRevision,
+                    items: inventoryItems,
+                    isBedOccupied: rest?.state === 'resting' && rest.sleep === true,
+                });
+                if (bed !== undefined) targets.push({ ...bed, item: null });
+
                 if (walls.chest === null && baseRevision !== undefined) {
                     const site = baseSites.find(candidate => candidate.id === walls.siteId);
                     const plankIds = boards.slice(0, supplyChest.planks).map(board => board.itemId);
@@ -1434,7 +1446,7 @@ const worldContext = createWorldContext({
                 kind: 'bed',
                 id: sleepingBag.id,
                 position: sleepingBag.position,
-                label: 'Спальник · 16 игровых минут',
+                label: `Спальник · ${sleepDuration}`,
                 item: null,
             });
             targets.push({
@@ -1484,6 +1496,8 @@ const worldContext = createWorldContext({
                 reason = choppingReason();
             } else if (source.kind === 'saw-firewood') {
                 reason = sawingReason(source.itemId);
+            } else if (source.kind === 'build-bed') {
+                reason = source.blockedReason;
             } else if (source.kind === 'build-chest') {
                 if (source.command.plankIds.length < supplyChest.planks)
                     reason = `Для сундука нужны ${String(supplyChest.planks)} доски в рюкзаке.`;
@@ -1511,7 +1525,9 @@ const worldContext = createWorldContext({
             } else if (source.kind === 'close-door' && lastMovement?.doorOccupied === true) {
                 reason = 'Проём занят. Освободите проход.';
             } else if (source.kind === 'bed') {
-                if (lastHealth?.rest?.state === 'resting') reason = 'Отдых уже идёт.';
+                if (source.blockedReason !== undefined && source.blockedReason !== null)
+                    reason = source.blockedReason;
+                else if (lastHealth?.rest?.state === 'resting') reason = 'Отдых уже идёт.';
                 else if ((lastHealth?.combatTicks ?? 0) > 0) reason = 'В бою уснуть нельзя.';
                 else if ((lastHealth?.needs?.fatigueMs ?? 0) < restSettings.sleepThresholdMs)
                     reason = 'Для сна нужно 12 игровых часов усталости.';
@@ -1544,7 +1560,8 @@ const worldContext = createWorldContext({
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'build-chest') connection.buildChest(source.command);
-        else if (kind === 'bed') connection.sendRest('sleep');
+        else if (kind === 'build-bed') connection.buildBed(source.command);
+        else if (kind === 'bed') connection.sendRest('sleep', source.base);
         else if (kind === 'bench') connection.sendRest('rest-at-bench');
         else if (kind === 'cancel-chopping') connection.sendRest('cancel-chopping');
         else if (kind === 'chop-firewood') {

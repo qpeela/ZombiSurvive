@@ -7,7 +7,7 @@ import type {
     PlayerMovementState,
 } from '@zombi-survive/domain';
 
-import { installedWalls, nearbyWallSections } from './base-walls.ts';
+import { canReachBed, installedWalls, nearbyWallSections } from './base-walls.ts';
 import { playerInventory } from './equipment.ts';
 import { findInventorySpace, inventoryWeightGrams } from './inventory.ts';
 import { canReachChestSlot } from './supply-chest.ts';
@@ -17,7 +17,8 @@ type DismantlingPlan =
     | { readonly refund: 0; readonly blocked: null }
     | {
           readonly refund: 1;
-          readonly blocked: 'walls' | 'gate' | 'weight' | 'space' | 'chest' | 'contents';
+          readonly blocked:
+              'walls' | 'gate' | 'weight' | 'space' | 'chest' | 'contents' | 'bed' | 'occupied';
       }
     | { readonly refund: 1; readonly blocked: null; readonly cell: InventoryCell };
 
@@ -26,12 +27,17 @@ export const planDismantling = ({
     walls,
     sectionId,
     items,
+    isBedOccupied = false,
 }: {
+    readonly isBedOccupied?: boolean;
     readonly walls: BaseWalls;
     readonly sectionId: string;
     readonly items: readonly InventoryItem[];
 }): DismantlingPlan | null => {
-    if (sectionId === 'chest') {
+    if (sectionId === 'bed') {
+        if (walls.hasBed !== true) return null;
+        if (isBedOccupied) return { refund: 1, blocked: 'occupied' };
+    } else if (sectionId === 'chest') {
         if (!walls.chest) return null;
         if (walls.chest.count > 0) return { refund: 1, blocked: 'contents' };
     } else if (sectionId === 'roof') {
@@ -41,6 +47,7 @@ export const planDismantling = ({
         if (walls.gate !== null) return { refund: 1, blocked: 'gate' };
         if (walls.sectionIds.length > 0) return { refund: 1, blocked: 'walls' };
         if (walls.chest) return { refund: 1, blocked: 'chest' };
+        if (walls.hasBed === true) return { refund: 1, blocked: 'bed' };
     } else {
         const health = walls.health?.[sectionId];
         if (health === undefined) return null;
@@ -63,7 +70,9 @@ export const dismantleBase = ({
     siteId,
     sectionId,
     locations,
+    isBedOccupied = false,
 }: {
+    readonly isBedOccupied?: boolean;
     readonly player: PlayerMovementState;
     readonly siteId: string;
     readonly sectionId: string;
@@ -73,7 +82,9 @@ export const dismantleBase = ({
     if (walls?.siteId !== siteId) return locations;
 
     const isEntrance = sectionId === 'gate' || sectionId === 'foundation' || sectionId === 'roof';
-    if (sectionId === 'chest') {
+    if (sectionId === 'bed') {
+        if (!canReachBed(walls, player.position)) return locations;
+    } else if (sectionId === 'chest') {
         if (!walls.chest) return locations;
         if (!canReachChestSlot({ walls, slot: walls.chest.slot, from: player.position }))
             return locations;
@@ -85,7 +96,12 @@ export const dismantleBase = ({
     }
 
     const { playerId } = player;
-    const plan = planDismantling({ walls, sectionId, items: playerInventory(locations, playerId) });
+    const plan = planDismantling({
+        walls,
+        sectionId,
+        isBedOccupied,
+        items: playerInventory(locations, playerId),
+    });
     if (plan === null || plan.blocked !== null) return locations;
 
     // Keep the original batch IDs. Only the first board of a pair can be reused.
@@ -94,6 +110,7 @@ export const dismantleBase = ({
     return locations.map(location => {
         if (
             location.type !== 'foundation' &&
+            location.type !== 'bed' &&
             location.type !== 'chest' &&
             location.type !== 'roof' &&
             location.type !== 'gate' &&

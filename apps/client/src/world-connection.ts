@@ -9,7 +9,9 @@ import type {
 } from '@zombi-survive/domain';
 import {
     type AppleCommand,
+    type BaseSleepTarget,
     type BoilWaterCommand,
+    type BuildBedCommand,
     type BuildChestCommand,
     type BuildRoofCommand,
     type BuildWallCommand,
@@ -141,6 +143,7 @@ export const createWorldConnection = (
         target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
     ) => void;
     buildRoof: (target: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    buildBed: (target: Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     buildChest: (target: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     transferChestItem: (
         target: Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>,
@@ -164,7 +167,7 @@ export const createWorldConnection = (
     craftBandage: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendWorkshop: (command: WorkshopAction) => void;
-    sendRest: (type: RestCommand['type']) => void;
+    sendRest: (type: RestCommand['type'], base?: BaseSleepTarget) => void;
     respawn: () => void;
     disconnect: () => void;
     dispose: () => void;
@@ -697,6 +700,7 @@ export const createWorldConnection = (
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -725,7 +729,7 @@ export const createWorldConnection = (
         }
     };
 
-    const sendRest = (type: RestCommand['type']): void => {
+    const sendRest = (type: RestCommand['type'], base?: BaseSleepTarget): void => {
         if (!isReady || activeRoom === null) return;
 
         try {
@@ -734,6 +738,7 @@ export const createWorldConnection = (
                 protocolVersion,
                 ...lifeFields(),
                 ...(type === 'sleep' ? { sequence: ++sleepSequence } : {}),
+                ...(base === undefined ? {} : { base }),
             });
         } catch {
             closeRoom();
@@ -872,6 +877,7 @@ export const createWorldConnection = (
         changeGate: useInventoryItem,
         repairFence: useInventoryItem,
         buildRoof: useInventoryItem,
+        buildBed: useInventoryItem,
         buildChest: useInventoryItem,
         transferChestItem: useInventoryItem,
         dismantleBase: useInventoryItem,

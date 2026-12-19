@@ -8,6 +8,12 @@ const cancellationText: Readonly<Record<RestCancellation, string>> = {
     control: 'Передышка прервана из-за потери управления.',
 };
 
+const baseWakeText = {
+    gate: 'Калитку открыли. Вы проснулись.',
+    perimeter: 'В ограде пролом. Вы проснулись.',
+    roof: 'Крышу сняли. Вы проснулись.',
+};
+
 export const createRestHud =
     ({
         chip,
@@ -32,7 +38,10 @@ export const createRestHud =
         } else if (rest?.state === 'completed') {
             text = isSleep ? 'Вы выспались.' : 'Передышка завершена.';
         } else if (rest?.state === 'cancelled') {
-            text = cancellationText[rest.reason];
+            text =
+                rest.baseThreat === undefined
+                    ? cancellationText[rest.reason]
+                    : baseWakeText[rest.baseThreat];
             if (isSleep) text = text.replace('Передышка прервана', 'Сон прерван');
         }
 

@@ -35,6 +35,7 @@ import {
     advanceCold,
     advanceNeeds,
     advanceWetness,
+    buildBed,
     buildChest,
     buildRoof,
     changeDoor,
@@ -426,6 +427,7 @@ export class LocalWorldRoom extends Room {
             'light-hearth',
             'lay-foundation',
             'build-roof',
+            'build-bed',
             'build-chest',
             'store-in-chest',
             'take-from-chest',
@@ -464,6 +466,7 @@ export class LocalWorldRoom extends Room {
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
                     command === 'build-roof' ||
+                    command === 'build-bed' ||
                     command === 'build-wall' ||
                     command === 'repair-fence' ||
                     command === 'dismantle-base' ||
@@ -496,7 +499,7 @@ export class LocalWorldRoom extends Room {
 
                 if (value.type === 'rest-at-bench') this.rest.request(client.sessionId);
                 else if (value.type === 'sleep')
-                    this.rest.request(client.sessionId, value.sequence);
+                    this.rest.request(client.sessionId, value.sequence, value.base);
                 else if (value.type === 'cancel-cooking') this.cooking.cancel();
                 else if (value.type === 'cancel-chopping') this.chopping.cancel();
                 else if (value.type === 'cancel-repair') this.repair.cancel(client.sessionId);
@@ -828,6 +831,9 @@ export class LocalWorldRoom extends Room {
                         case 'build-roof':
                             locations = buildRoof({ ...command, player, locations });
                             break;
+                        case 'build-bed':
+                            locations = buildBed({ ...command, player, locations });
+                            break;
                         case 'build-chest':
                             locations = buildChest({ ...command, player, locations });
                             break;
@@ -836,7 +842,12 @@ export class LocalWorldRoom extends Room {
                             locations = transferChestItem({ ...command, player, locations });
                             break;
                         case 'dismantle-base':
-                            locations = dismantleBase({ ...command, player, locations });
+                            locations = dismantleBase({
+                                ...command,
+                                player,
+                                locations,
+                                isBedOccupied: this.rest.isBedOccupied,
+                            });
                             break;
                     }
                 }
@@ -901,6 +912,9 @@ export class LocalWorldRoom extends Room {
             const didRest =
                 options.soloStore !== undefined &&
                 this.rest.step({
+                    walls: didChangeBarrier ? this.pickup.stagedWalls() : nextWalls,
+                    baseRevision:
+                        didChangeBarrier || didLayFoundation ? this.worldTimeMs : baseRevision,
                     isInCombat: this.combat.remainingCombatTicks(soloPlayerId) > 0,
                     didBreakDoor: workshop?.doorHealth !== 0 && nextWorkshop?.doorHealth === 0,
                     worldTimeMs: this.worldTimeMs,

@@ -1,4 +1,5 @@
 import {
+    baseBed,
     type BaseSite,
     baseSites,
     foundation,
@@ -16,7 +17,13 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 
-import { hasRoofSupports, installedWalls, nearbyWallSections } from './base-walls.ts';
+import {
+    canReachBed,
+    hasRoofSupports,
+    installedWalls,
+    nearbyWallSections,
+    shelteredFloor,
+} from './base-walls.ts';
 import { canReachPickupPosition } from './pickup.ts';
 import { canReachChestSlot } from './supply-chest.ts';
 import { overlapsObstacle, worldObstacles } from './workshop.ts';
@@ -199,8 +206,9 @@ type BoardInstallation = {
 };
 
 type BoardPart =
-    { readonly type: 'foundation' | 'roof' } | { readonly type: 'chest'; readonly slot: ChestSlot };
-const boardSettings = { foundation, roof: roofSettings, chest: supplyChest };
+    | { readonly type: 'foundation' | 'roof' | 'bed' }
+    | { readonly type: 'chest'; readonly slot: ChestSlot };
+const boardSettings = { foundation, roof: roofSettings, chest: supplyChest, bed: baseBed };
 
 /** The installed boards are the world record. A second command sees the first one's result. */
 const installBoards = ({
@@ -241,19 +249,39 @@ export const layFoundation = ({
 }: BoardInstallation & { readonly site: BaseSite }): readonly ItemLocation[] =>
     installBoards({ ...input, siteId: site.id, part: { type: 'foundation' } });
 
+type DeckInstallation = {
+    readonly locations: readonly ItemLocation[];
+    readonly player: PlayerMovementState;
+    readonly siteId: string;
+    readonly plankIds: readonly string[];
+};
+
+export const buildBed = ({
+    locations,
+    player,
+    siteId,
+    plankIds,
+}: DeckInstallation): readonly ItemLocation[] => {
+    const walls = installedWalls(locations);
+    if (walls?.siteId !== siteId || shelteredFloor(walls) === undefined) return locations;
+    if (!canReachBed(walls, player.position)) return locations;
+
+    return installBoards({
+        part: { type: 'bed' },
+        siteId,
+        playerId: player.playerId,
+        locations,
+        plankIds,
+    });
+};
+
 export const buildChest = ({
     locations,
     player,
     siteId,
     slot,
     plankIds,
-}: {
-    readonly locations: readonly ItemLocation[];
-    readonly player: PlayerMovementState;
-    readonly siteId: string;
-    readonly slot: ChestSlot;
-    readonly plankIds: readonly string[];
-}): readonly ItemLocation[] => {
+}: DeckInstallation & { readonly slot: ChestSlot }): readonly ItemLocation[] => {
     const walls = installedWalls(locations);
     if (walls?.siteId !== siteId || walls.chest !== null) return locations;
     if (!canReachChestSlot({ walls, slot, from: player.position })) return locations;
@@ -272,12 +300,7 @@ export const buildRoof = ({
     player,
     siteId,
     plankIds,
-}: {
-    readonly locations: readonly ItemLocation[];
-    readonly player: PlayerMovementState;
-    readonly siteId: string;
-    readonly plankIds: readonly string[];
-}): readonly ItemLocation[] => {
+}: DeckInstallation): readonly ItemLocation[] => {
     const walls = installedWalls(locations);
     if (walls?.siteId !== siteId || !hasRoofSupports(walls)) return locations;
 

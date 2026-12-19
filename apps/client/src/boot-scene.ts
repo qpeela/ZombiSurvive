@@ -518,6 +518,7 @@ export class BootScene extends Scene {
         const { dataset } = this.game.canvas;
         this.previewStatus = '';
         dataset['baseRoof'] = '';
+        dataset['baseBed'] = '';
         dataset['baseChest'] = '';
         if (site === undefined || this.player === null) {
             dataset['baseSite'] = '';
@@ -543,6 +544,15 @@ export class BootScene extends Scene {
                 roof = shelteredFloor(walls) === undefined ? 'breached' : 'dry';
                 dataset['baseRoof'] = roof;
             }
+
+            let bed: 'built' | 'slot' | undefined;
+            if (walls?.hasBed !== undefined && this.canSee(site.bedPosition)) {
+                if (walls.hasBed) bed = 'built';
+                else if (roof !== undefined) bed = 'slot';
+
+                dataset['baseBed'] = bed ?? '';
+            }
+
             const hint =
                 walls === undefined
                     ? undefined
@@ -558,6 +568,7 @@ export class BootScene extends Scene {
                       });
             this.siteMarker.showDeck({
                 site,
+                bed,
                 chestSlots,
                 hasChest: Boolean(chest),
                 roof,

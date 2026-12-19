@@ -29,6 +29,7 @@ import {
 } from '@zombi-survive/domain';
 import {
     type AppleCommand,
+    type BuildBedCommand,
     type BuildChestCommand,
     type BuildRoofCommand,
     type BuildWallCommand,
@@ -43,6 +44,7 @@ import {
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
+    isBuildBedCommand,
     isBuildChestCommand,
     isBuildRoofCommand,
     isBuildWallCommand,
@@ -193,6 +195,7 @@ type BaseWork = {
         | RepairFenceCommand
         | DismantleBaseCommand
         | BuildRoofCommand
+        | BuildBedCommand
         | BuildChestCommand
         | TransferChestCommand;
 };
@@ -312,6 +315,7 @@ export class LocalWorldPickup {
         if (
             isLayFoundationCommand(value) ||
             isBuildRoofCommand(value) ||
+            isBuildBedCommand(value) ||
             isBuildChestCommand(value) ||
             isTransferChestCommand(value) ||
             isBuildWallCommand(value) ||
@@ -408,6 +412,7 @@ export class LocalWorldPickup {
             if (
                 command.type === 'repair-fence' ||
                 command.type === 'dismantle-base' ||
+                command.type === 'build-bed' ||
                 command.type === 'build-chest' ||
                 command.type === 'store-in-chest' ||
                 command.type === 'take-from-chest' ||
@@ -798,6 +803,7 @@ export class LocalWorldPickup {
             if (
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
+                location.type === 'bed' ||
                 location.type === 'chest' ||
                 location.type === 'roof' ||
                 location.type === 'wall' ||

@@ -1,18 +1,21 @@
 import { pickupSettings, restSettings, sleepingBag, workshopBench } from '@zombi-survive/content';
-import type { WorldPosition } from '@zombi-survive/domain';
-import type { RestCancellation, RestState } from '@zombi-survive/protocol';
-import { resolveMovement } from '@zombi-survive/simulation';
+import type { BaseSleepThreat, BaseWalls, WorldPosition } from '@zombi-survive/domain';
+import type { BaseSleepTarget, RestCancellation, RestState } from '@zombi-survive/protocol';
+import { baseSleepThreat, canReachBed, resolveMovement } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 type RestPlayer = { readonly position: WorldPosition; readonly health: number };
-type ActiveRest = RestPlayer & { readonly isSleep: boolean } & {
+type RestRequest = {
     readonly sessionId: string;
-    readonly startedAtWorldMs: number;
+    readonly isSleep: boolean;
+    readonly base: BaseSleepTarget | undefined;
 };
-type RestOutcome = { readonly sleep?: true } & (
-    | { readonly state: 'completed' }
-    | { readonly state: 'cancelled'; readonly reason: RestCancellation }
-);
+type ActiveRest = RestPlayer &
+    RestRequest & {
+        readonly gateRevision: number | undefined;
+        readonly startedAtWorldMs: number;
+    };
+type RestOutcome = Exclude<RestState, { state: 'resting' }>;
 
 const distance = (from: WorldPosition, to: WorldPosition): number =>
     Math.hypot(from.xMeters - to.xMeters, from.yMeters - to.yMeters);
@@ -28,13 +31,13 @@ const isReachable = (position: WorldPosition, bench: WorldPosition): boolean => 
 };
 
 export class LocalWorldRest {
-    private requestedBy: { sessionId: string; isSleep: boolean } | null = null;
+    private requestedBy: RestRequest | null = null;
     private readonly sleepSequences = new Map<string, number>();
     private active: ActiveRest | null = null;
     private outcome: RestOutcome | null = null;
     private feedbackUntilMs = 0;
 
-    request(sessionId: string, sleepSequence?: number): void {
+    request(sessionId: string, sleepSequence?: number, base?: BaseSleepTarget): void {
         if (sleepSequence !== undefined) {
             if (sleepSequence <= (this.sleepSequences.get(sessionId) ?? 0)) return;
 
@@ -42,7 +45,11 @@ export class LocalWorldRest {
         }
 
         if (this.active === null && this.requestedBy === null)
-            this.requestedBy = { sessionId, isSleep: sleepSequence !== undefined };
+            this.requestedBy = { sessionId, isSleep: sleepSequence !== undefined, base };
+    }
+
+    get isBedOccupied(): boolean {
+        return this.active?.base !== undefined;
     }
 
     leave(sessionId: string, worldTimeMs: number): void {
@@ -73,7 +80,11 @@ export class LocalWorldRest {
         playerFor,
         isInCombat = false,
         didBreakDoor = false,
+        walls,
+        baseRevision,
     }: {
+        readonly walls?: BaseWalls | undefined;
+        readonly baseRevision?: number;
         readonly isInCombat?: boolean;
         readonly didBreakDoor?: boolean;
         readonly worldTimeMs: number;
@@ -86,26 +97,32 @@ export class LocalWorldRest {
             this.requestedBy = null;
             if (pending === null) return false;
 
-            const { sessionId, isSleep } = pending;
+            const { sessionId, isSleep, base } = pending;
             const canRest = isSleep
                 ? fatigueMs >= restSettings.sleepThresholdMs
                 : fatigueMs > restSettings.restedFatigueMs;
-            if (!canRest || (isSleep && (isInCombat || didBreakDoor))) return false;
+            if (!canRest || (isSleep && isInCombat)) return false;
 
             const player = playerFor(sessionId);
-            const target = isSleep ? sleepingBag : workshopBench;
-            if (
-                player === undefined ||
-                player.health <= 0 ||
-                !isReachable(player.position, target.position)
-            )
-                return false;
+            if (player === undefined || player.health <= 0) return false;
+
+            if (base !== undefined) {
+                if (!isSleep || base.baseRevision !== baseRevision) return false;
+                if (walls?.siteId !== base.siteId || walls.hasBed !== true) return false;
+                if (baseSleepThreat(walls) !== null || !canReachBed(walls, player.position))
+                    return false;
+            } else {
+                if (isSleep && didBreakDoor) return false;
+
+                const target = isSleep ? sleepingBag : workshopBench;
+                if (!isReachable(player.position, target.position)) return false;
+            }
 
             this.active = {
                 ...player,
-                isSleep,
+                ...pending,
                 position: { ...player.position },
-                sessionId,
+                gateRevision: walls?.gate?.revision,
                 startedAtWorldMs: worldTimeMs,
             };
             this.outcome = null;
@@ -125,8 +142,25 @@ export class LocalWorldRest {
             this.cancel('movement', worldTimeMs);
             return false;
         }
-        if (active.isSleep && (didBreakDoor || isInCombat)) {
-            this.cancel(didBreakDoor ? 'breach' : 'combat', worldTimeMs);
+        if (active.base !== undefined) {
+            if (walls?.siteId !== active.base.siteId || walls.hasBed !== true) {
+                this.cancel('breach', worldTimeMs, 'perimeter');
+                return false;
+            }
+
+            // Opening and closing in one step still wakes the sleeper.
+            const threat = baseSleepThreat(walls);
+            if (threat !== null || walls.gate?.revision !== active.gateRevision) {
+                this.cancel('breach', worldTimeMs, threat ?? 'gate');
+                return false;
+            }
+        } else if (active.isSleep && didBreakDoor) {
+            this.cancel('breach', worldTimeMs);
+            return false;
+        }
+
+        if (active.isSleep && isInCombat) {
+            this.cancel('combat', worldTimeMs);
             return false;
         }
 
@@ -156,10 +190,15 @@ export class LocalWorldRest {
             : { state: 'idle' };
     }
 
-    private cancel(reason: RestCancellation, worldTimeMs: number): void {
+    private cancel(
+        reason: RestCancellation,
+        worldTimeMs: number,
+        baseThreat?: BaseSleepThreat,
+    ): void {
         this.outcome = {
             state: 'cancelled',
             reason,
+            ...(baseThreat === undefined ? {} : { baseThreat }),
             ...(this.active?.isSleep === true ? { sleep: true } : {}),
         };
         this.active = null;

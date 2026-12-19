@@ -42,6 +42,7 @@ export { isWorkshopCommand } from './movement.ts';
 export {
     type AppleCommand,
     type BoilWaterCommand,
+    type BuildBedCommand,
     type BuildChestCommand,
     type BuildRoofCommand,
     type BuildWallCommand,
@@ -57,6 +58,7 @@ export {
     type GateCommand,
     isAppleCommand,
     isBoilWaterCommand,
+    isBuildBedCommand,
     isBuildChestCommand,
     isBuildRoofCommand,
     isBuildWallCommand,
@@ -110,6 +112,7 @@ export {
     type RenamePlayerCommand,
 } from './profile.ts';
 export {
+    type BaseSleepTarget,
     isRestCommand,
     isRestState,
     type RestCancellation,
