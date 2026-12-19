@@ -1,4 +1,5 @@
 export { craftBandage, firstAidLevel, useBandage } from './bandage.ts';
+export { installedWalls, nearbyWallSections, wallObstacles } from './base-walls.ts';
 export {
     advanceInfection,
     infectionStage,
@@ -19,7 +20,7 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
-export { isSiteOccupied, layFoundation } from './foundation.ts';
+export { buildWall, isFootprintOccupied, layFoundation } from './foundation.ts';
 export {
     gardenCrop,
     gardenStatus,

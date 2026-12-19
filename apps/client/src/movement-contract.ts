@@ -62,6 +62,14 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
         protocolVersion: value.protocolVersion,
         worldId: value.worldId,
         tick: value.tick,
+        ...(value.baseWalls === undefined
+            ? {}
+            : {
+                  baseWalls: {
+                      siteId: value.baseWalls.siteId,
+                      sectionIds: [...value.baseWalls.sectionIds],
+                  },
+              }),
         ...(value.workshop === undefined ? {} : { workshop: { ...value.workshop } }),
         ...(value.climb === undefined ? {} : { climb: value.climb }),
         ...(value.doorOccupied === undefined ? {} : { doorOccupied: value.doorOccupied }),

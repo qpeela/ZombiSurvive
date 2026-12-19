@@ -140,6 +140,7 @@ export class LocalWorldZombie {
         snapshots: ReadonlyMap<string, MovementSnapshot>,
         isLiving: (playerId: string) => boolean = () => true,
         workshop?: MovementSnapshot['workshop'],
+        baseWalls?: MovementSnapshot['baseWalls'],
     ): {
         zombies: readonly Pursuer[];
         obstacles: readonly WorldObstacle[];
@@ -185,7 +186,7 @@ export class LocalWorldZombie {
             }
         }
         const living = players.filter(player => isLiving(player.playerId));
-        const obstacles = worldObstacles(this.chunks, workshop);
+        const obstacles = worldObstacles(this.chunks, workshop, baseWalls);
         const activeZombies: Pursuer[] = [];
         for (const [id, zombie] of this.zombies) {
             if (!this.isLoaded(zombie.position)) {

@@ -200,8 +200,11 @@ export class LocalWorldMovement {
         return this.chunks;
     }
 
-    obstaclesFor(workshop?: MovementSnapshot['workshop']): readonly WorldObstacle[] {
-        return worldObstacles(this.chunks, workshop);
+    obstaclesFor(
+        workshop?: MovementSnapshot['workshop'],
+        baseWalls?: MovementSnapshot['baseWalls'],
+    ): readonly WorldObstacle[] {
+        return worldObstacles(this.chunks, workshop, baseWalls);
     }
 
     climbWindow(position: WorldPosition): void {
@@ -232,6 +235,7 @@ export class LocalWorldMovement {
         health: (playerId: string) => number = () => 100,
         carriedWeight?: (playerId: string) => number,
         workshop?: MovementSnapshot['workshop'],
+        baseWalls?: MovementSnapshot['baseWalls'],
     ): void {
         this.tick++;
         const pending = [...this.sessions.entries()]
@@ -286,7 +290,7 @@ export class LocalWorldMovement {
             positions: [...this.players.values()].map(input => input.player.position),
             previousChunks: this.chunks,
         });
-        const obstacles = this.obstaclesFor(workshop);
+        const obstacles = this.obstaclesFor(workshop, baseWalls);
 
         for (const player of this.players.values()) {
             if (carriedWeight !== undefined)

@@ -1,4 +1,5 @@
 import type {
+    BaseWalls,
     MovementDirection,
     PlayerMovementState,
     WorkshopAction,
@@ -62,6 +63,8 @@ export const isMovementTargetCommand = (value: unknown): value is MovementTarget
 
 export type MovementSnapshot = {
     readonly type: 'movement-snapshot';
+    /** Present on hosts supporting construction once a deck is installed. */
+    readonly baseWalls?: BaseWalls;
     readonly workshop?: WorkshopState;
     readonly doorOccupied?: boolean;
     readonly climb?: 'climb-in' | 'climb-out';
@@ -221,6 +224,14 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
     const isValidWorldId = isId(value['worldId']);
     const sequence = value['lastProcessedInputSequence'];
     const isValidAcknowledgement = sequence === null || isSequence(sequence);
+    const walls = value['baseWalls'];
+    if (walls !== undefined) {
+        if (!isRecord(walls) || !isId(walls['siteId'])) return false;
+        const ids = walls['sectionIds'];
+        if (!Array.isArray(ids) || ids.length > 9 || !ids.every(isId)) return false;
+        if (new Set(ids).size !== ids.length) return false;
+    }
+
     if (value['workshop'] !== undefined && !isWorkshopState(value['workshop'])) return false;
     if (value['doorOccupied'] !== undefined && typeof value['doorOccupied'] !== 'boolean')
         return false;

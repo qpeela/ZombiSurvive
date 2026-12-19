@@ -12,6 +12,7 @@ import {
     type WorldWeather,
 } from '@zombi-survive/content';
 import {
+    type BaseWalls,
     type Corpse,
     type GroundItem,
     isMeleeWeaponId,
@@ -28,10 +29,15 @@ import type {
     ShotAim,
     StorageLoot,
 } from '@zombi-survive/protocol';
-import { hearthRemainingMs, isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
+import {
+    hearthRemainingMs,
+    isPositionVisible,
+    nearbyWallSections,
+    resolveMovement,
+} from '@zombi-survive/simulation';
 import { GameObjects, type Input, Scene } from 'phaser';
 
-import { createBaseSiteMarker, inspectSections } from './base-site';
+import { createBaseSiteMarker, inspectSections, nearestDeckPoint } from './base-site';
 import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
 import { createSpringMarker } from './forest-spring';
@@ -93,6 +99,7 @@ export class BootScene extends Scene {
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
     hasSawmill = false;
     foundationSiteId: PickupSnapshot['foundationSiteId'];
+    baseWalls: BaseWalls | undefined;
     previewSite: BaseSite | undefined;
     previewStatus = '';
     private siteMarker: ReturnType<typeof createBaseSiteMarker> | null = null;
@@ -496,6 +503,13 @@ export class BootScene extends Scene {
                   if (this.canSee(candidate.position)) return true;
                   if (candidate.id !== this.foundationSiteId) return false;
 
+                  // A completed wall hides its own centre. Its near face is still visible.
+                  if (
+                      this.player !== null &&
+                      this.canSee(nearestDeckPoint(candidate, this.player.position))
+                  )
+                      return true;
+
                   return candidate.sections.some(section => this.canSee(section.position));
               }))
             : undefined;
@@ -510,7 +524,23 @@ export class BootScene extends Scene {
 
         if (site.id === this.foundationSiteId) {
             dataset['baseSite'] = `${site.id}:foundation`;
-            this.siteMarker.showDeck(site, this.player.position, this.canSee(site.position));
+            const player = this.player.position;
+            const walls = this.baseWalls?.siteId === site.id ? this.baseWalls : undefined;
+            const hint =
+                walls === undefined
+                    ? undefined
+                    : nearbyWallSections(walls, player).find(
+                          section =>
+                              this.canSee(section.position) &&
+                              this.canReachLoot(player, section.position),
+                      );
+            this.siteMarker.showDeck({
+                site,
+                player,
+                isEntranceVisible: this.canSee(site.position),
+                sectionIds: walls?.sectionIds ?? [],
+                hint,
+            });
 
             return;
         }
@@ -1053,7 +1083,7 @@ export class BootScene extends Scene {
             return;
         }
 
-        this.terrain?.update(player?.position ?? null, this.workshop);
+        this.terrain?.update(player?.position ?? null, this.workshop, this.baseWalls);
         this.marker.setVisible(player !== null && this.isAlive);
         this.game.canvas.dataset['playerVisible'] = String(player !== null && this.isAlive);
 

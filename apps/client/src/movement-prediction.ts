@@ -219,7 +219,7 @@ export class MovementPrediction {
             positions: [snapshot.player.position],
             previousChunks: this.chunks,
         });
-        const obstacles = worldObstacles(this.chunks, snapshot.workshop);
+        const obstacles = worldObstacles(this.chunks, snapshot.workshop, snapshot.baseWalls);
         let player = snapshot.player;
         let intent = this.acknowledged?.intent ?? stopped;
         let refreshedAtMs = this.acknowledged?.sentAtMs ?? -Infinity;
