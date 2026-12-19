@@ -163,6 +163,14 @@ export const residentialStreet = Object.freeze([
     }),
 ] as const);
 
+export const deadwood = Object.freeze({
+    id: 'deadwood',
+    name: 'Валежник',
+    position: Object.freeze({ xMeters: -54, yMeters: 29 }),
+    chopTicks: 40,
+    restockMs: 6 * 3_600_000,
+});
+
 const gardenPosition = Object.freeze({ xMeters: -57, yMeters: 70 });
 export const garden = Object.freeze({
     position: gardenPosition,

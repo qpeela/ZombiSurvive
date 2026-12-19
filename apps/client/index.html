@@ -154,8 +154,10 @@
                             <dt>Взаимодействие</dt>
                             <dd>
                                 <kbd>E</kbd> на игровом поле открывает действия у видимой цели.
-                                Можно поднять предмет или открыть вещи в теле. В панели «Рядом»
-                                можно взять вещь кнопкой или перетащить её в рюкзак.
+                                Можно поднять предмет или открыть вещи в теле. Чтобы заготовить
+                                дрова, возьмите топор в руки и подойдите к валежнику между
+                                мастерской и жилой улицей. В панели «Рядом» можно взять вещь кнопкой
+                                или перетащить её в рюкзак.
                             </dd>
                             <dt>Инвентарь</dt>
                             <dd>
@@ -266,7 +268,7 @@
                     >
                         <h2 id="map-heading">Карта посещений</h2>
                         <p id="map-position">Позиция игрока недоступна.</p>
-                        <ul id="map-landmarks" aria-label="Открытые постройки" hidden></ul>
+                        <ul id="map-landmarks" aria-label="Открытые постройки и места" hidden></ul>
                         <div
                             id="map-viewport"
                             tabindex="0"
@@ -406,6 +408,7 @@
                             Фонарик: выкл. (L)
                         </button>
                         <span id="garden-status" hidden aria-live="polite"></span>
+                        <span id="deadwood-status" hidden aria-live="polite"></span>
                         <button id="harvest" type="button" hidden>Собрать томат</button>
                         <label id="health-label" for="health">Здоровье: —</label>
                         <progress id="health" max="100" value="0"></progress>

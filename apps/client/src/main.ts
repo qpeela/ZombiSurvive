@@ -4,6 +4,7 @@ import {
     burner,
     clubDurability,
     clubMaxDurability,
+    deadwood,
     fridge,
     garden,
     itemDefinitions,
@@ -37,6 +38,7 @@ import type {
     FirearmSnapshot,
     HealthSnapshot,
     MovementSnapshot,
+    PickupSnapshot,
     StorageLoot,
 } from '@zombi-survive/protocol';
 import {
@@ -178,6 +180,7 @@ const inventoryGrid = document.querySelector<HTMLElement>('#inventory-grid');
 const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-select');
 const harvestButton = document.querySelector<HTMLButtonElement>('#harvest');
 const plotLabel = document.querySelector<HTMLElement>('#garden-status');
+const deadwoodLabel = document.querySelector<HTMLElement>('#deadwood-status');
 const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
 const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
 const inventoryMessage = document.querySelector<HTMLElement>('#inventory-message');
@@ -292,6 +295,7 @@ if (
     !inventorySelector ||
     !harvestButton ||
     !plotLabel ||
+    !deadwoodLabel ||
     !cancelCooking ||
     !cancelRepair ||
     !inventoryMessage ||
@@ -367,6 +371,27 @@ let plot: keyof typeof plotLabels | undefined;
 let cookingId: string | undefined;
 let repairingClubId: string | undefined;
 let hands: Item | null = null;
+let pile: PickupSnapshot['deadwood'];
+const isAtDeadwood = (position: WorldPosition): boolean =>
+    pile !== undefined && isWithinPickupRange(position, deadwood.position);
+const choppingReason = (): string | null => {
+    if (pile === undefined) return 'Подойдите к валежнику.';
+
+    if (confirmedWorldTimeMs < pile.readyAtWorldMs) {
+        return `Следующая заготовка · ${formatWorldTime(pile.readyAtWorldMs)}`;
+    }
+
+    if (hands?.kind !== 'axe') return 'Возьмите топор в руки.';
+
+    const item = { kind: 'firewood', itemId: deadwood.id } as const;
+    if (findInventorySpace({ items: inventoryItems, item }) === null) {
+        const { columns, rows, weightGrams } = itemDefinitions.firewood;
+
+        return `Освободите место в рюкзаке · ${String(columns)} × ${String(rows)} · ${String(weightGrams)} г`;
+    }
+
+    return null;
+};
 let isBleeding = false;
 let lifeState: PlayerLifeState | null = null;
 const equipInventoryItem = (itemId: string): void => {
@@ -821,6 +846,18 @@ const updatePickup = (): void => {
         return;
     }
 
+    deadwoodLabel.hidden =
+        !isAtDeadwood(confirmedPosition) ||
+        lifeState !== 'alive' ||
+        !scene.canSee(deadwood.position);
+    if (!deadwoodLabel.hidden) {
+        const message =
+            pile?.isChopping === true
+                ? 'Заготовка дров… · E — прервать'
+                : (choppingReason() ?? 'Валежник · E — заготовить дрова');
+        if (deadwoodLabel.textContent !== message) deadwoodLabel.textContent = message;
+    }
+
     const ground =
         receivedGroundItem !== null && scene.canSee(receivedGroundItem.position)
             ? receivedGroundItem
@@ -873,6 +910,16 @@ const worldContext = createWorldContext({
                 id: storage.storageId,
                 position: storage.position,
                 label: storageName(storage.storageId),
+                item: null,
+            });
+        }
+
+        if (pile !== undefined) {
+            targets.push({
+                kind: pile.isChopping ? 'cancel-chopping' : 'chop-firewood',
+                id: String(pile.readyAtWorldMs),
+                position: deadwood.position,
+                label: deadwood.name,
                 item: null,
             });
         }
@@ -944,6 +991,8 @@ const worldContext = createWorldContext({
                     item,
                     canReachLoot,
                 );
+            } else if (source.kind === 'chop-firewood') {
+                reason = choppingReason();
             } else if (isDoor && workshop?.doorHealth === 0) {
                 reason = 'Проход свободен. Закрыть дверь нельзя.';
             } else if (isDoor && (workshop?.barricadeHealth ?? 0) > 0) {
@@ -982,7 +1031,11 @@ const worldContext = createWorldContext({
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'bed') connection.sendRest('sleep');
         else if (kind === 'bench') connection.sendRest('rest-at-bench');
-        else {
+        else if (kind === 'cancel-chopping') connection.sendRest('cancel-chopping');
+        else if (kind === 'chop-firewood') {
+            if (hands?.kind === 'axe')
+                connection.chopFirewood({ itemId: hands.itemId, readyAtWorldMs: Number(id) });
+        } else {
             if (kind === 'climb-in' || kind === 'climb-out') input.reset();
             connection.sendWorkshop({ action: kind, revision: Number(id) });
         }
@@ -1135,7 +1188,7 @@ const connection = createWorldConnection(
             updateWorldTime(snapshot.worldTimeMs);
             prediction.accept(snapshot, performance.now());
             confirmedPosition = snapshot.player.position;
-            visitedMap.accept(snapshot.worldId, confirmedPosition);
+            visitedMap.accept(snapshot.worldId, confirmedPosition, isAtDeadwood(confirmedPosition));
             updateFlashlight();
             updatePickup();
             otherPlayers = snapshot.otherPlayers;
@@ -1199,6 +1252,9 @@ const connection = createWorldConnection(
         updateNearby(null);
         inventoryItems = [];
         plot = undefined;
+        pile = undefined;
+        scene.deadwoodReadyAtWorldMs = undefined;
+        deadwoodLabel.hidden = true;
         plotLabel.hidden = true;
         harvestButton.hidden = true;
         cookingId = undefined;
@@ -1255,6 +1311,8 @@ const connection = createWorldConnection(
         scene.setGroundItem(receivedGroundItem);
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
+        pile = snapshot.deadwood;
+        scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
         plot = snapshot.gardenStatus;
         plotLabel.hidden = plot === undefined;
         harvestButton.hidden = plot !== 'ready';

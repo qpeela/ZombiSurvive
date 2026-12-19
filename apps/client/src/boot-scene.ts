@@ -1,4 +1,9 @@
-import { type DaylightPhase, itemDisplayName, type WorldWeather } from '@zombi-survive/content';
+import {
+    type DaylightPhase,
+    deadwood,
+    itemDisplayName,
+    type WorldWeather,
+} from '@zombi-survive/content';
 import {
     type Corpse,
     type GroundItem,
@@ -14,6 +19,7 @@ import { isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
 import { GameObjects, type Input, Scene } from 'phaser';
 
 import { CharacterVisual } from './character-visual';
+import { createDeadwoodMarker } from './deadwood-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
@@ -33,7 +39,7 @@ const lootOutlineSizes = {
 
 export class BootScene extends Scene {
     private weather: WorldWeather | null = null;
-    private weatherTimeMs = 0;
+    private worldTimeMs = 0;
     private weatherVisual: WorldWeatherVisual | null = null;
     private daylightPhase: DaylightPhase | null = null;
     private lighting: WorldLighting | null = null;
@@ -60,6 +66,8 @@ export class BootScene extends Scene {
     private readonly zombieMarkers = new Map<string, CharacterVisual>();
     workshop: WorkshopState | undefined;
     private terrain: WorldTerrain | null = null;
+    private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
+    deadwoodReadyAtWorldMs: number | undefined;
 
     private corpses: readonly Corpse[] = [];
     private storage: StorageLoot | null = null;
@@ -87,6 +95,11 @@ export class BootScene extends Scene {
 
     create(): void {
         this.terrain = new WorldTerrain(this);
+        this.deadwoodMarker = createDeadwoodMarker(this);
+        this.deadwoodMarker.root.setPosition(
+            480 + deadwood.position.xMeters * pixelsPerMeter,
+            270 + deadwood.position.yMeters * pixelsPerMeter,
+        );
         this.lighting = new WorldLighting(this);
         this.weatherVisual = new WorldWeatherVisual(this);
         this.lighting.setPhase(this.daylightPhase);
@@ -194,6 +207,8 @@ export class BootScene extends Scene {
             this.lighting = null;
             this.terrain?.destroy();
             this.terrain = null;
+            this.deadwoodMarker = null;
+            delete this.game.canvas.dataset['deadwoodVisible'];
             this.grid = null;
             this.aim = null;
             this.crosshair = null;
@@ -228,7 +243,7 @@ export class BootScene extends Scene {
 
     setWeather(weather: WorldWeather | null, worldTimeMs: number): void {
         this.weather = weather;
-        this.weatherTimeMs = worldTimeMs;
+        this.worldTimeMs = worldTimeMs;
     }
 
     setDaylightPhase(phase: DaylightPhase | null): void {
@@ -383,10 +398,27 @@ export class BootScene extends Scene {
         const isGroundVisible = this.groundItem !== null && this.canSee(this.groundItem.position);
         this.itemMarker?.setVisible(isGroundVisible);
         const canvas = this.game.canvas;
+        const isPileVisible =
+            this.deadwoodReadyAtWorldMs !== undefined && this.canSee(deadwood.position);
+        this.deadwoodMarker?.root.setVisible(isPileVisible);
+        if (isPileVisible && this.player !== null) {
+            const isNorth = this.player.position.yMeters <= deadwood.position.yMeters;
+
+            this.deadwoodMarker?.label.setY(isNorth ? 27 : -35);
+        }
+        this.deadwoodMarker?.branches.setVisible(
+            this.worldTimeMs >= (this.deadwoodReadyAtWorldMs ?? Infinity),
+        );
+        canvas.dataset['deadwoodVisible'] = String(isPileVisible);
         canvas.dataset['visibleZombies'] = JSON.stringify(visibleZombies);
         canvas.dataset['groundItemVisible'] = String(isGroundVisible);
         const isStorageVisible = this.storage !== null && this.canSee(this.storage.position);
-        const signature = JSON.stringify([isGroundVisible, isStorageVisible, ...corpseIds]);
+        const signature = JSON.stringify([
+            isGroundVisible,
+            isStorageVisible,
+            isPileVisible,
+            ...corpseIds,
+        ]);
         if (signature !== this.visibilitySignature) {
             this.visibilitySignature = signature;
             this.onVisibilityChange();
@@ -742,7 +774,7 @@ export class BootScene extends Scene {
             weather: this.weather,
             obstacles: this.terrain?.obstacles ?? [],
         });
-        this.weatherVisual?.draw(this.weather, this.weatherTimeMs);
+        this.weatherVisual?.draw(this.weather, this.worldTimeMs);
         this.updateWeapon(deltaMs);
         this.updateCharacters(deltaMs);
         this.updateFeedback(deltaMs);

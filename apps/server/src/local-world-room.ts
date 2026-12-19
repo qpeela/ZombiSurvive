@@ -4,6 +4,8 @@ import { type AuthContext, type Client, Room } from '@colyseus/core';
 import {
     combatSettings,
     corpseSettings,
+    daylightPhases,
+    deadwood,
     movementSettings,
     pickupSettings,
     rainBarrel,
@@ -14,6 +16,7 @@ import {
 import type { Corpse, WorkshopAction, WorkshopState, WorldPosition } from '@zombi-survive/domain';
 import {
     initialStateRequest,
+    isChopFirewoodCommand,
     isCookCommand,
     isCurrentLifeCommand,
     isRepairClubCommand,
@@ -49,6 +52,7 @@ import {
 } from '@zombi-survive/simulation';
 import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
 
+import { LocalWorldChopping } from './local-world-chopping.ts';
 import { LocalWorldCombat } from './local-world-combat.ts';
 import { LocalWorldCooking } from './local-world-cooking.ts';
 import { LocalWorldFirearm } from './local-world-firearm.ts';
@@ -70,6 +74,8 @@ import type { WorldAccess } from './world-access.ts';
 export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
     private readonly cooking = new LocalWorldCooking();
+    private readonly chopping = new LocalWorldChopping();
+    private readonly firewoodClients = new WeakSet<Client>();
     private readonly repair = new LocalWorldRepair();
     private readonly treatment = new LocalWorldTreatment();
     private readonly rest = new LocalWorldRest();
@@ -271,20 +277,38 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision) && isWorkshopCommand(value))
                 this.workshopInput = { sessionId: client.sessionId, command: value };
         });
-        const pickupSnapshot = (snapshot: MovementSnapshot): PickupSnapshot => ({
-            ...this.pickup.snapshot(snapshot),
-            ...this.cooking.snapshot(),
-            ...this.repair.snapshot(),
-            ...(connectedAtMs === undefined
-                ? {}
-                : {
-                      isTapRunning: isPublishedTapRunning,
-                      rainServings: Math.floor(publishedStockMs / rainBarrel.rainMsPerServing),
-                  }),
-            restocks: this.lootTimers.snapshot(snapshot.player.position),
-        });
+        const pickupSnapshot = (client: Client, snapshot: MovementSnapshot): PickupSnapshot => {
+            const supportsFirewood = this.firewoodClients.has(client);
+            const { xMeters, yMeters } = snapshot.player.position;
+            const isNearPile =
+                Math.hypot(
+                    xMeters - deadwood.position.xMeters,
+                    yMeters - deadwood.position.yMeters,
+                ) <= daylightPhases.day.visibilityMeters;
+
+            return {
+                ...this.pickup.snapshot(snapshot, supportsFirewood),
+                ...(supportsFirewood && isNearPile && options.soloStore !== undefined
+                    ? {
+                          deadwood: {
+                              readyAtWorldMs: this.lootTimers.deadwoodReadyAt(),
+                              isChopping: this.chopping.isChopping(),
+                          },
+                      }
+                    : {}),
+                ...this.cooking.snapshot(),
+                ...this.repair.snapshot(),
+                ...(connectedAtMs === undefined
+                    ? {}
+                    : {
+                          isTapRunning: isPublishedTapRunning,
+                          rainServings: Math.floor(publishedStockMs / rainBarrel.rainMsPerServing),
+                      }),
+                restocks: this.lootTimers.snapshot(snapshot.player.position),
+            };
+        };
         this.onMessage(pickupStateRequest, client =>
-            pickupSnapshot(worldSnapshot(movement.snapshot(client.sessionId))),
+            pickupSnapshot(client, worldSnapshot(movement.snapshot(client.sessionId))),
         );
         for (const type of ['equip-weapon', 'unequip-weapon']) {
             this.onMessage<unknown>(type, (client, value) => {
@@ -316,6 +340,16 @@ export class LocalWorldRoom extends Room {
         this.onMessage<unknown>('inventory-move', (client, value) => {
             if (isCurrentLifeCommand(value, lifeRevision))
                 this.pickup.receiveMove(client.sessionId, value);
+        });
+        this.onMessage<unknown>('chop-firewood', (client, value) => {
+            if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
+            if (!isCurrentLifeCommand(value, lifeRevision) || !isChopFirewoodCommand(value)) return;
+
+            this.chopping.request({
+                sessionId: client.sessionId,
+                command: value,
+                origin: { ...movement.soloPosition() },
+            });
         });
         this.onMessage<unknown>('cook-stew', (client, value) => {
             if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
@@ -371,6 +405,7 @@ export class LocalWorldRoom extends Room {
             'sleep',
             'cancel-treatment',
             'cancel-cooking',
+            'cancel-chopping',
             'cancel-repair',
         ]) {
             this.onMessage<unknown>(type, (client, value) => {
@@ -386,10 +421,12 @@ export class LocalWorldRoom extends Room {
                 else if (value.type === 'sleep')
                     this.rest.request(client.sessionId, value.sequence);
                 else if (value.type === 'cancel-cooking') this.cooking.cancel(client.sessionId);
+                else if (value.type === 'cancel-chopping') this.chopping.cancel();
                 else if (value.type === 'cancel-repair') this.repair.cancel(client.sessionId);
                 else if (value.type === 'cancel-treatment') this.treatment.cancel(client.sessionId);
                 else {
                     this.rest.loseControl(client.sessionId, this.worldTimeMs);
+                    this.chopping.cancel(client.sessionId);
                     this.cooking.cancel(client.sessionId);
                     this.treatment.cancel(client.sessionId);
                     this.repair.cancel(client.sessionId);
@@ -452,6 +489,7 @@ export class LocalWorldRoom extends Room {
                             this.needs = initialPlayerNeeds;
                             this.rest.reset();
                             for (const client of this.clients) {
+                                this.chopping.cancel(client.sessionId);
                                 this.cooking.cancel(client.sessionId);
                                 this.treatment.cancel(client.sessionId);
                                 this.repair.cancel(client.sessionId);
@@ -667,11 +705,19 @@ export class LocalWorldRoom extends Room {
             }
             if (nextWorkshop !== undefined) {
                 const health = this.combat.health(soloPlayerId);
+                const interrupted = health === 0 || health < previousHealth;
+                this.chopping.step({
+                    snapshots,
+                    pickup: this.pickup,
+                    timers: this.lootTimers,
+                    interrupted,
+                    worldTimeMs: this.worldTimeMs,
+                });
                 nextWorkshop = this.cooking.step({
                     snapshots,
                     pickup: this.pickup,
                     workshop: nextWorkshop,
-                    interrupted: health === 0 || health < previousHealth,
+                    interrupted,
                     worldTimeMs: this.worldTimeMs,
                 });
             }
@@ -820,7 +866,7 @@ export class LocalWorldRoom extends Room {
                     if (snapshot !== undefined && meleeState !== undefined) {
                         const confirmed = worldSnapshot(snapshot);
                         client.send('movement-snapshot', confirmed);
-                        client.send('pickup-state', pickupSnapshot(confirmed));
+                        client.send('pickup-state', pickupSnapshot(client, confirmed));
                         client.send('zombie-state', this.zombie.snapshot(snapshot));
                         client.send('health-state', {
                             ...this.combat.snapshot(snapshot),
@@ -935,7 +981,7 @@ export class LocalWorldRoom extends Room {
         return this.access?.authenticate(context.headers) ?? false;
     }
 
-    override onJoin(client: Client): void {
+    override onJoin(client: Client, options?: unknown): void {
         const playerId: unknown = client.auth;
 
         if (typeof playerId !== 'string') {
@@ -948,6 +994,14 @@ export class LocalWorldRoom extends Room {
                 throw new Error('Failed to save the returning player.');
             this.offlineVulnerabilityTicks = 0;
         }
+        if (
+            typeof options === 'object' &&
+            options !== null &&
+            'firewood' in options &&
+            options.firewood === true
+        )
+            this.firewoodClients.add(client);
+
         this.movement?.join(client.sessionId, playerId);
         this.pickup.initializePlayer(playerId);
         this.movement?.setCarriedWeight(playerId, this.pickup.weightGrams(playerId));
@@ -959,6 +1013,7 @@ export class LocalWorldRoom extends Room {
         if (this.workshopInput?.sessionId === client.sessionId) this.workshopInput = null;
         this.treatment.leave(client.sessionId);
         this.cooking.leave(client.sessionId);
+        this.chopping.leave(client.sessionId);
         this.repair.leave(client.sessionId);
         this.rest.leave(client.sessionId, this.worldTimeMs);
         this.movement?.leave(client.sessionId);

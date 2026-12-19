@@ -53,7 +53,11 @@ import {
 import { readSavedCombat, type SavedCombat } from './saved-combat.ts';
 import { readSavedCorpses } from './saved-corpse.ts';
 import { readSavedItem, readSavedItems, writeSavedItems } from './saved-item.ts';
-import { readSavedRestocks, writeSavedRestocks } from './saved-loot-restock.ts';
+import {
+    readSavedRestocks,
+    validateDeadwoodSave,
+    writeSavedRestocks,
+} from './saved-loot-restock.ts';
 import {
     readSavedNeeds,
     readSavedWorldTime,
@@ -633,6 +637,10 @@ export class SoloWorldStore {
                 ],
                 this.lootPoints(),
             );
+            validateDeadwoodSave({
+                locations: this.initialItemLocations,
+                restocks: this.initialLootRestocks,
+            });
             if (chunkLootAdditions.length > 0) {
                 // Add each new supply in order. Existing deposits stay put, overflow sits on the lid.
                 let crateCount = this.initialItemLocations.filter(

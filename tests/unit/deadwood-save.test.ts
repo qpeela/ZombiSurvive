@@ -1,0 +1,242 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import type { Client } from '@colyseus/core';
+import { corpseSettings, deadwood } from '@zombi-survive/content';
+import {
+    inventoryVersion,
+    isPickupSnapshot,
+    pickupStateRequest,
+    protocolVersion,
+} from '@zombi-survive/protocol';
+import { stepChopping, transferWeapon } from '@zombi-survive/simulation';
+import { afterEach, expect, test, vi } from 'vitest';
+
+import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
+import { LocalWorldRoom } from '../../apps/server/src/local-world-room.ts';
+import {
+    chunkLootForKey,
+    initialChunkLootLocation,
+} from '../../apps/server/src/saved-chunk-loot.ts';
+import { SoloWorldStore } from '../../apps/server/src/solo-world-store.ts';
+import { WorldAccess } from '../../apps/server/src/world-access.ts';
+
+const directory = () => mkdtempSync(join(tmpdir(), 'zombi-wood-'));
+const startMs = 57_000;
+const oldWorld = (path: string) => {
+    const seed = new SoloWorldStore(path);
+    const { playerId } = seed.initialWorld;
+    const axeId = playerId + ':axe';
+    const locations = transferWeapon({
+        locations: [
+            ...seed.initialItemLocations,
+            ...chunkLootForKey('-1,0').map(initialChunkLootLocation),
+        ],
+        playerId,
+        type: 'equip-weapon',
+        itemId: axeId,
+    });
+    try {
+        seed.savePosition(deadwood.position, startMs);
+        seed.saveItemLocations(locations);
+    } finally {
+        seed.close();
+    }
+
+    return { playerId, axeId, locations };
+};
+
+afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+});
+
+test.each([false, true])(
+    'two tabs see one durable bundle and timer together (SQLite failure: %s)',
+    failed => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { playerId, axeId, locations } = oldWorld(path);
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_chop BEFORE UPDATE OF loot_restocks ON solo_world WHEN instr(NEW.loot_restocks,'deadwood') > 0 BEGIN SELECT RAISE(ABORT, 'pile failure'); END",
+            );
+            database.close();
+        }
+        const store = new SoloWorldStore(path);
+        const room = new LocalWorldRoom();
+        let step = () => {};
+        vi.spyOn(room, 'setTimestep').mockImplementation(callback => {
+            step = () => callback?.(50);
+        });
+        const handlers = new Map<string, (client: Client, value: unknown) => unknown>();
+        vi.spyOn(room, 'onMessage').mockImplementation((type, handler: unknown) => {
+            if (typeof type === 'string' && typeof handler === 'function')
+                handlers.set(type, handler as (client: Client, value: unknown) => unknown);
+            return () => {};
+        });
+        const onSaveError = vi.fn();
+        const send = vi.fn<(type: string, value: unknown) => void>();
+        const tab = (sessionId: string, supportsFirewood = true) => {
+            const client = { sessionId, auth: playerId, send } as unknown as Client;
+            room.clients.push(client);
+            room.onJoin(client, supportsFirewood ? { firewood: true } : undefined);
+            return client;
+        };
+        const inventory = (client: Client) => {
+            const state = handlers.get(pickupStateRequest)?.(client, undefined);
+            if (!isPickupSnapshot(state)) throw new Error('Invalid pickup response');
+            return {
+                pile: state.deadwood,
+                wood: state.items.filter(item => item.kind === 'firewood'),
+            };
+        };
+        try {
+            expect(store.initialItemLocations).toEqual(locations);
+            expect(store.initialWorld.position).toEqual(deadwood.position);
+            expect(store.initialLootRestocks.has(deadwood.id)).toBe(false);
+            room.onCreate({
+                access: new WorldAccess(false, 4000, 0, playerId),
+                soloStore: store,
+                onSaveError,
+            });
+            const first = tab('first');
+            const second = tab('second');
+            const legacy = tab('legacy', false);
+            const chop = (client: Client, sequence: number) =>
+                handlers.get('chop-firewood')?.(client, {
+                    type: 'chop-firewood',
+                    inventoryVersion,
+                    protocolVersion,
+                    itemId: axeId,
+                    sequence,
+                    readyAtWorldMs: 0,
+                });
+            chop(first, 1);
+            step();
+            vi.advanceTimersByTime(1);
+            handlers.get('cancel-rest')?.(second, { type: 'cancel-rest', protocolVersion });
+            expect(inventory(second).pile?.isChopping).toBe(true);
+            handlers.get('cancel-chopping')?.(second, { type: 'cancel-chopping', protocolVersion });
+            expect(inventory(first).pile).toEqual({ readyAtWorldMs: 0, isChopping: false });
+
+            chop(first, 2);
+            chop(second, 1);
+            for (let tick = 1; tick < deadwood.chopTicks; tick++) {
+                step();
+                vi.advanceTimersByTime(1);
+            }
+            expect(inventory(first)).toEqual({
+                pile: { readyAtWorldMs: 0, isChopping: true },
+                wood: [],
+            });
+            send.mockClear();
+            chop(first, 2);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(inventory(first).wood).toHaveLength(0);
+            expect(inventory(second).pile?.readyAtWorldMs).toBe(0);
+            vi.advanceTimersByTime(1);
+            const readyAtWorldMs = startMs + 3000 * (1 + deadwood.chopTicks) + deadwood.restockMs;
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'pile failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(inventory(first).wood).toHaveLength(0);
+                expect(inventory(first).pile?.readyAtWorldMs).toBe(0);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(inventory(first)).toMatchObject({
+                    pile: { readyAtWorldMs, isChopping: false },
+                    wood: [{ kind: 'firewood' }],
+                });
+                expect(inventory(second)).toEqual(inventory(first));
+                expect(inventory(legacy)).toEqual({ pile: undefined, wood: [] });
+                chop(second, 2);
+                step();
+                expect(inventory(second).pile?.isChopping).toBe(false);
+            }
+            store.close();
+            const restored = new SoloWorldStore(path);
+            try {
+                expect(restored.initialLootRestocks.get(deadwood.id)).toBe(
+                    failed ? undefined : readyAtWorldMs,
+                );
+                expect(
+                    restored.initialItemLocations.filter(({ item }) => item.kind === 'firewood'),
+                ).toHaveLength(failed ? 0 : 1);
+            } finally {
+                restored.close();
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test('death, respawn and 24 hours of stopped host time lose the bundle but keep the world deadline', () => {
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const { playerId, axeId, locations } = oldWorld(path);
+    const result = stepChopping({
+        playerId,
+        axeId,
+        locations,
+        ticks: deadwood.chopTicks,
+        worldTimeMs: startMs,
+        readyAtWorldMs: 0,
+        expectedReadyAtWorldMs: 0,
+    });
+    if (result.state !== 'finished') throw new Error('Missing firewood');
+    const corpse = {
+        playerId,
+        corpseId: 'body',
+        position: deadwood.position,
+        diedAtMs: 1000,
+        expiresAtMs: 1000 + corpseSettings.lifetimeMs,
+    };
+    let store = new SoloWorldStore(path, () => 1000);
+    try {
+        const pickup = new LocalWorldPickup(result.locations);
+        pickup.stageDeath(corpse);
+        store.saveCombat(
+            { health: 0, cooldownTicks: 0, bleedingTicks: 0 },
+            pickup.stagedLocations(),
+            deadwood.position,
+            [corpse],
+            undefined,
+            undefined,
+            {
+                worldTimeMs: startMs,
+                restocks: new Map([[deadwood.id, result.readyAtWorldMs]]),
+            },
+        );
+        store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+        store.close();
+        store = new SoloWorldStore(path, () => corpse.expiresAtMs - 1);
+        const bundle = () =>
+            store.initialItemLocations.find(({ item }) => item.kind === 'firewood');
+        expect(bundle()).toMatchObject({ type: 'corpse', corpseId: 'body' });
+        store.close();
+        store = new SoloWorldStore(path, () => corpse.expiresAtMs);
+        expect(bundle()?.type).toBe('expired');
+        expect(store.initialCorpses).toEqual([]);
+        expect(store.initialWorldTimeMs).toBe(startMs);
+        expect(store.initialLootRestocks.get(deadwood.id)).toBe(result.readyAtWorldMs);
+        store.close();
+        const database = new DatabaseSync(path);
+        database.exec("UPDATE solo_world SET loot_restocks='[]'");
+        database.close();
+        expect(() => new SoloWorldStore(path)).toThrow('invalid loot restock');
+    } finally {
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});

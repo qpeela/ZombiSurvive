@@ -1,6 +1,7 @@
 import {
     ammoSettings,
     clubMaxDurability,
+    deadwood,
     fridge,
     garden,
     groceryCrate,
@@ -133,6 +134,12 @@ const readKnownItem = (
     const itemId = item['itemId'];
     if (typeof itemId !== 'string') return invalidItem();
     if ('durability' in item && kind !== 'club') return invalidItem();
+    if (kind === 'firewood') {
+        if (restockPointId(itemId) !== deadwood.id) return invalidItem();
+
+        return { kind, itemId };
+    }
+
     if (kind === 'apple' || kind === 'stew' || kind === 'tomato') {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
         const isKnown = worldLoot.get(itemId)?.kind === (kind === 'tomato' ? 'seeds' : 'apple');
@@ -259,6 +266,7 @@ export const readSavedItems = (
     const saved: unknown = JSON.parse(value);
     if (!Array.isArray(saved)) return invalidItem();
     const restocked: GroundItem[] = [];
+    let bundles = 0;
     const originalItems = new Map(worldLoot.map(item => [item.itemId, item]));
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
@@ -267,13 +275,20 @@ export const readSavedItems = (
         const pointId = restockPointId(itemId);
         if (pointId === null) continue;
 
+        if (pointId === deadwood.id) {
+            if (entry['item']['kind'] !== 'firewood') return invalidItem();
+
+            bundles++;
+            continue;
+        }
+
         const point = originalItems.get(pointId);
         const isRestockable = point?.kind === 'ammo9mm' || point?.kind === 'bandage';
         if (!isRestockable || pointId === workshopCrate.stock.itemId) return invalidItem();
 
         restocked.push({ ...point, itemId });
     }
-    const finiteItemCount = 4 + worldLoot.length + restocked.length;
+    const finiteItemCount = 4 + worldLoot.length + restocked.length + bundles;
     const hasCompleteManifest = saved.length === finiteItemCount + 1;
     const hasConsumedBandage = isConsumableBandage && saved.length === finiteItemCount;
     if (!hasCompleteManifest && !hasConsumedBandage) return invalidItem();

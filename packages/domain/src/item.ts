@@ -42,6 +42,7 @@ export type ClubItem = {
 };
 export type SeedsItem = { readonly kind: 'seeds'; readonly itemId: string };
 export type Item =
+    | { readonly kind: 'firewood'; readonly itemId: string }
     | SeedsItem
     | ClubItem
     | TomatoItem

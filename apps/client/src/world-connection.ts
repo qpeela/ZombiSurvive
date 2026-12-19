@@ -8,6 +8,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 import {
+    type ChopFirewoodCommand,
     type CookCommand,
     type FirearmSnapshot,
     firearmVersion,
@@ -110,6 +111,7 @@ export const createWorldConnection = (
     collectRain: (itemId: string, revision: number) => void;
     useApple: (itemId: string, type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`) => void;
     eatRation: (itemId: string) => void;
+    chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
     cook: (target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision'>) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
@@ -132,6 +134,7 @@ export const createWorldConnection = (
     let sleepSequence = 0;
     let treatmentSequence = 0;
     let cookingSequence = 0;
+    let choppingSequence = 0;
     let repairSequence = 0;
     let lifeRevision = 0;
     let heldPistol: PistolItem | null = null;
@@ -194,7 +197,7 @@ export const createWorldConnection = (
 
         try {
             const room: Room<unknown> = await Promise.race([
-                client.joinById<unknown>(localWorldRoomId),
+                client.joinById<unknown>(localWorldRoomId, { firewood: true }),
                 interrupted,
             ]);
             client.completeJoin();
@@ -644,6 +647,7 @@ export const createWorldConnection = (
                       | 'craft-bandage';
                   readonly itemId: string;
               }
+            | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TreatWoundCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -797,6 +801,9 @@ export const createWorldConnection = (
         },
         eatRation: itemId => {
             useInventoryItem({ type: 'eat-ration', itemId });
+        },
+        chopFirewood: target => {
+            useInventoryItem({ type: 'chop-firewood', ...target, sequence: ++choppingSequence });
         },
         cook: target => {
             useInventoryItem({ type: 'cook-stew', ...target, sequence: ++cookingSequence });
