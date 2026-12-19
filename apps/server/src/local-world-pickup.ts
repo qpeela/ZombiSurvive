@@ -51,6 +51,7 @@ import {
     isMeleeCommand,
     isPickupCommand,
     isPrepareWaterCommand,
+    isRepairFenceCommand,
     isSawFirewoodCommand,
     isStoreItemCommand,
     isUseBandageCommand,
@@ -62,6 +63,7 @@ import {
     type PickupSnapshot,
     type PrepareWaterCommand,
     protocolVersion,
+    type RepairFenceCommand,
     type SawFirewoodCommand,
     type StorageLoot,
     type StoreItemCommand,
@@ -162,6 +164,7 @@ type ItemCommand =
     | SawFirewoodCommand
     | LayFoundationCommand
     | BuildWallCommand
+    | RepairFenceCommand
     | GateCommand
     | FillBottleCommand
     | PrepareWaterCommand
@@ -169,6 +172,11 @@ type ItemCommand =
     | AppleCommand
     | EatRationCommand
     | Exclude<MeleeCommand, { type: 'melee-attack' }>;
+
+type FenceRepair = {
+    readonly player: MovementSnapshot['player'];
+    readonly command: RepairFenceCommand;
+};
 
 type UseItem = (input: {
     readonly snapshot: MovementSnapshot;
@@ -285,6 +293,7 @@ export class LocalWorldPickup {
         if (
             isLayFoundationCommand(value) ||
             isBuildWallCommand(value) ||
+            isRepairFenceCommand(value) ||
             isGateCommand(value) ||
             isLightHearthCommand(value) ||
             isSawFirewoodCommand(value) ||
@@ -354,9 +363,10 @@ export class LocalWorldPickup {
             rainStockMs?: number;
             workshop?: WorkshopState | undefined;
         } = { isTapRunning: false },
-    ): void {
-        if (this.pendingSave !== null) return;
+    ): readonly FenceRepair[] {
+        if (this.pendingSave !== null) return [];
 
+        const repairs: FenceRepair[] = [];
         let next = this.locations;
 
         for (const [sessionId, command] of this.pending) {
@@ -365,6 +375,11 @@ export class LocalWorldPickup {
             if (snapshot === undefined) continue;
 
             if (health(snapshot) <= 0) continue;
+
+            if (command.type === 'repair-fence') {
+                if (this.requiresCommit) repairs.push({ command, player: snapshot.player });
+                continue;
+            }
 
             const playerId = snapshot.player.playerId;
             const items = playerInventory(next, playerId);
@@ -681,6 +696,8 @@ export class LocalWorldPickup {
         } else {
             this.locations = next;
         }
+
+        return repairs;
     }
 
     private storeItem({

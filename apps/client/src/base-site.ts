@@ -7,6 +7,7 @@ import {
     pickupSettings,
 } from '@zombi-survive/content';
 import type { BaseWalls, WorldPosition } from '@zombi-survive/domain';
+import type { RepairFenceCommand } from '@zombi-survive/protocol';
 import { overlapsObstacle } from '@zombi-survive/simulation';
 import type { GameObjects, Scene } from 'phaser';
 
@@ -63,6 +64,35 @@ type Section = BaseSite['sections'][number];
 type Slot = { readonly section: Section; readonly state: keyof typeof entranceLabels };
 
 const directions = { north: 'Север', south: 'Юг', west: 'Запад', east: 'Восток' };
+export type FenceRepair = Omit<RepairFenceCommand, 'protocolVersion' | 'inventoryVersion'>;
+
+/** Undefined hides the action, null offers it with a missing-plank explanation. */
+export const fenceRepair = ({
+    walls,
+    section,
+    plankId,
+}: {
+    readonly walls: BaseWalls;
+    readonly section: Section;
+    readonly plankId: string | undefined;
+}): FenceRepair | null | undefined => {
+    const sectionId = section.isEntrance ? 'gate' : section.id;
+    const targetId = walls.damagedPlanks?.[sectionId];
+    const durability = walls.health?.[sectionId];
+    if (targetId === undefined || durability === undefined) return;
+    if (plankId === undefined) return null;
+
+    return {
+        type: 'repair-fence',
+        siteId: walls.siteId,
+        sectionId,
+        targetId,
+        durability,
+        itemId: plankId,
+        ...(section.isEntrance && walls.gate ? { gateRevision: walls.gate.revision } : {}),
+    };
+};
+
 export const fenceCondition = (health: number | undefined): string =>
     health === undefined ? '' : ` · Прочность ${String(health)}/${String(fenceSettings.maxHealth)}`;
 

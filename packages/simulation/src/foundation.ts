@@ -57,6 +57,15 @@ type Construction = Surroundings & {
     readonly itemId: string;
 };
 
+type PlankUse = Pick<Construction, 'player' | 'locations' | 'itemId'>;
+
+const carriedPlank = ({ player, locations, itemId }: PlankUse) => {
+    const plank = locations.find(location => location.item.itemId === itemId);
+    if (plank?.type !== 'container' || plank.playerId !== player.playerId) return;
+
+    return plank.item.kind === 'plank' ? plank.item : undefined;
+};
+
 const placeSection = ({
     player,
     siteId,
@@ -69,10 +78,8 @@ const placeSection = ({
     readonly walls: BaseWalls;
 }): readonly ItemLocation[] => {
     const { locations, chunks } = surroundings;
-    const plank = locations.find(location => location.item.itemId === itemId);
-    if (plank?.type !== 'container' || plank.playerId !== player.playerId) return locations;
-    const { item } = plank;
-    if (item.kind !== 'plank') return locations;
+    const item = carriedPlank({ player, locations, itemId });
+    if (item === undefined) return locations;
 
     const inReach = canReachPickupPosition({
         from: player.position,
@@ -87,7 +94,44 @@ const placeSection = ({
         ? { type: 'gate', siteId, item, isOpen: false, revision: 0 }
         : { type: 'wall', siteId, sectionId: section.id, item };
 
-    return locations.map(location => (location === plank ? installed : location));
+    return locations.map(location => (location.item === item ? installed : location));
+};
+
+/** Replace only the board inspected by the player. A later hit on the replacement
+ * cannot make a delayed command valid again, even at the same durability. */
+export const repairFence = (
+    input: PlankUse & {
+        readonly siteId: string;
+        readonly sectionId: string;
+        readonly targetId: string;
+        readonly durability: number;
+        readonly gateRevision?: number;
+    },
+): readonly ItemLocation[] => {
+    const { player, locations, siteId, sectionId, targetId, durability, gateRevision } = input;
+    const walls = installedWalls(locations);
+    if (walls?.siteId !== siteId || walls.damagedPlanks?.[sectionId] !== targetId) return locations;
+    if (walls.health?.[sectionId] !== durability) return locations;
+
+    const isGate = sectionId === 'gate';
+    const revision = isGate ? walls.gate?.revision : undefined;
+    if (revision !== gateRevision) return locations;
+
+    const inReach = nearbyWallSections(walls, player.position, 'inspect').some(section =>
+        isGate ? section.isEntrance : section.id === sectionId,
+    );
+    if (!inReach) return locations;
+
+    const item = carriedPlank(input);
+    if (item === undefined) return locations;
+
+    return locations.map(location => {
+        if (location.item === item)
+            return { type: 'consumed', item: { kind: 'plank', itemId: targetId } };
+        if (location.type !== 'wall' && location.type !== 'gate') return location;
+
+        return location.item.itemId === targetId ? { ...location, item } : location;
+    });
 };
 
 export const buildWall = (

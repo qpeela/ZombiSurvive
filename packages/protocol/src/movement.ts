@@ -246,6 +246,19 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
             if (!parts.every(id => Object.hasOwn(health, id) && isPositiveInteger(health[id])))
                 return false;
         }
+
+        const damaged = walls['damagedPlanks'];
+        if (damaged !== undefined) {
+            if (!isRecord(damaged) || health === undefined) return false;
+
+            const plankIds = new Set<string>();
+            for (const [part, id] of Object.entries(damaged)) {
+                if (!Object.hasOwn(health, part) || !isId(id) || plankIds.has(id)) return false;
+                if (part === 'gate' && (!hasGate || gate['itemId'] !== id)) return false;
+
+                plankIds.add(id);
+            }
+        }
     }
 
     if (value['workshop'] !== undefined && !isWorkshopState(value['workshop'])) return false;

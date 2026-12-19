@@ -21,7 +21,13 @@ export {
     transferWeapon,
 } from './equipment.ts';
 export { type FenceWindups, stepFenceAttacks } from './fence-attack.ts';
-export { buildWall, changeGate, isFootprintOccupied, layFoundation } from './foundation.ts';
+export {
+    buildWall,
+    changeGate,
+    isFootprintOccupied,
+    layFoundation,
+    repairFence,
+} from './foundation.ts';
 export {
     gardenCrop,
     gardenStatus,

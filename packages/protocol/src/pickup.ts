@@ -29,6 +29,12 @@ export type BuildWallCommand = Omit<UseBandageCommand, 'type'> & {
     readonly siteId: string;
     readonly sectionId: string;
 };
+export type RepairFenceCommand = Omit<BuildWallCommand, 'type'> & {
+    readonly type: 'repair-fence';
+    readonly targetId: string;
+    readonly durability: number;
+    readonly gateRevision?: number;
+};
 export type GateCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'build-gate' | 'open-gate' | 'close-gate';
     readonly siteId: string;
@@ -291,14 +297,31 @@ export const isSawFirewoodCommand = (value: unknown): value is SawFirewoodComman
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
 
-export const isBuildWallCommand = (value: unknown): value is BuildWallCommand =>
-    isRecord(value) &&
-    value['type'] === 'build-wall' &&
+const hasFenceTarget = (value: Record<string, unknown>): boolean =>
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['siteId']) &&
     isId(value['sectionId']) &&
     isId(value['itemId']);
+
+export const isBuildWallCommand = (value: unknown): value is BuildWallCommand =>
+    isRecord(value) && value['type'] === 'build-wall' && hasFenceTarget(value);
+
+export const isRepairFenceCommand = (value: unknown): value is RepairFenceCommand => {
+    if (!isRecord(value) || value['type'] !== 'repair-fence' || !hasFenceTarget(value))
+        return false;
+
+    const target = value['targetId'];
+    const durability = value['durability'];
+    const isInstalled = isId(target) && target !== value['itemId'];
+    const hasHealth = isNonNegativeInteger(durability) && durability > 0;
+    const isValidRevision =
+        value['sectionId'] === 'gate'
+            ? isNonNegativeInteger(value['gateRevision'])
+            : value['gateRevision'] === undefined;
+
+    return isInstalled && hasHealth && isValidRevision;
+};
 
 export const isGateCommand = (value: unknown): value is GateCommand => {
     if (!isRecord(value)) return false;

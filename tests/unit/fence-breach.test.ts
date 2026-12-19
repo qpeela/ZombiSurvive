@@ -1,14 +1,21 @@
 import { type BaseSite, baseSites, initialGroundItem } from '@zombi-survive/content';
 import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
-import { firearmVersion, protocolVersion } from '@zombi-survive/protocol';
+import {
+    firearmVersion,
+    inventoryVersion,
+    isRepairFenceCommand,
+    protocolVersion,
+} from '@zombi-survive/protocol';
 import {
     addStarterWeapons,
+    buildWall,
     changeGate,
     installedWalls,
     isPositionVisible,
     movementStepSeconds,
     nearbyWallSections,
     type Pursuer,
+    repairFence,
     resolveMovement,
     stepFenceAttacks,
     stepZombie,
@@ -17,6 +24,7 @@ import {
 } from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
+import { fenceRepair } from '../../apps/client/src/base-site.ts';
 import { readMovementSnapshot } from '../../apps/client/src/movement-contract.ts';
 import { LocalWorldZombie } from '../../apps/server/src/local-world-zombie.ts';
 import { createMovementSnapshot } from '../../apps/server/src/movement-contract.ts';
@@ -62,6 +70,172 @@ const snapshot = (position: WorldPosition) =>
         },
         null,
     );
+
+const spare = {
+    type: 'container' as const,
+    playerId,
+    item: plank(12),
+    cell: { column: 0, row: 0 },
+};
+
+test.each(baseSites)(
+    'each damaged part at $id can be repaired from either side without changing its neighbours',
+    site => {
+        const stock = [...fence(site), spare];
+        for (const section of site.sections) {
+            const sectionId = section.isEntrance ? 'gate' : section.id;
+            const target = stock.find(row =>
+                section.isEntrance
+                    ? row.type === 'gate'
+                    : row.type === 'wall' && row.sectionId === sectionId,
+            );
+            if (target?.type !== 'wall' && target?.type !== 'gate') throw new Error('Missing part');
+
+            const damaged = { ...target, item: { ...target.item, durability: 2 } };
+            const locations = stock.map(row => (row === target ? damaged : row));
+            const walls = wallsOf(locations);
+            const command = fenceRepair({ walls, section, plankId: spare.item.itemId });
+            if (!command) throw new Error('Missing repair');
+            expect(isRepairFenceCommand({ ...command, inventoryVersion, protocolVersion })).toBe(
+                true,
+            );
+            expect(fenceRepair({ walls, section, plankId: undefined })).toBeNull();
+            const vertical = section.side === 'west' || section.side === 'east';
+            for (const side of [-1, 1]) {
+                const player = snapshot({
+                    xMeters: section.position.xMeters + (vertical ? 1.5 * side : 0),
+                    yMeters: section.position.yMeters + (vertical ? 0 : 1.5 * side),
+                }).player;
+                const repaired = repairFence({ ...command, player, locations });
+                expect(wallsOf(repaired).health?.[sectionId]).toBe(4);
+                expect(repaired).toContainEqual({ ...target, item: spare.item });
+                expect(
+                    repaired.filter(
+                        row =>
+                            row.item.itemId !== spare.item.itemId &&
+                            row.item.itemId !== target.item.itemId,
+                    ),
+                ).toEqual(stock.filter(row => row !== target && row !== spare));
+                expect(repaired).toContainEqual({ type: 'consumed', item: target.item });
+                expect(repaired.filter(row => row.type === 'container')).toEqual([]);
+                expect(repairFence({ ...command, player, locations: repaired })).toBe(repaired);
+            }
+        }
+    },
+);
+
+test('repair cannot rebuild a breach or spend a spare on another board at the same slot and health', () => {
+    const sectionId = 'north-1';
+    const target = fence(mill).find(row => row.type === 'wall' && row.sectionId === sectionId);
+    if (target?.type !== 'wall') throw new Error('Missing wall');
+    const second = { ...spare, item: plank(13), cell: { column: 2, row: 0 } };
+    const stock = [...fence(mill), spare, second];
+    const weaken = (row: ItemLocation) => {
+        if (row.type !== 'wall' || row.sectionId !== sectionId) return row;
+
+        return { ...row, item: { ...row.item, durability: 1 } };
+    };
+    const locations = stock.map(weaken);
+    const player = snapshot({ xMeters: -61, yMeters: 49 }).player;
+    const targetId = target.item.itemId;
+    const command = {
+        siteId,
+        sectionId,
+        player,
+        targetId,
+        itemId: spare.item.itemId,
+        durability: 1,
+    };
+    for (const invalid of [
+        { itemId: 'missing' },
+        { itemId: plank(1).itemId },
+        { siteId: baseSites[1].id },
+        { sectionId: 'north-0' },
+        { targetId: plank(2).itemId },
+        { durability: 2 },
+        { player: { ...player, playerId: 'other' } },
+        { player: snapshot({ xMeters: -61, yMeters: 49.501 }).player },
+    ])
+        expect(repairFence({ ...command, ...invalid, locations })).toBe(locations);
+    expect(repairFence({ ...command, locations: stock, durability: 4 })).toBe(stock);
+
+    const breach = stepFenceAttacks({
+        locations,
+        zombies: [
+            { zombieId, position: player.position, targetPlayerId: null, fenceContact: sectionId },
+        ],
+        windups: new Map([[zombieId, { itemId: targetId, ticks: 19 }]]),
+    }).locations;
+    expect(wallsOf(breach).sectionIds).not.toContain(sectionId);
+    expect(repairFence({ ...command, locations: breach })).toBe(breach);
+
+    const rebuilt = buildWall({
+        ...command,
+        locations: breach,
+        itemId: second.item.itemId,
+        chunks: [],
+        zombies: [],
+        corpses: [],
+    });
+    expect(wallsOf(rebuilt).health?.[sectionId]).toBe(4);
+    const replacement = rebuilt.map(weaken);
+    expect(repairFence({ ...command, locations: replacement })).toBe(replacement);
+    const repaired = repairFence({ ...command, locations, itemId: second.item.itemId }).map(weaken);
+    expect(repairFence({ ...command, locations: repaired })).toBe(repaired);
+});
+
+test('the client validates repair targets, copies the board IDs and only offers repairs on a supporting host', () => {
+    const movement = snapshot(mill.position);
+    const section = mill.sections.find(slot => slot.isEntrance);
+    if (section === undefined) throw new Error('Missing entrance');
+    const gate = { itemId: 'gate-plank', revision: 3, isOpen: true };
+    const baseWalls = { siteId, sectionIds: ['north-1'], gate, health: { gate: 1, 'north-1': 4 } };
+    const read = (damagedPlanks: unknown) =>
+        readMovementSnapshot({ ...movement, baseWalls: { ...baseWalls, damagedPlanks } });
+    const plankId = spare.item.itemId;
+    expect(read(undefined)?.baseWalls).toEqual(baseWalls);
+    expect(fenceRepair({ walls: baseWalls, section, plankId })).toBeUndefined();
+    const valid = { gate: gate.itemId };
+    for (const invalid of [
+        null,
+        [],
+        {},
+        { gate: 'wrong' },
+        { ...valid, 'north-1': 'full' },
+        { ...valid, missing: 'id' },
+    ])
+        expect(read(invalid)).toBeNull();
+
+    const walls = read(valid)?.baseWalls;
+    if (walls === undefined) throw new Error('Missing walls');
+    valid.gate = 'changed';
+    const command = {
+        ...fenceRepair({ walls, section, plankId }),
+        protocolVersion,
+        inventoryVersion,
+    };
+    expect(command).toMatchObject({
+        targetId: gate.itemId,
+        itemId: plankId,
+        gateRevision: 3,
+        durability: 1,
+    });
+    expect(isRepairFenceCommand(command)).toBe(true);
+    for (const invalid of [
+        { type: 'build-wall' },
+        { protocolVersion: 0 },
+        { inventoryVersion: 0 },
+        { itemId: gate.itemId },
+        { targetId: ' ' },
+        { sectionId: '' },
+        { siteId: 1 },
+        { durability: 0 },
+        { durability: 1.5 },
+        { gateRevision: undefined },
+        { gateRevision: -1 },
+    ])
+        expect(isRepairFenceCommand({ ...command, ...invalid })).toBe(false);
+});
 
 test.each(baseSites)(
     'each face at $id delays pursuit for four strikes and only its own board is lost',
@@ -298,6 +472,21 @@ test('opening preserves durability and a spent board cannot operate or rebuild t
     const opened = changeGate({ ...command, locations: damaged });
     expect(wallsOf(opened).gate?.isOpen).toBe(true);
     expect(wallsOf(opened).health?.['gate']).toBe(2);
+    const stock = [...opened, spare];
+    const repair = {
+        player: command.player,
+        locations: stock,
+        siteId,
+        sectionId: 'gate',
+        targetId: command.itemId,
+        itemId: spare.item.itemId,
+        durability: 2,
+    };
+    expect(repairFence({ ...repair, gateRevision: 0 })).toBe(stock);
+    const repaired = wallsOf(repairFence({ ...repair, gateRevision: 1 }));
+    expect(repaired.gate).toEqual({ itemId: spare.item.itemId, isOpen: true, revision: 1 });
+    expect(repaired.health?.['gate']).toBe(4);
+
     const consumed = read({ type: 'consumed', item: gate.item });
     expect(changeGate({ ...command, locations: consumed })).toBe(consumed);
     expect(changeGate({ ...command, type: 'build-gate', locations: consumed })).toBe(consumed);

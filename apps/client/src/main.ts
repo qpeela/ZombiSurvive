@@ -65,6 +65,7 @@ import { AUTO, Game, Scale } from 'phaser';
 
 import {
     fenceCondition,
+    fenceRepair,
     foundationCost,
     foundationReason,
     isNearPlan,
@@ -1143,6 +1144,9 @@ const worldContext = createWorldContext({
     action: worldContextAction,
     reason: worldContextReason,
     playfield: container,
+    onRepair: target => {
+        connection.repairFence(target);
+    },
     getTargets: () => {
         const position = confirmedPosition;
         if (position === null || lifeState !== 'alive' || !hasPickupSnapshot) return [];
@@ -1206,6 +1210,7 @@ const worldContext = createWorldContext({
             if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
                 const plankId = carriedPlanks()[0]?.itemId;
                 for (const section of nearbyWallSections(walls, position, 'inspect')) {
+                    const repair = fenceRepair({ walls, section, plankId });
                     if (section.isEntrance) {
                         const { gate, siteId } = walls;
                         const itemId = gate?.itemId ?? plankId;
@@ -1216,6 +1221,7 @@ const worldContext = createWorldContext({
 
                         targets.push({
                             kind: gate === null ? 'build-gate' : toggle,
+                            repair,
                             id: `${siteId}:${section.id}:${itemId ?? ''}:${String(revision)}`,
                             siteId,
                             sectionId: section.id,
@@ -1235,6 +1241,7 @@ const worldContext = createWorldContext({
                     if (health !== undefined) {
                         targets.push({
                             kind: 'inspect-wall',
+                            repair,
                             id: `${walls.siteId}:${section.id}`,
                             position: section.position,
                             label: wallTitle(section, health),
