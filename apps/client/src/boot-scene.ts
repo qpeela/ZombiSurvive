@@ -1,6 +1,7 @@
 import {
     type DaylightPhase,
     deadwood,
+    farmstead,
     forestSpring,
     garden,
     itemDisplayName,
@@ -35,6 +36,7 @@ import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
 import { meleeEffectDurationMs, MeleeFeedback } from './melee-feedback';
+import { createPotatoMarker, type PotatoRow } from './potato-field';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
 import { createTomatoMarker } from './tomato-marker';
 import type { WorldContextSource } from './world-context';
@@ -80,6 +82,8 @@ export class BootScene extends Scene {
     private terrain: WorldTerrain | null = null;
     private tomatoMarker: ReturnType<typeof createTomatoMarker> | null = null;
     gardenCrop: PickupSnapshot['gardenCrop'];
+    potatoRows: readonly PotatoRow[] = [];
+    private readonly potatoMarkers = new Map<string, ReturnType<typeof createPotatoMarker>>();
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private springMarker: GameObjects.Container | null = null;
     private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
@@ -120,6 +124,14 @@ export class BootScene extends Scene {
             480 + forestSpring.position.xMeters * pixelsPerMeter,
             270 + forestSpring.position.yMeters * pixelsPerMeter,
         );
+        for (const { id, position } of farmstead.rows) {
+            const marker = createPotatoMarker(this);
+            marker.root.setPosition(
+                480 + position.xMeters * pixelsPerMeter,
+                270 + position.yMeters * pixelsPerMeter,
+            );
+            this.potatoMarkers.set(id, marker);
+        }
         this.deadwoodMarker = createDeadwoodMarker(this);
         this.deadwoodMarker.root.setPosition(
             480 + deadwood.position.xMeters * pixelsPerMeter,
@@ -241,6 +253,8 @@ export class BootScene extends Scene {
             delete this.game.canvas.dataset['tomato'];
             this.deadwoodMarker = null;
             this.springMarker = null;
+            this.potatoMarkers.clear();
+            delete this.game.canvas.dataset['potatoRows'];
             delete this.game.canvas.dataset['springVisible'];
             this.hearthMarker = null;
             delete this.game.canvas.dataset['hearth'];
@@ -432,8 +446,27 @@ export class BootScene extends Scene {
         if (dataset['hearth'] !== state) dataset['hearth'] = state;
     }
 
+    private updatePotatoRows(): void {
+        const visible: string[] = [];
+        for (const [id, marker] of this.potatoMarkers) {
+            const row = this.potatoRows.find(candidate => candidate.id === id);
+            const isVisible = row !== undefined && this.canSee(row.position);
+            marker.root.setVisible(isVisible);
+            if (!isVisible || this.player === null) continue;
+
+            const isRipe = this.worldTimeMs >= row.readyAtWorldMs;
+            marker.crop.setVisible(isRipe);
+            marker.label.setText(isRipe ? 'Картофель · созрел' : 'Картофель · растёт');
+            marker.label.setY(this.player.position.yMeters <= row.position.yMeters ? 32 : -32);
+            visible.push(`${id}:${isRipe ? 'ripe' : 'growing'}`);
+        }
+
+        this.game.canvas.dataset['potatoRows'] = visible.join(' ');
+    }
+
     private updateVisibility(): void {
         this.updateHearth();
+        this.updatePotatoRows();
         const visibleZombies: string[] = [];
         for (const [id, marker] of this.zombieMarkers) {
             const isVisible = this.canSee({

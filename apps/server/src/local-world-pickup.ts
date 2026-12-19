@@ -1,4 +1,5 @@
 import {
+    farmstead,
     forestSpring,
     fridge,
     garden,
@@ -62,6 +63,7 @@ import {
     expireCorpses,
     fillBottle,
     gardenCrop,
+    harvestPotato,
     harvestTomato,
     isPositionVisible,
     lightHearth,
@@ -78,6 +80,7 @@ import {
 } from '@zombi-survive/simulation';
 import { loadWorldChunks } from '@zombi-survive/worldgen';
 
+import type { LocalWorldLootTimers } from './local-world-loot-timers.ts';
 import { copyItemLocation } from './saved-item.ts';
 
 export const canReachSource = (
@@ -304,6 +307,7 @@ export class LocalWorldPickup {
         ) => readonly ItemLocation[] = input => input.locations,
         sources: {
             readonly isTapRunning: boolean;
+            readonly lootTimers?: LocalWorldLootTimers;
             readonly cookingId?: string;
             readonly chunks?: readonly WorldChunk[];
             rainStockMs?: number;
@@ -342,6 +346,34 @@ export class LocalWorldPickup {
                         ? { ...location, item, cell }
                         : location,
                 );
+                continue;
+            }
+
+            if (command.type === 'harvest-potato') {
+                const { lootTimers } = sources;
+                if (
+                    !this.requiresCommit ||
+                    lootTimers === undefined ||
+                    snapshot.worldTimeMs === undefined
+                )
+                    continue;
+
+                const row = farmstead.rows.find(candidate => candidate.id === command.itemId);
+                if (row === undefined || !canReachSource(snapshot, row.position, sources.chunks))
+                    continue;
+
+                const harvest = harvestPotato({
+                    locations: next,
+                    playerId,
+                    rowId: row.id,
+                    revision: command.revision,
+                    readyAtWorldMs: lootTimers.potatoReadyAt(row.id),
+                    worldTimeMs: snapshot.worldTimeMs,
+                });
+                if (harvest === null) continue;
+
+                lootTimers.stagePotato(row.id, harvest.readyAtWorldMs);
+                next = harvest.locations;
                 continue;
             }
 
@@ -427,6 +459,7 @@ export class LocalWorldPickup {
                 command.type === 'eat-apple' ||
                 command.type === 'eat-tomato' ||
                 command.type === 'discard-tomato' ||
+                command.type === 'discard-potato' ||
                 command.type === 'eat-stew' ||
                 command.type === 'discard-stew' ||
                 command.type === 'discard-apple'
@@ -662,13 +695,24 @@ export class LocalWorldPickup {
         movement: MovementSnapshot,
         {
             supportsFirewood = true,
+            supportsPotato = true,
             chunks = [],
-        }: { supportsFirewood?: boolean; chunks?: readonly WorldChunk[] } = {},
+        }: {
+            supportsFirewood?: boolean;
+            supportsPotato?: boolean;
+            chunks?: readonly WorldChunk[];
+        } = {},
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
-        const locations = supportsFirewood
-            ? this.locations
-            : this.locations.filter(location => location.item.kind !== 'firewood');
+        const locations =
+            supportsFirewood && supportsPotato
+                ? this.locations
+                : this.locations.filter(({ item }) => {
+                      if (item.kind === 'firewood') return supportsFirewood;
+                      if (item.kind === 'potato') return supportsPotato;
+
+                      return true;
+                  });
         const position = movement.player.position;
         const nowMs = this.now();
         const distance = (item: {

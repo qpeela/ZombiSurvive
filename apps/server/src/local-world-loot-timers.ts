@@ -1,7 +1,15 @@
-import { deadwood, workshopCrate, worldLootSettings } from '@zombi-survive/content';
+import {
+    daylightPhases,
+    deadwood,
+    farmstead,
+    workshopCrate,
+    worldLootSettings,
+} from '@zombi-survive/content';
 import type { GroundItem, ItemLocation, WorldPosition } from '@zombi-survive/domain';
-import type { LootRestock } from '@zombi-survive/protocol';
+import type { LootRestock, PickupSnapshot } from '@zombi-survive/protocol';
 import { replenishLoot, updateLootRestockTimers } from '@zombi-survive/simulation';
+
+type PotatoRowId = (typeof farmstead.rows)[number]['id'];
 
 export class LocalWorldLootTimers {
     private readonly points = new Map<string, GroundItem>();
@@ -40,6 +48,32 @@ export class LocalWorldLootTimers {
 
     stageDeadwood(readyAtWorldMs: number): void {
         this.pending = new Map(this.pending ?? this.committed).set(deadwood.id, readyAtWorldMs);
+    }
+
+    // Concurrent actions in the same step see staged deadlines. Snapshots only see commits.
+    potatoReadyAt(rowId: PotatoRowId): number {
+        return (this.pending ?? this.committed).get(rowId) ?? 0;
+    }
+
+    stagePotato(rowId: PotatoRowId, readyAtWorldMs: number): void {
+        this.pending = new Map(this.pending ?? this.committed).set(rowId, readyAtWorldMs);
+    }
+
+    potatoRowsNear(position: WorldPosition): Pick<PickupSnapshot, 'potatoRows'> {
+        const { xMeters, yMeters } = position;
+        const isNear = farmstead.rows.some(
+            row =>
+                Math.hypot(row.position.xMeters - xMeters, row.position.yMeters - yMeters) <=
+                daylightPhases.day.visibilityMeters,
+        );
+        if (!isNear) return {};
+
+        return {
+            potatoRows: farmstead.rows.map(({ id }) => ({
+                rowId: id,
+                readyAtWorldMs: this.committed.get(id) ?? 0,
+            })),
+        };
     }
 
     stage(locations: readonly ItemLocation[], worldTimeMs: number): void {

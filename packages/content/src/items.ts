@@ -20,6 +20,7 @@ export const itemDefinitions = Object.freeze({
     waterTablet: Object.freeze({ name: 'Таблетка для воды', columns: 1, rows: 1, weightGrams: 10 }),
     waterBottle: Object.freeze({ name: 'Бутылка воды', columns: 1, rows: 1, weightGrams: 100 }),
     tomato: Object.freeze({ name: 'Томат', columns: 1, rows: 1, weightGrams: 100 }),
+    potato: Object.freeze({ name: 'Картофель', columns: 1, rows: 1, weightGrams: 200 }),
     stew: Object.freeze({ name: 'Яблочная похлёбка', columns: 1, rows: 1, weightGrams: 180 }),
     apple: Object.freeze({ name: 'Яблоко', columns: 1, rows: 1, weightGrams: 100 }),
     ration: Object.freeze({ name: 'Готовый паёк', columns: 1, rows: 1, weightGrams: 80 }),

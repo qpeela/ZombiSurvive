@@ -1,6 +1,7 @@
 import {
     clubDurability,
     clubMaxDurability,
+    hungerSettings,
     inventorySettings,
     itemDefinitions,
     itemDisplayName,
@@ -8,13 +9,15 @@ import {
 } from '@zombi-survive/content';
 import type { InventoryCell, InventoryItem } from '@zombi-survive/domain';
 import {
+    foodSpoilsAtWorldMs,
     inventoryWeightGrams,
-    isAppleSpoiled,
+    isFoodSpoiled,
     placeInventoryItem,
 } from '@zombi-survive/simulation';
 
 import { createInventoryContextMenu, type InventoryContextAction } from './inventory-context-menu';
 import { createInventoryDrag, readInventoryCell } from './inventory-drag';
+import { formatWorldTime } from './world-clock';
 
 const itemDetailName = (item: InventoryItem): string =>
     item.kind === 'waterBottle' ? itemDisplayName(item) : itemDefinitions[item.kind].name;
@@ -27,8 +30,19 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
         details.push('Прочность ' + String(clubDurability(item)) + '/' + String(clubMaxDurability));
         if (item.durability === 0) details.push('Сломана');
     }
-    if ('harvestedAtWorldMs' in item)
-        details.push(isAppleSpoiled(item, worldTimeMs) ? 'Испорчено' : 'Свежее');
+    if ('harvestedAtWorldMs' in item) {
+        const isSpoiled = isFoodSpoiled(item, worldTimeMs);
+        details.push(isSpoiled ? 'Испорчено' : 'Свежее');
+        if (item.kind === 'potato' && !isSpoiled) {
+            const hours = hungerSettings.potatoShelfLifeMs / 3_600_000;
+            const deadline = foodSpoilsAtWorldMs(item, worldTimeMs);
+            details.push(
+                `Хранится ${String(hours)} ч`,
+                `Испортится · ${formatWorldTime(deadline)}`,
+            );
+        }
+    }
+
     if (item.kind === 'ammo9mm') details.push(`Количество: ${String(item.quantity)}`);
     if (item.kind === 'pistol')
         details.push(`Магазин: ${String(item.rounds)}/${String(item.magazineCapacity)}`);
@@ -173,7 +187,7 @@ export const createInventoryGrid = ({
     });
     const update = (next: readonly InventoryItem[] | null, enabled = true): void => {
         const isSpoiled = next?.map(
-            item => 'harvestedAtWorldMs' in item && isAppleSpoiled(item, worldTime()),
+            item => 'harvestedAtWorldMs' in item && isFoodSpoiled(item, worldTime()),
         );
         const state = JSON.stringify([next, enabled, isSpoiled]);
 

@@ -6,6 +6,12 @@ import type { LootSource } from './loot-highlight';
 export type WorldContextSource =
     | LootSource
     | {
+          readonly kind: 'harvest-potato';
+          readonly id: string;
+          readonly itemId: string;
+          readonly revision: number;
+      }
+    | {
           readonly kind: 'light-hearth';
           readonly id: string;
           readonly itemId: string | undefined;
@@ -24,6 +30,7 @@ const actionLabels = {
     bench: 'Передохнуть',
     bed: 'Спать',
     'chop-firewood': 'Заготовить дрова',
+    'harvest-potato': 'Собрать картофель',
     'light-hearth': 'Разжечь очаг · 1 связка',
     'cancel-chopping': 'Прервать заготовку',
     'install-barricade': 'Установить баррикаду · 1 комплект',

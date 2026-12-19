@@ -18,6 +18,70 @@ export const drawLandmarkFloor = ({
     readonly height: number;
     readonly entranceX: number;
 }): void => {
+    if (landmark.id === 'farmstead') {
+        // A log farmhouse with a porch and an open path around the east wall.
+        const houseWidth = width / 2;
+        graphics.fillStyle(0x513a29).fillRect(x, y, houseWidth, height);
+        for (let board = 0; board < 20; board++) {
+            graphics
+                .fillStyle(board % 3 === 0 ? 0x81624e : 0x735640)
+                .fillRect(x + 4, y + board * 12 + 1, houseWidth - 8, 11);
+        }
+
+        graphics
+            .fillStyle(0x362b20)
+            .fillRect(entranceX - 30, y - 16, 60, 32)
+            .fillStyle(0xae895b)
+            .fillRect(entranceX - 27, y - 12, 54, 9)
+            .fillRect(entranceX - 27, y, 54, 11)
+            .fillStyle(0x653625)
+            .fillRect(x + 59, y + 71, 108, 89)
+            .lineStyle(3, 0xce9b61)
+            .strokeRect(x + 65, y + 77, 96, 77);
+        // A woven centrepiece and a work table with terracotta pots.
+        for (const offset of [0, 27, 54]) {
+            const centreX = x + 86 + offset;
+            graphics
+                .fillStyle(0xb67e48)
+                .fillTriangle(centreX - 12, y + 116, centreX + 12, y + 116, centreX, y + 94)
+                .fillTriangle(centreX - 12, y + 114, centreX + 12, y + 114, centreX, y + 136)
+                .fillStyle(0x653625)
+                .fillRect(centreX - 4, y + 111, 8, 8);
+        }
+
+        graphics
+            .fillStyle(0x3f3023)
+            .fillRect(x + 154, y + 12, 61, 38)
+            .fillStyle(0xa98257)
+            .fillRect(x + 157, y + 12, 55, 33);
+        for (const offset of [168, 186, 202]) {
+            graphics
+                .fillStyle(0x773f2e)
+                .fillRect(x + offset - 6, y + 24, 12, 13)
+                .fillStyle(0xcc8254)
+                .fillRect(x + offset - 8, y + 20, 16, 5)
+                .fillStyle(0x456036)
+                .fillRect(x + offset - 4, y + 9, 8, 11)
+                .fillStyle(0x87a052)
+                .fillRect(x + offset, y + 11, 8, 5);
+        }
+
+        for (const offset of [24, 64, 104]) {
+            graphics
+                .fillStyle(0x342f22)
+                .fillEllipse(x + offset, y + 206, 39, 20)
+                .fillStyle(0xaf9155)
+                .fillEllipse(x + offset, y + 197, 34, 28)
+                .fillRect(x + offset - 6, y + 178, 12, 8)
+                .fillStyle(0x664627)
+                .fillRect(x + offset - 5, y + 185, 10, 4)
+                .fillStyle(0xdac27e)
+                .fillRect(x + offset - 12, y + 194, 5, 9);
+        }
+
+        return;
+    }
+
     if (landmark.id === 'west-home' || landmark.id === 'east-home') {
         const kitchen = landmark.id === 'west-home';
         const paint = kitchen ? 0x52847a : 0x995143;

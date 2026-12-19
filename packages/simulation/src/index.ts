@@ -44,8 +44,10 @@ export {
     drinkWater,
     eatRation,
     effectiveHarvestMs,
+    foodSpoilsAtWorldMs,
     initialPlayerNeeds,
-    isAppleSpoiled,
+    isFoodSpoiled as isAppleSpoiled,
+    isFoodSpoiled,
     staminaEffectsFromNeeds,
     useApple,
 } from './needs.ts';
@@ -61,6 +63,7 @@ export {
 export { obstacleRayDistance } from './obstacle-ray.ts';
 export { canReachPickupPosition, pickUpItem } from './pickup.ts';
 export { spendPistolRound, tracePistolShot } from './pistol.ts';
+export { harvestPotato } from './potato.ts';
 export { reloadPistol } from './reload.ts';
 export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';

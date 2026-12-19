@@ -17,7 +17,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 import type { StorageLoot } from '@zombi-survive/protocol';
-import { findInventorySpace, isAppleSpoiled } from '@zombi-survive/simulation';
+import { findInventorySpace, isFoodSpoiled } from '@zombi-survive/simulation';
 
 import type { LootSource } from './loot-highlight';
 
@@ -363,7 +363,7 @@ export const createNearbyLoot = ({
                     const reason = getPickupReason(state, source.position, item, canReach);
                     let freshness = '';
                     if ('harvestedAtWorldMs' in item)
-                        freshness = isAppleSpoiled(item, state.worldTimeMs, source.powerCutoffMs)
+                        freshness = isFoodSpoiled(item, state.worldTimeMs, source.powerCutoffMs)
                             ? ' · испорчено'
                             : ' · свежее';
                     setText(row.name, itemDisplayName(item) + freshness);

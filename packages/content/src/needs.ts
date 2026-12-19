@@ -17,6 +17,7 @@ export const hungerSettings = Object.freeze({
     stewReliefMs: 6 * worldHourMs,
     appleReliefMs: 2 * worldHourMs,
     appleShelfLifeMs: 12 * worldHourMs,
+    potatoShelfLifeMs: 48 * worldHourMs,
     rationReliefMs: 6 * worldHourMs,
     staminaPenaltyAtMs: 8 * worldHourMs,
     recoveryMultiplier: 0.5,

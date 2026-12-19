@@ -8,6 +8,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 import {
+    type AppleCommand,
     type BoilWaterCommand,
     type ChopFirewoodCommand,
     type CookCommand,
@@ -120,7 +121,7 @@ export const createWorldConnection = (
     boilWater: (
         target: Pick<BoilWaterCommand, 'itemId' | 'revision' | 'hearthUntilWorldMs'>,
     ) => void;
-    useApple: (itemId: string, type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`) => void;
+    useApple: (itemId: string, type: AppleCommand['type']) => void;
     eatRation: (itemId: string) => void;
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
@@ -128,6 +129,7 @@ export const createWorldConnection = (
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
     harvest: (itemId: string) => void;
+    harvestPotato: (target: { itemId: string; revision: number }) => void;
     plant: (itemId: string) => void;
     waterGarden: (target: WaterGardenTarget) => void;
     craftBandage: (itemId: string) => void;
@@ -209,7 +211,7 @@ export const createWorldConnection = (
 
         try {
             const room: Room<unknown> = await Promise.race([
-                client.joinById<unknown>(localWorldRoomId, { firewood: true }),
+                client.joinById<unknown>(localWorldRoomId, { firewood: true, potato: true }),
                 interrupted,
             ]);
             client.completeJoin();
@@ -640,19 +642,14 @@ export const createWorldConnection = (
     const useInventoryItem = (
         command:
             | {
-                  readonly type: 'drink-water' | FillBottleCommand['type'];
+                  readonly type: 'drink-water' | 'harvest-potato' | FillBottleCommand['type'];
                   readonly itemId: string;
                   readonly revision: number;
               }
             | (WaterGardenTarget & { readonly type: 'water-garden' })
             | {
                   readonly type:
-                      | 'eat-tomato'
-                      | 'discard-tomato'
-                      | 'eat-stew'
-                      | 'discard-stew'
-                      | 'eat-apple'
-                      | 'discard-apple'
+                      | AppleCommand['type']
                       | 'eat-ration'
                       | 'use-bandage'
                       | 'harvest-tomato'
@@ -837,6 +834,9 @@ export const createWorldConnection = (
         },
         harvest: itemId => {
             useInventoryItem({ type: 'harvest-tomato', itemId });
+        },
+        harvestPotato: target => {
+            useInventoryItem({ type: 'harvest-potato', ...target });
         },
         plant: itemId => {
             useInventoryItem({ type: 'plant-seeds', itemId });
