@@ -3,6 +3,7 @@ import type { ItemLocation } from '@zombi-survive/domain';
 
 import { playerHands, playerInventory } from './equipment.ts';
 import { findInventorySpace } from './inventory.ts';
+import { dropExpiredPlankBatches } from './sawmill.ts';
 
 type ChoppingResult =
     | { readonly state: 'cancelled' | 'chopping' }
@@ -52,6 +53,9 @@ export const stepChopping = ({
     return {
         state: 'finished',
         readyAtWorldMs: nextReadyAtWorldMs,
-        locations: [...locations, { type: 'container', playerId, item, cell }],
+        locations: [
+            ...dropExpiredPlankBatches(locations),
+            { type: 'container', playerId, item, cell },
+        ],
     };
 };

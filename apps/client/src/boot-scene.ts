@@ -5,6 +5,7 @@ import {
     forestSpring,
     garden,
     itemDisplayName,
+    sawmill,
     workshopHearth,
     type WorldWeather,
 } from '@zombi-survive/content';
@@ -37,6 +38,7 @@ import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
 import { meleeEffectDurationMs, MeleeFeedback } from './melee-feedback';
 import { createPotatoMarker, type PotatoRow } from './potato-field';
+import { createSawmillMarker } from './sawmill-marker';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
 import { createTomatoMarker } from './tomato-marker';
 import type { WorldContextSource } from './world-context';
@@ -85,6 +87,8 @@ export class BootScene extends Scene {
     potatoRows: readonly PotatoRow[] = [];
     private readonly potatoMarkers = new Map<string, ReturnType<typeof createPotatoMarker>>();
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
+    private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
+    hasSawmill = false;
     private springMarker: GameObjects.Container | null = null;
     private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
     deadwoodReadyAtWorldMs: number | undefined;
@@ -136,6 +140,11 @@ export class BootScene extends Scene {
         this.deadwoodMarker.root.setPosition(
             480 + deadwood.position.xMeters * pixelsPerMeter,
             270 + deadwood.position.yMeters * pixelsPerMeter,
+        );
+        this.sawmillMarker = createSawmillMarker(this);
+        this.sawmillMarker.root.setPosition(
+            480 + sawmill.position.xMeters * pixelsPerMeter,
+            270 + sawmill.position.yMeters * pixelsPerMeter,
         );
         this.hearthMarker = createHearthMarker(this, pixelsPerMeter);
         this.hearthMarker.root.setPosition(
@@ -252,6 +261,8 @@ export class BootScene extends Scene {
             this.tomatoMarker = null;
             delete this.game.canvas.dataset['tomato'];
             this.deadwoodMarker = null;
+            this.sawmillMarker = null;
+            delete this.game.canvas.dataset['sawmillVisible'];
             this.springMarker = null;
             this.potatoMarkers.clear();
             delete this.game.canvas.dataset['potatoRows'];
@@ -499,6 +510,7 @@ export class BootScene extends Scene {
         const isPileVisible =
             this.deadwoodReadyAtWorldMs !== undefined && this.canSee(deadwood.position);
         this.deadwoodMarker?.root.setVisible(isPileVisible);
+        this.deadwoodMarker?.sign.setVisible(this.hasSawmill);
         if (isPileVisible && this.player !== null) {
             const isNorth = this.player.position.yMeters <= deadwood.position.yMeters;
 
@@ -508,6 +520,15 @@ export class BootScene extends Scene {
             this.worldTimeMs >= (this.deadwoodReadyAtWorldMs ?? Infinity),
         );
         canvas.dataset['deadwoodVisible'] = String(isPileVisible);
+        const isSawmillVisible = this.hasSawmill && this.canSee(sawmill.position);
+        this.sawmillMarker?.root.setVisible(isSawmillVisible);
+        if (isSawmillVisible && this.player !== null) {
+            const isNorth = this.player.position.yMeters <= sawmill.position.yMeters;
+
+            this.sawmillMarker?.label.setY(isNorth ? 46 : -42);
+        }
+
+        canvas.dataset['sawmillVisible'] = String(isSawmillVisible);
         const isSpringVisible = this.workshop !== undefined && this.canSee(forestSpring.position);
         this.springMarker?.setVisible(isSpringVisible);
         canvas.dataset['springVisible'] = String(isSpringVisible);
@@ -518,6 +539,7 @@ export class BootScene extends Scene {
             isGroundVisible,
             isStorageVisible,
             isPileVisible,
+            isSawmillVisible,
             isSpringVisible,
             ...corpseIds,
         ]);

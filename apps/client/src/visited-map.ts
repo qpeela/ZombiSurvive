@@ -6,6 +6,7 @@ import {
     medicalOutpost,
     pickupSettings,
     residentialStreet,
+    sawmill,
     workshopHearth,
     worldGenerationSettings,
     worldLandmarks,
@@ -22,18 +23,20 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const pointSites = [deadwood, workshopHearth, forestSpring].map(({ id, name, position }) => ({
-    id,
-    name,
-    chunkX: chunkCoordinate(position.xMeters),
-    chunkY: chunkCoordinate(position.yMeters),
-    floor: {
-        minXMeters: position.xMeters - pickupSettings.rangeMeters,
-        minYMeters: position.yMeters - pickupSettings.rangeMeters,
-        widthMeters: 2 * pickupSettings.rangeMeters,
-        heightMeters: 2 * pickupSettings.rangeMeters,
-    },
-}));
+const pointSites = [deadwood, sawmill, workshopHearth, forestSpring].map(
+    ({ id, name, position }) => ({
+        id,
+        name,
+        chunkX: chunkCoordinate(position.xMeters),
+        chunkY: chunkCoordinate(position.yMeters),
+        floor: {
+            minXMeters: position.xMeters - pickupSettings.rangeMeters,
+            minYMeters: position.yMeters - pickupSettings.rangeMeters,
+            widthMeters: 2 * pickupSettings.rangeMeters,
+            heightMeters: 2 * pickupSettings.rangeMeters,
+        },
+    }),
+);
 const entrySites = [groceryStore, farmstead, ...residentialStreet, ...pointSites];
 const mapLandmarks = [...worldLandmarks, ...pointSites];
 const isInside = (

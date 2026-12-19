@@ -6,6 +6,7 @@ export const createDeadwoodMarker = (
 ): {
     readonly root: GameObjects.Container;
     readonly label: GameObjects.Text;
+    readonly sign: GameObjects.Text;
     readonly branches: GameObjects.Graphics;
 } => {
     const undergrowth = scene.add.graphics();
@@ -71,7 +72,17 @@ export const createDeadwoodMarker = (
             backgroundColor: '#202b25',
         })
         .setOrigin(0.5);
-    const root = scene.add.container(0, 0, [undergrowth, stump, branches, label]).setVisible(false);
+    const sign = scene.add
+        .text(63, 48, 'К лесопилке ↘', {
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            color: '#f0d195',
+            backgroundColor: '#30251c',
+        })
+        .setOrigin(0.5);
+    const root = scene.add
+        .container(0, 0, [undergrowth, stump, branches, label, sign])
+        .setVisible(false);
 
-    return { root, branches, label };
+    return { root, branches, label, sign };
 };

@@ -5,6 +5,7 @@ import {
     type ItemLocation,
     restockPointId,
 } from '@zombi-survive/domain';
+import { plankBundleId } from '@zombi-survive/simulation';
 
 const gatheredSources = [deadwood, ...farmstead.rows];
 
@@ -58,11 +59,15 @@ export const validateGatheredItems = ({
 }): void => {
     const latest = new Map<string, number>();
     for (const { item } of locations) {
-        if (item.kind !== 'firewood' && !isPotatoProduct(item.kind)) continue;
+        if (item.kind !== 'firewood' && item.kind !== 'plank' && !isPotatoProduct(item.kind))
+            continue;
 
-        const source = restockPointId(item.itemId);
+        const gatheredId = item.kind === 'plank' ? plankBundleId(item.itemId) : item.itemId;
+        if (gatheredId === null) return invalid();
+
+        const source = restockPointId(gatheredId);
         if (source === null) return invalid();
-        const time = Number(item.itemId.split(':').at(-1));
+        const time = Number(gatheredId.split(':').at(-1));
         // The saved deadline survives later changes to the replenishment interval.
         if (time <= 0) invalid();
 

@@ -1,18 +1,18 @@
-import { farmstead, forestSpring } from '@zombi-survive/content';
-import type { WorldChunk } from '@zombi-survive/domain';
+import { forestSpring } from '@zombi-survive/content';
+import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import type { GameObjects, Scene } from 'phaser';
-
-const trail = [...forestSpring.trail, ...farmstead.trail];
 
 // The trail bends at the chunk seam, so each section is drawn and released with its terrain.
 export const drawForestTrail = ({
     graphics,
     chunk,
     pixelsPerMeter,
+    trail,
 }: {
     graphics: GameObjects.Graphics;
     chunk: WorldChunk;
     pixelsPerMeter: number;
+    trail: readonly WorldPosition[];
 }): void => {
     for (const [index, from] of trail.entries()) {
         const to = trail[index + 1];

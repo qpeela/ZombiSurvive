@@ -35,6 +35,7 @@ export {
     militaryWarehouse,
     rainBarrel,
     residentialStreet,
+    sawmill,
     sleepingBag,
     storageName,
     workbench,

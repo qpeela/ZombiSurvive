@@ -79,6 +79,7 @@ export class LocalWorldRoom extends Room {
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
     private readonly firewoodClients = new WeakSet<Client>();
+    private readonly plankClients = new WeakSet<Client>();
     private readonly potatoClients = new WeakSet<Client>();
     private readonly potatoStewClients = new WeakSet<Client>();
     private readonly repair = new LocalWorldRepair();
@@ -284,6 +285,7 @@ export class LocalWorldRoom extends Room {
         });
         const pickupSnapshot = (client: Client, snapshot: MovementSnapshot): PickupSnapshot => {
             const supportsFirewood = this.firewoodClients.has(client);
+            const supportsPlanks = this.plankClients.has(client);
             const supportsPotato = this.potatoClients.has(client);
             const { xMeters, yMeters } = snapshot.player.position;
             const isNearPile =
@@ -295,10 +297,12 @@ export class LocalWorldRoom extends Room {
             return {
                 ...this.pickup.snapshot(snapshot, {
                     supportsFirewood,
+                    supportsPlanks,
                     supportsPotato,
                     supportsPotatoStew: this.potatoStewClients.has(client),
                     chunks: movement.loadedChunks(),
                 }),
+                ...(supportsPlanks && options.soloStore !== undefined ? { hasSawmill: true } : {}),
                 ...(supportsPotato && options.soloStore !== undefined
                     ? this.lootTimers.potatoRowsNear(snapshot.player.position)
                     : {}),
@@ -402,11 +406,13 @@ export class LocalWorldRoom extends Room {
             'harvest-potato',
             'water-garden',
             'light-hearth',
+            'saw-firewood',
             'craft-bandage',
         ]) {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
+                if (command === 'saw-firewood' && !this.plankClients.has(client)) return;
                 if (
                     typeof value === 'object' &&
                     value !== null &&
@@ -1027,6 +1033,7 @@ export class LocalWorldRoom extends Room {
             if ('firewood' in options && options.firewood === true)
                 this.firewoodClients.add(client);
 
+            if ('planks' in options && options.planks === true) this.plankClients.add(client);
             if ('potato' in options && options.potato === true) this.potatoClients.add(client);
             if ('potatoStew' in options && options.potatoStew === true)
                 this.potatoStewClients.add(client);

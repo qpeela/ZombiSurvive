@@ -9,6 +9,7 @@ import {
     deadwood,
     farmstead,
     forestSpring,
+    sawmill,
     workshopCrate,
     workshopHearth,
     workshopWater,
@@ -79,8 +80,14 @@ const openRoom = (store: SoloWorldStore) => {
     const send = vi.fn<(type: string, value: unknown) => void>();
     const tab = (
         sessionId: string,
-        capabilities: { firewood?: boolean; potato?: boolean; potatoStew?: boolean } = {
+        capabilities: {
+            firewood?: boolean;
+            planks?: boolean;
+            potato?: boolean;
+            potatoStew?: boolean;
+        } = {
             firewood: true,
+            planks: true,
             potato: true,
             potatoStew: true,
         },
@@ -350,6 +357,118 @@ const chopBundle = (path: string) => {
 
     return { playerId, result };
 };
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'two tabs saw the same legacy bundle once, publishing only a complete save (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { result } = chopBundle(path);
+        const isDying = outcome === 'death';
+        const isFailure = outcome === 'SQLite failure';
+        const seed = new SoloWorldStore(path);
+        const oldLoot = chunkLootForKey('-1,1').map(initialChunkLootLocation);
+        seed.saveCombat(
+            isDying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+            [...result.locations, ...oldLoot],
+            sawmill.position,
+            undefined,
+            undefined,
+            undefined,
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, result.readyAtWorldMs]]) },
+        );
+        seed.close();
+        if (isFailure) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_saw BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'plank') > 0 BEGIN SELECT RAISE(ABORT, 'saw failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, inventory, snapshot } =
+            openRoom(store);
+        try {
+            expect(store.initialWorld.position).toEqual(sawmill.position);
+            const first = tab('first');
+            const second = tab('second');
+            const legacy = tab('legacy', { firewood: true, potato: true, potatoStew: true });
+            expect(snapshot(first).hasSawmill).toBe(true);
+            expect(snapshot(legacy).hasSawmill).toBeUndefined();
+            const bundle = inventory(first).wood[0];
+            if (bundle === undefined) throw new Error('Missing firewood');
+
+            const planks = (client: Client) => {
+                const { items, corpses } = snapshot(client);
+
+                return [...items, ...(corpses ?? []).flatMap(body => body.items)].filter(
+                    item => item.kind === 'plank',
+                );
+            };
+            const command = {
+                type: 'saw-firewood',
+                itemId: bundle.itemId,
+                inventoryVersion,
+                protocolVersion,
+            };
+            const saw = handlers.get(command.type);
+            saw?.(first, command);
+            saw?.(second, command);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(inventory(first).wood).toEqual([bundle]);
+            expect(planks(second)).toEqual([]);
+            vi.advanceTimersByTime(1);
+            if (isFailure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'saw failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(inventory(second).wood).toEqual([bundle]);
+                expect(planks(first)).toEqual([]);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(inventory(first).wood).toEqual([]);
+                expect(planks(first)).toHaveLength(2);
+                expect(planks(second)).toEqual(planks(first));
+                expect(planks(legacy)).toEqual([]);
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const boards = () =>
+                store.initialItemLocations.filter(({ item }) => item.kind === 'plank');
+            expect(store.initialItemLocations).toEqual(expect.arrayContaining(oldLoot));
+            expect(store.initialLootRestocks.get(deadwood.id)).toBe(result.readyAtWorldMs);
+            expect(
+                store.initialItemLocations.some(({ item }) => item.itemId === bundle.itemId),
+            ).toBe(isFailure);
+            if (isFailure) {
+                expect(boards()).toEqual([]);
+                return;
+            }
+
+            const type = isDying ? 'corpse' : 'container';
+            expect(boards()).toMatchObject([{ type }, { type }]);
+            if (isDying) {
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                const stopped = store.initialWorldTimeMs;
+                store.close();
+                vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+                store = new SoloWorldStore(path);
+                expect(boards()).toMatchObject([{ type: 'expired' }, { type: 'expired' }]);
+                expect(store.initialCorpses).toEqual([]);
+                expect(store.initialWorldTimeMs).toBe(stopped);
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
 
 test('a 0.8.0 save keeps both old deadlines and starts longer cycles only on success', () => {
     const folder = directory();

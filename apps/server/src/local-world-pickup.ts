@@ -7,6 +7,7 @@ import {
     initialGroundItem,
     pickupSettings,
     rainBarrel,
+    sawmill,
     workshopCrate,
     workshopHearth,
     workshopTap,
@@ -42,6 +43,7 @@ import {
     isMeleeCommand,
     isPickupCommand,
     isPrepareWaterCommand,
+    isSawFirewoodCommand,
     isStoreItemCommand,
     isUseBandageCommand,
     type LightHearthCommand,
@@ -51,6 +53,7 @@ import {
     type PickupSnapshot,
     type PrepareWaterCommand,
     protocolVersion,
+    type SawFirewoodCommand,
     type StorageLoot,
     type StoreItemCommand,
     type UseBandageCommand,
@@ -73,6 +76,7 @@ import {
     playerHands,
     playerInventory,
     prepareWater,
+    sawFirewood,
     springBottle,
     transferWeapon,
     waterGarden,
@@ -140,6 +144,7 @@ type ItemCommand =
     | UseBandageCommand
     | GardenCommand
     | LightHearthCommand
+    | SawFirewoodCommand
     | FillBottleCommand
     | PrepareWaterCommand
     | DrinkWaterCommand
@@ -247,6 +252,7 @@ export class LocalWorldPickup {
     receiveSupplyUse(sessionId: string, value: unknown): void {
         if (
             isLightHearthCommand(value) ||
+            isSawFirewoodCommand(value) ||
             isGardenCommand(value) ||
             isCraftBandageCommand(value) ||
             isDrinkWaterCommand(value) ||
@@ -394,6 +400,28 @@ export class LocalWorldPickup {
                 if (command.type === 'water-garden') next = waterGarden({ ...command, ...input });
                 else if (command.type === 'plant-seeds') next = plantSeeds(input);
                 else next = harvestTomato(input);
+                continue;
+            }
+
+            if (command.type === 'saw-firewood') {
+                if (
+                    !this.requiresCommit ||
+                    !canReachSource(snapshot, sawmill.position, sources.chunks)
+                )
+                    continue;
+
+                const planks = sawFirewood(items, command.itemId);
+                if (planks === null) continue;
+
+                next = [
+                    ...next.filter(location => location.item.itemId !== command.itemId),
+                    ...planks.map(({ cell, ...item }) => ({
+                        type: 'container' as const,
+                        playerId,
+                        cell,
+                        item,
+                    })),
+                ];
                 continue;
             }
 
@@ -689,11 +717,13 @@ export class LocalWorldPickup {
         movement: MovementSnapshot,
         {
             supportsFirewood = true,
+            supportsPlanks = true,
             supportsPotato = true,
             supportsPotatoStew = true,
             chunks = [],
         }: {
             supportsFirewood?: boolean;
+            supportsPlanks?: boolean;
             supportsPotato?: boolean;
             supportsPotatoStew?: boolean;
             chunks?: readonly WorldChunk[];
@@ -701,10 +731,11 @@ export class LocalWorldPickup {
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
         const locations =
-            supportsFirewood && supportsPotato && supportsPotatoStew
+            supportsFirewood && supportsPlanks && supportsPotato && supportsPotatoStew
                 ? this.locations
                 : this.locations.filter(({ item }) => {
                       if (item.kind === 'firewood') return supportsFirewood;
+                      if (item.kind === 'plank') return supportsPlanks;
                       if (item.kind === 'potato') return supportsPotato;
                       if (item.kind === 'potato-stew') return supportsPotatoStew;
 
