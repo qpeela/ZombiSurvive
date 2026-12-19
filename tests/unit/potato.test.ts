@@ -111,7 +111,7 @@ test('only a current, reachable row can be picked by a living player', () => {
     timers.confirmSave();
     const snapshot = { ...pickup.snapshot(state), ...timers.potatoRowsNear(north.position) };
     expect(isPickupSnapshot(snapshot)).toBe(true);
-    const row = { rowId: north.id, readyAtWorldMs: 49 * hour };
+    const row = { rowId: north.id, readyAtWorldMs: 61 * hour };
     expect(snapshot.potatoRows).toEqual([row, { rowId: south.id, readyAtWorldMs: 0 }]);
     expect(timers.potatoRowsNear(workshopCrate.position)).toEqual({});
     for (const potatoRows of [null, [row, row], [{ ...row, readyAtWorldMs: -1 }]]) {
@@ -146,7 +146,7 @@ test('weight and every occupied cell independently prevent a harvest', () => {
 test('a late harvest resets only its own deadline and never banks extra potatoes', () => {
     const first = harvestPotato(initial);
     if (first === null) throw new Error('Missing first harvest');
-    const deadline = 49 * hour;
+    const deadline = 61 * hour;
     expect(first.readyAtWorldMs).toBe(deadline);
     const next = { ...initial, ...first, revision: deadline, worldTimeMs: deadline };
     expect(harvestPotato({ ...next, worldTimeMs: deadline - 1 })).toBeNull();
@@ -154,7 +154,7 @@ test('a late harvest resets only its own deadline and never banks extra potatoes
     expect(harvestPotato(next)?.locations).toHaveLength(2);
     const late = harvestPotato({ ...next, worldTimeMs: 150 * hour });
     if (late === null) throw new Error('Missing late harvest');
-    expect(late.readyAtWorldMs).toBe(198 * hour);
+    expect(late.readyAtWorldMs).toBe(210 * hour);
     expect(late.locations).toHaveLength(2);
     expect(late.locations[0]).toEqual(first.locations[0]);
     expect(late.locations[1]?.item.itemId).not.toBe(late.locations[0]?.item.itemId);

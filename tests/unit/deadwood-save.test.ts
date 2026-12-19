@@ -27,6 +27,7 @@ import {
 } from '@zombi-survive/simulation';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { LocalWorldLootTimers } from '../../apps/server/src/local-world-loot-timers.ts';
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
 import { LocalWorldRoom } from '../../apps/server/src/local-world-room.ts';
 import {
@@ -349,6 +350,73 @@ const chopBundle = (path: string) => {
 
     return { playerId, result };
 };
+
+test('a 0.8.0 save keeps both old deadlines and starts longer cycles only on success', () => {
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const { playerId, axeId, locations } = oldWorld(path);
+    const hour = 3_600_000;
+    const woodAt = startMs + 6 * hour;
+    const rowAt = startMs + 48 * hour;
+    const rowId = farmstead.rows[0].id;
+    const restocks = new Map([
+        [deadwood.id, woodAt],
+        [rowId, rowAt],
+    ]);
+    let store = new SoloWorldStore(path);
+    try {
+        store.saveItemLocations(
+            [
+                ...locations,
+                {
+                    type: 'consumed',
+                    item: { kind: 'firewood', itemId: `${deadwood.id}:restock:${String(woodAt)}` },
+                },
+                {
+                    type: 'consumed',
+                    item: {
+                        kind: 'potato-stew',
+                        itemId: `${rowId}:restock:${String(rowAt)}`,
+                        harvestedAtWorldMs: startMs,
+                    },
+                },
+            ],
+            { worldTimeMs: startMs, restocks },
+        );
+        store.close();
+        store = new SoloWorldStore(path);
+        const timers = new LocalWorldLootTimers([], store.initialLootRestocks);
+        const chop = (worldTimeMs: number) =>
+            stepChopping({
+                playerId,
+                axeId,
+                locations: store.initialItemLocations,
+                ticks: deadwood.chopTicks,
+                expectedReadyAtWorldMs: woodAt,
+                readyAtWorldMs: timers.deadwoodReadyAt(),
+                worldTimeMs,
+            });
+        expect(chop(woodAt - 1).state).toBe('cancelled');
+        const bundle = chop(woodAt);
+        if (bundle.state !== 'finished') throw new Error('Missing firewood');
+        expect(bundle.readyAtWorldMs).toBe(woodAt + 8 * hour);
+
+        const harvest = (worldTimeMs: number) =>
+            harvestPotato({
+                playerId,
+                rowId,
+                locations: bundle.locations,
+                revision: rowAt,
+                readyAtWorldMs: timers.potatoReadyAt(rowId),
+                worldTimeMs,
+            });
+        expect(harvest(rowAt - 1)).toBeNull();
+        expect(harvest(rowAt)?.readyAtWorldMs).toBe(rowAt + 60 * hour);
+    } finally {
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
 
 test.each([false, true])(
     'ignition, fuel and same-step death are published together (SQLite failure: %s)',

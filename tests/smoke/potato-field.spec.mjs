@@ -112,7 +112,8 @@ test('walk beyond the spring, harvest two independent rows and revisit after reg
             'Северный ряд',
         ]);
         await page.keyboard.press('Escape');
-        await host.until(50);
+        // Back in daylight, after the first 60-hour cycle but before the southern row.
+        await host.until(71);
         await walk(page, ...road.slice(0, -1).toReversed(), approach);
         await expect(canvas).toHaveAttribute(
             'data-potato-rows',
@@ -143,7 +144,7 @@ test('walk beyond the spring, harvest two independent rows and revisit after reg
             expect(new Set(crops.map(({ item }) => item.itemId)).size).toBe(3);
             expect(
                 crops[2].item.harvestedAtWorldMs - crops[0].item.harvestedAtWorldMs,
-            ).toBeGreaterThan(48 * hour);
+            ).toBeGreaterThan(60 * hour);
             expect(saved.initialLootRestocks.get(north.id)).toBeGreaterThan(
                 saved.initialLootRestocks.get(south.id),
             );

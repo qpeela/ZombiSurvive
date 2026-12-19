@@ -30,7 +30,7 @@ LocalWorldRoom.prototype.onCreate = function (options) {
                 message?.type !== 'until' ||
                 !Number.isSafeInteger(message.worldTimeMs) ||
                 message.worldTimeMs <= this.worldTimeMs ||
-                message.worldTimeMs > 120 * 3_600_000 ||
+                message.worldTimeMs > 168 * 3_600_000 ||
                 untilMs !== null ||
                 this.clients.length !== 1
             )
@@ -46,12 +46,13 @@ LocalWorldRoom.prototype.onCreate = function (options) {
             };
             return onJoin(client, ...args);
         };
+        // The week-long route runs the same 50 ms steps closer together between waits.
         return setTimestep.call(
             this,
-            (...args) => {
-                if (!held && untilMs === null) update(...args);
+            () => {
+                if (!held && untilMs === null) update(interval);
             },
-            interval,
+            process.env.SURVIVAL_FAST === '1' ? interval / 4 : interval,
         );
     };
     try {
