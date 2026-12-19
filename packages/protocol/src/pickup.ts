@@ -1,8 +1,10 @@
 import {
+    type ChestSlot,
     type Corpse,
     type GroundItem,
     type InventoryCell,
     type InventoryItem,
+    isChestSlot,
     isPotatoProduct,
     isWeaponId,
     type Item,
@@ -62,6 +64,15 @@ export type LayFoundationCommand = {
 export type BuildRoofCommand = Omit<LayFoundationCommand, 'type' | 'baseRevision'> & {
     readonly type: 'build-roof';
     readonly baseRevision: number;
+};
+export type BuildChestCommand = Omit<BuildRoofCommand, 'type'> & {
+    readonly type: 'build-chest';
+    readonly slot: ChestSlot;
+};
+export type TransferChestCommand = Omit<DiscardPlankCommand, 'type'> & {
+    readonly type: 'store-in-chest' | 'take-from-chest';
+    readonly siteId: string;
+    readonly slot: ChestSlot;
 };
 export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'light-hearth';
@@ -390,6 +401,22 @@ export const isBuildRoofCommand = (value: unknown): value is BuildRoofCommand =>
     value['type'] === 'build-roof' &&
     value['baseRevision'] !== undefined &&
     hasBoardPair(value);
+
+export const isBuildChestCommand = (value: unknown): value is BuildChestCommand =>
+    isRecord(value) &&
+    value['type'] === 'build-chest' &&
+    value['baseRevision'] !== undefined &&
+    isChestSlot(value['slot']) &&
+    hasBoardPair(value);
+
+export const isTransferChestCommand = (value: unknown): value is TransferChestCommand =>
+    isRecord(value) &&
+    (value['type'] === 'store-in-chest' || value['type'] === 'take-from-chest') &&
+    hasBaseCommandVersion(value) &&
+    value['baseRevision'] !== undefined &&
+    isChestSlot(value['slot']) &&
+    isId(value['siteId']) &&
+    isId(value['itemId']);
 
 export const isLightHearthCommand = (value: unknown): value is LightHearthCommand =>
     isRecord(value) &&

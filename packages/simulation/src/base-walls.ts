@@ -5,9 +5,11 @@ import {
     foundation,
     pickupSettings,
     roofSettings,
+    supplyChest,
 } from '@zombi-survive/content';
 import type {
     BaseWalls,
+    ChestSlot,
     ItemLocation,
     WorldChunk,
     WorldObstacle,
@@ -25,10 +27,14 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
 
     const sectionIds: string[] = [];
     let roofPlanks = 0;
+    let chestSlot: ChestSlot | undefined;
+    let count = 0;
     const health: Record<string, number> = {};
     let damagedPlanks: Record<string, string> | undefined;
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
+        if (location.type === 'chest' && location.siteId === siteId) chestSlot = location.slot;
+        if (location.type === 'storage' && location.storageId === supplyChest.id) count++;
         if (location.type === 'roof' && location.siteId === siteId) roofPlanks++;
         if (location.type !== 'wall' && location.type !== 'gate') continue;
         if (location.siteId !== siteId) continue;
@@ -51,8 +57,17 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     }
 
     const hasRoof = roofPlanks === roofSettings.planks;
+    const chest = chestSlot === undefined ? null : { slot: chestSlot, count };
 
-    return { siteId, sectionIds, gate, health, hasRoof, ...(damagedPlanks && { damagedPlanks }) };
+    return {
+        siteId,
+        sectionIds,
+        gate,
+        health,
+        hasRoof,
+        chest,
+        ...(damagedPlanks && { damagedPlanks }),
+    };
 };
 
 /** An open gate still supports the roof. Only a missing part breaks the perimeter. */

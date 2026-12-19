@@ -14,12 +14,15 @@ import {
     pistolSettings,
     roofSettings,
     sawmill,
+    supplyChest,
     workshopCrate,
 } from '@zombi-survive/content';
 import {
+    type ChestSlot,
     copyItem,
     type GroundItem,
     type InventoryItem,
+    isChestSlot,
     isMeleeWeaponId,
     isPotatoProduct,
     isWeaponId,
@@ -119,6 +122,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
 
     if (
         location.type === 'foundation' ||
+        location.type === 'chest' ||
         location.type === 'roof' ||
         location.type === 'wall' ||
         location.type === 'gate'
@@ -375,6 +379,9 @@ export const readSavedItems = (
     let foundationSiteId: string | undefined;
     let installedPlanks = 0;
     let roofPlanks = 0;
+    let chestPlanks = 0;
+    let chestSlot: ChestSlot | undefined;
+    let itemsInChest = 0;
     const wallIds = new Set<string>();
     let hasGate = false;
     for (const entry of saved as unknown[]) {
@@ -393,7 +400,8 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
-        if (entry['type'] === 'foundation' || entry['type'] === 'roof' || isFence) {
+        const isChest = entry['type'] === 'chest';
+        if (entry['type'] === 'foundation' || entry['type'] === 'roof' || isChest || isFence) {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'plank') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -430,6 +438,17 @@ export const readSavedItems = (
 
                 wallIds.add(section.id);
                 location = { type: 'wall', siteId: site.id, sectionId: section.id, item: plank };
+            } else if (isChest) {
+                if ('sectionId' in entry || 'isOpen' in entry || 'revision' in entry)
+                    return invalidItem();
+
+                const slot = entry['slot'];
+                if (!isChestSlot(slot)) return invalidItem();
+                if (chestSlot !== undefined && chestSlot !== slot) return invalidItem();
+
+                chestSlot = slot;
+                chestPlanks++;
+                location = { type: 'chest', siteId: site.id, slot, item };
             } else if (entry['type'] === 'roof') {
                 if ('sectionId' in entry || 'isOpen' in entry || 'revision' in entry)
                     return invalidItem();
@@ -537,12 +556,19 @@ export const readSavedItems = (
             }
 
             const isGrocery = storageId === groceryCrate.id && isGroceryStock(item.itemId);
+            const inChest = storageId === supplyChest.id;
             const isUnowned =
                 entry['playerId'] === undefined &&
                 entry['cell'] === undefined &&
                 entry['corpseId'] === undefined &&
                 rawItem['position'] === undefined;
-            if (!isUnowned || (!isWorkshop && !isGrocery && !isFridge)) return invalidItem();
+            if (!isUnowned || (!isWorkshop && !isGrocery && !isFridge && !inChest))
+                return invalidItem();
+
+            if (inChest) {
+                itemsInChest++;
+                if (itemsInChest > supplyChest.capacity) return invalidItem();
+            }
 
             if (isWorkshop) {
                 itemsInCrate += 1;
@@ -617,6 +643,8 @@ export const readSavedItems = (
         return invalidItem();
     // Any number of supports may have been lost to zombies while this roof stayed installed.
     if (roofPlanks !== 0 && roofPlanks !== roofSettings.planks) return invalidItem();
+    const needsChest = chestPlanks > 0 || itemsInChest > 0;
+    if (needsChest && chestPlanks !== supplyChest.planks) return invalidItem();
 
     for (const [bundleId, count] of sawnBundles) {
         if (count !== sawmill.planksPerBundle || ids.has(bundleId)) return invalidItem();

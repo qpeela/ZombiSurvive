@@ -1,5 +1,7 @@
 import type { GroundItem } from '@zombi-survive/domain';
 
+import { supplyChest } from './base-sites.ts';
+
 /** New uses for existing ruins. Floors and markings leave collision geometry intact. */
 export const militaryWarehouse = Object.freeze({
     id: 'military-warehouse',
@@ -273,6 +275,7 @@ export const fridge = Object.freeze({
 });
 
 export const storageName = (id: string): string => {
+    if (id === supplyChest.id) return supplyChest.name;
     if (id === fridge.id) return fridge.name;
 
     return id === groceryCrate.id ? groceryCrate.name : workshopCrate.name;

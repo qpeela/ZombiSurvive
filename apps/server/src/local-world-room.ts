@@ -35,6 +35,7 @@ import {
     advanceCold,
     advanceNeeds,
     advanceWetness,
+    buildChest,
     buildRoof,
     changeDoor,
     dismantleBase,
@@ -54,6 +55,7 @@ import {
     stepDoorAttacks,
     stepFenceAttacks,
     stepWorldClock,
+    transferChestItem,
     useApple,
     useWindow,
     windowLanding,
@@ -85,6 +87,7 @@ export class LocalWorldRoom extends Room {
     private readonly chopping = new LocalWorldChopping();
     private readonly firewoodClients = new WeakSet<Client>();
     private readonly plankClients = new WeakSet<Client>();
+    private readonly chestClients = new WeakSet<Client>();
     private readonly potatoClients = new WeakSet<Client>();
     private readonly potatoStewClients = new WeakSet<Client>();
     private readonly repair = new LocalWorldRepair();
@@ -310,6 +313,7 @@ export class LocalWorldRoom extends Room {
                 ...this.pickup.snapshot(snapshot, {
                     supportsFirewood,
                     supportsPlanks,
+                    supportsChest: this.chestClients.has(client),
                     supportsPotato,
                     supportsPotatoStew: this.potatoStewClients.has(client),
                     chunks: movement.loadedChunks(),
@@ -422,6 +426,9 @@ export class LocalWorldRoom extends Room {
             'light-hearth',
             'lay-foundation',
             'build-roof',
+            'build-chest',
+            'store-in-chest',
+            'take-from-chest',
             'build-wall',
             'repair-fence',
             'dismantle-base',
@@ -435,7 +442,25 @@ export class LocalWorldRoom extends Room {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
+                if (
+                    typeof value !== 'object' ||
+                    value === null ||
+                    !('type' in value) ||
+                    value.type !== command
+                )
+                    return;
+
+                const usesChest =
+                    command === 'build-chest' ||
+                    command === 'store-in-chest' ||
+                    command === 'take-from-chest' ||
+                    (command === 'dismantle-base' &&
+                        'sectionId' in value &&
+                        value.sectionId === 'chest');
+                if (usesChest && !this.chestClients.has(client)) return;
+
                 const needsPlanks =
+                    usesChest ||
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
                     command === 'build-roof' ||
@@ -447,13 +472,8 @@ export class LocalWorldRoom extends Room {
                     command === 'open-gate' ||
                     command === 'close-gate';
                 if (needsPlanks && !this.plankClients.has(client)) return;
-                if (
-                    typeof value === 'object' &&
-                    value !== null &&
-                    'type' in value &&
-                    value.type === command
-                )
-                    this.pickup.receiveSupplyUse(client.sessionId, value);
+
+                this.pickup.receiveSupplyUse(client.sessionId, value);
             });
         }
         for (const type of [
@@ -804,10 +824,21 @@ export class LocalWorldRoom extends Room {
                         !didLayFoundation && !didChangeBarrier && locations === before;
                     if (!isUnchanged) continue;
 
-                    locations =
-                        command.type === 'build-roof'
-                            ? buildRoof({ ...command, player, locations })
-                            : dismantleBase({ ...command, player, locations });
+                    switch (command.type) {
+                        case 'build-roof':
+                            locations = buildRoof({ ...command, player, locations });
+                            break;
+                        case 'build-chest':
+                            locations = buildChest({ ...command, player, locations });
+                            break;
+                        case 'store-in-chest':
+                        case 'take-from-chest':
+                            locations = transferChestItem({ ...command, player, locations });
+                            break;
+                        case 'dismantle-base':
+                            locations = dismantleBase({ ...command, player, locations });
+                            break;
+                    }
                 }
 
                 if (locations !== before) {
@@ -1142,6 +1173,7 @@ export class LocalWorldRoom extends Room {
                 this.firewoodClients.add(client);
 
             if ('planks' in options && options.planks === true) this.plankClients.add(client);
+            if ('chest' in options && options.chest === true) this.chestClients.add(client);
             if ('potato' in options && options.potato === true) this.potatoClients.add(client);
             if ('potatoStew' in options && options.potatoStew === true)
                 this.potatoStewClients.add(client);

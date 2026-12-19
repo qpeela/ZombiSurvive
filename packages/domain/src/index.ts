@@ -8,7 +8,14 @@ export {
     type Wound,
     type ZombieAttackState,
 } from './health.ts';
-export type { InventoryCell, InventoryItem, InventorySettings, ItemLocation } from './inventory.ts';
+export {
+    type ChestSlot,
+    type InventoryCell,
+    type InventoryItem,
+    type InventorySettings,
+    isChestSlot,
+    type ItemLocation,
+} from './inventory.ts';
 export {
     type AmmoStack,
     type ClubItem,

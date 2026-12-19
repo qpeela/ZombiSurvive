@@ -9,6 +9,7 @@ import {
     pickupSettings,
     rainBarrel,
     sawmill,
+    supplyChest,
     workshopCrate,
     workshopHearth,
     workshopTap,
@@ -28,6 +29,7 @@ import {
 } from '@zombi-survive/domain';
 import {
     type AppleCommand,
+    type BuildChestCommand,
     type BuildRoofCommand,
     type BuildWallCommand,
     type CraftBandageCommand,
@@ -41,6 +43,7 @@ import {
     type InventoryMoveCommand,
     inventoryVersion,
     isAppleCommand,
+    isBuildChestCommand,
     isBuildRoofCommand,
     isBuildWallCommand,
     isCraftBandageCommand,
@@ -60,6 +63,7 @@ import {
     isRepairFenceCommand,
     isSawFirewoodCommand,
     isStoreItemCommand,
+    isTransferChestCommand,
     isUseBandageCommand,
     type LayFoundationCommand,
     type LightHearthCommand,
@@ -73,6 +77,7 @@ import {
     type SawFirewoodCommand,
     type StorageLoot,
     type StoreItemCommand,
+    type TransferChestCommand,
     type UseBandageCommand,
 } from '@zombi-survive/protocol';
 import {
@@ -80,6 +85,7 @@ import {
     buildWall,
     canReachPickupPosition,
     changeGate,
+    chestPosition,
     craftBandage,
     discardPlank,
     equipmentWeightGrams,
@@ -170,11 +176,9 @@ type ItemCommand =
     | LightHearthCommand
     | SawFirewoodCommand
     | LayFoundationCommand
-    | BuildRoofCommand
+    | BaseWork['command']
     | BuildWallCommand
     | DiscardPlankCommand
-    | DismantleBaseCommand
-    | RepairFenceCommand
     | GateCommand
     | FillBottleCommand
     | PrepareWaterCommand
@@ -185,7 +189,12 @@ type ItemCommand =
 
 type BaseWork = {
     readonly player: MovementSnapshot['player'];
-    readonly command: RepairFenceCommand | DismantleBaseCommand | BuildRoofCommand;
+    readonly command:
+        | RepairFenceCommand
+        | DismantleBaseCommand
+        | BuildRoofCommand
+        | BuildChestCommand
+        | TransferChestCommand;
 };
 
 type UseItem = (input: {
@@ -303,6 +312,8 @@ export class LocalWorldPickup {
         if (
             isLayFoundationCommand(value) ||
             isBuildRoofCommand(value) ||
+            isBuildChestCommand(value) ||
+            isTransferChestCommand(value) ||
             isBuildWallCommand(value) ||
             isRepairFenceCommand(value) ||
             isDiscardPlankCommand(value) ||
@@ -397,6 +408,9 @@ export class LocalWorldPickup {
             if (
                 command.type === 'repair-fence' ||
                 command.type === 'dismantle-base' ||
+                command.type === 'build-chest' ||
+                command.type === 'store-in-chest' ||
+                command.type === 'take-from-chest' ||
                 command.type === 'build-roof'
             ) {
                 if (this.requiresCommit) baseWork.push({ command, player: snapshot.player });
@@ -784,6 +798,7 @@ export class LocalWorldPickup {
             if (
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
+                location.type === 'chest' ||
                 location.type === 'roof' ||
                 location.type === 'wall' ||
                 location.type === 'gate' ||
@@ -870,17 +885,25 @@ export class LocalWorldPickup {
         snapshot: MovementSnapshot,
         locations: readonly ItemLocation[],
         previousChunks: readonly WorldChunk[],
+        supportsChest: boolean,
     ): StorageLoot | undefined {
         const position = snapshot.player.position;
+        const walls = this.committedWalls;
+        const chest =
+            supportsChest && walls?.chest
+                ? chestPosition(walls.siteId, walls.chest.slot)
+                : undefined;
+        const inView = (target: WorldPosition): boolean =>
+            Math.hypot(position.xMeters - target.xMeters, position.yMeters - target.yMeters) <=
+            worldLootSettings.visibilityMeters;
+
         // The visibility radii of these landmarks cannot overlap.
-        const crate = crates.find(
-            candidate =>
-                Math.hypot(
-                    position.xMeters - candidate.position.xMeters,
-                    position.yMeters - candidate.position.yMeters,
-                ) <= worldLootSettings.visibilityMeters,
-        );
-        if (crate === undefined || !isRegistered(locations, crate.stockId)) return;
+        const crate =
+            chest !== undefined && inView(chest)
+                ? { storageId: supplyChest.id, position: chest }
+                : crates.find(candidate => inView(candidate.position));
+        if (crate === undefined) return;
+        if ('stockId' in crate && !isRegistered(locations, crate.stockId)) return;
 
         const chunks = loadWorldChunks({
             positions: [position, crate.position],
@@ -911,12 +934,14 @@ export class LocalWorldPickup {
         {
             supportsFirewood = true,
             supportsPlanks = true,
+            supportsChest = true,
             supportsPotato = true,
             supportsPotatoStew = true,
             chunks = [],
         }: {
             supportsFirewood?: boolean;
             supportsPlanks?: boolean;
+            supportsChest?: boolean;
             supportsPotato?: boolean;
             supportsPotatoStew?: boolean;
             chunks?: readonly WorldChunk[];
@@ -956,7 +981,7 @@ export class LocalWorldPickup {
             .filter(location => distance(location.item) <= worldLootSettings.visibilityMeters)
             .sort((first, second) => distance(first.item) - distance(second.item))[0];
         const playerId = movement.player.playerId;
-        const storage = this.visibleStorage(movement, locations, chunks);
+        const storage = this.visibleStorage(movement, locations, chunks, supportsChest);
         const crop =
             distance(garden) <= worldLootSettings.visibilityMeters
                 ? gardenCrop(this.locations, movement.worldTimeMs ?? 0)

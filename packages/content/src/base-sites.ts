@@ -4,6 +4,12 @@ const span = 2;
 const thickness = 0.4;
 export const fenceSettings = Object.freeze({ maxHealth: 4, hitIntervalTicks: 20 });
 export const roofSettings = Object.freeze({ planks: 2 });
+export const supplyChest = Object.freeze({
+    id: 'supply-chest',
+    name: 'Сундук для припасов',
+    planks: 2,
+    capacity: 4,
+});
 
 export const foundation = Object.freeze({
     widthMeters: 3 * span,
@@ -25,6 +31,14 @@ const planSite = ({
     const { widthMeters, heightMeters } = foundation;
     const left = xMeters - widthMeters / 2;
     const top = yMeters - heightMeters;
+    const chestSlot = (side: 'west' | 'east') => {
+        const offset = side === 'west' ? -widthMeters / 4 : widthMeters / 4;
+
+        return Object.freeze({
+            side,
+            position: Object.freeze({ xMeters: xMeters + offset, yMeters: top + heightMeters / 2 }),
+        });
+    };
     const section = (side: 'north' | 'south' | 'east' | 'west', index: number) => {
         const isVertical = side === 'west' || side === 'east';
         const offset = (index + 0.5) * span;
@@ -60,6 +74,7 @@ const planSite = ({
             maxYMeters: yMeters + thickness / 2,
         }),
         floor: Object.freeze({ minXMeters: left, minYMeters: top, widthMeters, heightMeters }),
+        chestSlots: Object.freeze([chestSlot('west'), chestSlot('east')] as const),
         sections: Object.freeze([
             ...[0, 1, 2].map(index => section('north', index)),
             ...[0, 1, 2].map(index => section('south', index)),

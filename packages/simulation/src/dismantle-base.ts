@@ -10,11 +10,15 @@ import type {
 import { installedWalls, nearbyWallSections } from './base-walls.ts';
 import { playerInventory } from './equipment.ts';
 import { findInventorySpace, inventoryWeightGrams } from './inventory.ts';
+import { canReachChestSlot } from './supply-chest.ts';
 
 type DismantlingPlan =
     | { readonly refund: 0 | 1; readonly blocked: 'roof' }
     | { readonly refund: 0; readonly blocked: null }
-    | { readonly refund: 1; readonly blocked: 'walls' | 'gate' | 'weight' | 'space' }
+    | {
+          readonly refund: 1;
+          readonly blocked: 'walls' | 'gate' | 'weight' | 'space' | 'chest' | 'contents';
+      }
     | { readonly refund: 1; readonly blocked: null; readonly cell: InventoryCell };
 
 /** Preview and host use the same return policy. The host repeats it against staged items. */
@@ -27,12 +31,16 @@ export const planDismantling = ({
     readonly sectionId: string;
     readonly items: readonly InventoryItem[];
 }): DismantlingPlan | null => {
-    if (sectionId === 'roof') {
+    if (sectionId === 'chest') {
+        if (!walls.chest) return null;
+        if (walls.chest.count > 0) return { refund: 1, blocked: 'contents' };
+    } else if (sectionId === 'roof') {
         if (walls.hasRoof !== true) return null;
     } else if (sectionId === 'foundation') {
         if (walls.hasRoof === true) return { refund: 1, blocked: 'roof' };
         if (walls.gate !== null) return { refund: 1, blocked: 'gate' };
         if (walls.sectionIds.length > 0) return { refund: 1, blocked: 'walls' };
+        if (walls.chest) return { refund: 1, blocked: 'chest' };
     } else {
         const health = walls.health?.[sectionId];
         if (health === undefined) return null;
@@ -65,21 +73,28 @@ export const dismantleBase = ({
     if (walls?.siteId !== siteId) return locations;
 
     const isEntrance = sectionId === 'gate' || sectionId === 'foundation' || sectionId === 'roof';
-    const inReach = nearbyWallSections(walls, player.position, 'inspect').some(section =>
-        isEntrance ? section.isEntrance : !section.isEntrance && section.id === sectionId,
-    );
-    if (!inReach) return locations;
+    if (sectionId === 'chest') {
+        if (!walls.chest) return locations;
+        if (!canReachChestSlot({ walls, slot: walls.chest.slot, from: player.position }))
+            return locations;
+    } else {
+        const inReach = nearbyWallSections(walls, player.position, 'inspect').some(section =>
+            isEntrance ? section.isEntrance : !section.isEntrance && section.id === sectionId,
+        );
+        if (!inReach) return locations;
+    }
 
     const { playerId } = player;
     const plan = planDismantling({ walls, sectionId, items: playerInventory(locations, playerId) });
     if (plan === null || plan.blocked !== null) return locations;
 
-    // Keep the original batch IDs. Only the first board of a deck or roof can be reused.
+    // Keep the original batch IDs. Only the first board of a pair can be reused.
     let returned = false;
 
     return locations.map(location => {
         if (
             location.type !== 'foundation' &&
+            location.type !== 'chest' &&
             location.type !== 'roof' &&
             location.type !== 'gate' &&
             location.type !== 'wall'

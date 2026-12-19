@@ -29,6 +29,7 @@ export {
 } from './equipment.ts';
 export { type FenceWindups, stepFenceAttacks } from './fence-attack.ts';
 export {
+    buildChest,
     buildRoof,
     buildWall,
     changeGate,
@@ -85,6 +86,7 @@ export { reloadPistol } from './reload.ts';
 export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';
 export { plankBundleId, sawFirewood } from './sawmill.ts';
+export { chestPosition, transferChestItem } from './supply-chest.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';
 export {
     fillBottle,
