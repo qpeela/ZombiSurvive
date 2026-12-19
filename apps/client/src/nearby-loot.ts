@@ -19,7 +19,7 @@ import type {
 import type { StorageLoot } from '@zombi-survive/protocol';
 import { findInventorySpace, isFoodSpoiled } from '@zombi-survive/simulation';
 
-import type { LootSource } from './loot-highlight';
+import type { LootSource } from './loot-highlight.js';
 
 export type CorpseLoot = Corpse & { readonly items: readonly Item[] };
 

@@ -192,6 +192,33 @@ h1 {
     overflow-wrap: anywhere;
 }
 
+#base-preview:not([hidden]) {
+    position: absolute;
+    z-index: 1;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 8px 14px;
+    border: 1px solid #829466;
+    background: #101913f2;
+    text-align: center;
+    font-size: calc(13px * var(--ui-scale));
+    pointer-events: none;
+}
+
+#base-title {
+    color: #ffe2ac;
+}
+
+#cancel-preview {
+    pointer-events: auto;
+}
+
 .playfield-hud {
     position: absolute;
     inset: 12px auto 12px 12px;

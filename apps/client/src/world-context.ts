@@ -1,10 +1,11 @@
-import { fridge } from '@zombi-survive/content';
+import { type BaseSite, fridge } from '@zombi-survive/content';
 import type { WorkshopAction } from '@zombi-survive/domain';
 
 import type { LootSource } from './loot-highlight';
 
 export type WorldContextSource =
     | LootSource
+    | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
     | {
           readonly kind: 'saw-firewood';
           readonly id: string;
@@ -30,6 +31,7 @@ export type WorldContextSource =
 
 const actionLabels = {
     ground: 'Взять',
+    'inspect-site': 'Осмотреть площадку',
     corpse: 'Открыть вещи',
     storage: 'Открыть ящик',
     bench: 'Передохнуть',

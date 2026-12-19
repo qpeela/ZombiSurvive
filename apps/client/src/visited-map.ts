@@ -1,4 +1,5 @@
 import {
+    baseSites,
     deadwood,
     farmstead,
     forestSpring,
@@ -23,20 +24,21 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const pointSites = [deadwood, sawmill, workshopHearth, forestSpring].map(
-    ({ id, name, position }) => ({
-        id,
-        name,
-        chunkX: chunkCoordinate(position.xMeters),
-        chunkY: chunkCoordinate(position.yMeters),
-        floor: {
-            minXMeters: position.xMeters - pickupSettings.rangeMeters,
-            minYMeters: position.yMeters - pickupSettings.rangeMeters,
-            widthMeters: 2 * pickupSettings.rangeMeters,
-            heightMeters: 2 * pickupSettings.rangeMeters,
-        },
-    }),
-);
+const pointSites = [deadwood, sawmill, workshopHearth, forestSpring, ...baseSites].map(site => ({
+    id: site.id,
+    name: site.name,
+    chunkX: chunkCoordinate(site.position.xMeters),
+    chunkY: chunkCoordinate(site.position.yMeters),
+    floor:
+        'floor' in site
+            ? site.floor
+            : {
+                  minXMeters: site.position.xMeters - pickupSettings.rangeMeters,
+                  minYMeters: site.position.yMeters - pickupSettings.rangeMeters,
+                  widthMeters: 2 * pickupSettings.rangeMeters,
+                  heightMeters: 2 * pickupSettings.rangeMeters,
+              },
+}));
 const entrySites = [groceryStore, farmstead, ...residentialStreet, ...pointSites];
 const mapLandmarks = [...worldLandmarks, ...pointSites];
 const isInside = (
@@ -181,6 +183,14 @@ export const createVisitedMap = ({
                     const isAboveWorkshop =
                         landmark.id === workshopHearth.id && pixelsPerMeter === 1;
                     const labelTop = isAboveWorkshop ? y - 11 : y - 4;
+                    if (baseSites.some(site => site.id === landmark.id)) {
+                        const right = x + floor.widthMeters * pixelsPerMeter + 4;
+                        const centerY = y + (floor.heightMeters * pixelsPerMeter) / 2;
+                        context.strokeText('Участок', right, centerY + 3);
+                        context.fillText('Участок', right, centerY + 3);
+                        continue;
+                    }
+
                     const labelY =
                         landmark.id === 'east-home'
                             ? y + floor.heightMeters * pixelsPerMeter + 13
