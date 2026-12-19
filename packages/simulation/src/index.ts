@@ -19,7 +19,14 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
-export { gardenStatus, harvestTomato, plantSeeds, waterGarden } from './garden.ts';
+export {
+    gardenCrop,
+    gardenStatus,
+    harvestTomato,
+    plantSeeds,
+    startTomatoRegrowth,
+    waterGarden,
+} from './garden.ts';
 export { hearthRemainingMs, isWarmedByHearth, lightHearth } from './hearth.ts';
 export { findInventorySpace, inventoryWeightGrams, placeInventoryItem } from './inventory.ts';
 export { replenishLoot, updateLootRestockTimers } from './loot-restock.ts';

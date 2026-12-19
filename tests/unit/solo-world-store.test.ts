@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import {
+    fridge,
+    garden,
     initialGroundItem,
     workbench,
     workshopCrate,
@@ -11,7 +13,7 @@ import {
 } from '@zombi-survive/content';
 import type { ItemLocation } from '@zombi-survive/domain';
 import { copyItem } from '@zombi-survive/domain';
-import { addStarterWeapons } from '@zombi-survive/simulation';
+import { addStarterWeapons, gardenCrop, gardenStatus } from '@zombi-survive/simulation';
 import {
     initialExpandedLoot,
     initialWorldAmmoLoot,
@@ -163,7 +165,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(39);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(40);
     restored.close();
 });
 
@@ -474,7 +476,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(39);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(40);
     saved.close();
 });
 
@@ -1039,4 +1041,108 @@ test('v38 adds one starter ration in a visited workshop and preserves its consum
     migrated.saveItemLocations([...old, spent]);
     migrated.close();
     expect(open(path).initialItemLocations).toEqual([...old, spent]);
+});
+
+const hour = 3_600_000;
+const firstTomato = {
+    kind: 'tomato',
+    itemId: garden.seeds.itemId,
+    harvestedAtWorldMs: 52 * hour,
+} as const;
+const gardenV39 = (packet: ItemLocation) => {
+    const path = createPath();
+    const store = open(path);
+    const chunks = ['-1,0', '-1,1'];
+    const items = [
+        ...store.initialItemLocations,
+        ...chunks
+            .flatMap(chunkLootForKey)
+            .map(item =>
+                item.itemId === garden.seeds.itemId ? packet : initialChunkLootLocation(item),
+            ),
+    ];
+    store.close();
+    const db = new DatabaseSync(path);
+    db.prepare('UPDATE solo_world SET loot_chunks=?, item_location=?, world_time_ms=?').run(
+        JSON.stringify(chunks),
+        JSON.stringify(items),
+        56 * hour,
+    );
+    db.exec('PRAGMA user_version=39');
+    db.close();
+
+    return { path, items };
+};
+
+test.each([
+    { type: 'storage', storageId: workshopCrate.id, item: firstTomato },
+    {
+        type: 'storage',
+        storageId: fridge.id,
+        item: { ...firstTomato, chilledAtWorldMs: 54 * hour },
+    },
+    { type: 'consumed', item: firstTomato },
+    { type: 'expired', item: firstTomato },
+] as const)('v39 retains the first tomato ($type) and restores exactly one dry bush', packet => {
+    const { path, items } = gardenV39(packet);
+    const store = open(path);
+    const locations = store.initialItemLocations;
+    expect(locations.slice(0, -1)).toEqual(items);
+    const crop = gardenCrop(locations, 156 * hour);
+    expect(crop?.status).toBe('dry');
+    expect(crop?.itemId).not.toBe(firstTomato.itemId);
+    expect(() => {
+        store.saveItemLocations(items);
+    }).toThrow('invalid item location');
+    const plot = locations.at(-1);
+    if (plot?.type !== 'planted') throw new Error('Missing bush');
+
+    const extra = { ...plot, item: { ...plot.item, itemId: plot.item.itemId + '0' } };
+    expect(() => {
+        store.saveItemLocations([...locations, extra]);
+    }).toThrow('invalid item location');
+    expect(() => {
+        store.saveItemLocations([...items, extra]);
+    }).toThrow('invalid item location');
+    store.close();
+    expect(open(path).initialItemLocations).toEqual(locations);
+});
+
+test('v39 preserves the second wet interval and the exact first maturity boundary', () => {
+    const { path, items } = gardenV39({
+        type: 'planted',
+        item: { kind: 'seeds', itemId: garden.seeds.itemId },
+        plantedAtWorldMs: hour,
+        wateredAtWorldMs: 40 * hour,
+        grownMs: 30 * hour,
+    });
+    const saved = open(path);
+    expect(saved.initialItemLocations).toEqual(items);
+    expect(gardenStatus(items, saved.initialWorldTimeMs)).toBe('wet');
+    expect(gardenStatus(items, 58 * hour - 1)).toBe('wet');
+    expect(gardenStatus(items, 58 * hour)).toBe('ready');
+    saved.close();
+    expect(open(path).initialItemLocations).toEqual(items);
+});
+
+test('failed bush migration leaves v39 intact and can be retried', () => {
+    const { path, items } = gardenV39({
+        type: 'storage',
+        storageId: workshopCrate.id,
+        item: firstTomato,
+    });
+    const db = new DatabaseSync(path);
+    db.exec(
+        "CREATE TRIGGER reject_bush BEFORE UPDATE OF item_location ON solo_world BEGIN SELECT RAISE(ABORT, 'bush failure'); END",
+    );
+    db.close();
+    expect(() => open(path)).toThrow('bush failure');
+    const restored = new DatabaseSync(path);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(39);
+    expect(restored.prepare('SELECT item_location FROM solo_world').get()?.['item_location']).toBe(
+        JSON.stringify(items),
+    );
+    restored.exec('DROP TRIGGER reject_bush');
+    restored.close();
+    expect(gardenStatus(open(path).initialItemLocations, 56 * hour)).toBe('dry');
 });

@@ -132,7 +132,7 @@ test('replenished ammo round-trips with original ownership; malformed or duplica
                 JSON.stringify(value),
                 store.initialWorld.playerId,
                 store.lootPoints().filter(item => item.kind !== 'bandage'),
-                true,
+                { isConsumableBandage: true },
             );
         expect(() => read([...next, next.at(-1)])).toThrow();
         expect(() => read(next.filter(location => location.item.itemId !== ammo.itemId))).toThrow();

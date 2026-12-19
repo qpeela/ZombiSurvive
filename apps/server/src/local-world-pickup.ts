@@ -61,7 +61,7 @@ import {
     equipmentWeightGrams,
     expireCorpses,
     fillBottle,
-    gardenStatus,
+    gardenCrop,
     harvestTomato,
     isPositionVisible,
     lightHearth,
@@ -350,7 +350,8 @@ export class LocalWorldPickup {
                 command.type === 'plant-seeds' ||
                 command.type === 'water-garden'
             ) {
-                if (!this.requiresCommit || !canReachSource(snapshot, garden.position)) continue;
+                if (!this.requiresCommit) continue;
+                if (!canReachSource(snapshot, garden.position, sources.chunks)) continue;
 
                 const input = {
                     locations: next,
@@ -358,8 +359,7 @@ export class LocalWorldPickup {
                     itemId: command.itemId,
                     worldTimeMs: snapshot.worldTimeMs ?? 0,
                 };
-                if (command.type === 'water-garden')
-                    next = waterGarden({ ...input, revision: command.revision });
+                if (command.type === 'water-garden') next = waterGarden({ ...command, ...input });
                 else if (command.type === 'plant-seeds') next = plantSeeds(input);
                 else next = harvestTomato(input);
                 continue;
@@ -692,11 +692,17 @@ export class LocalWorldPickup {
             .sort((first, second) => distance(first.item) - distance(second.item))[0];
         const playerId = movement.player.playerId;
         const storage = this.visibleStorage(movement, locations, chunks);
+        const crop =
+            distance(garden) <= worldLootSettings.visibilityMeters
+                ? gardenCrop(this.locations, movement.worldTimeMs ?? 0)
+                : undefined;
+        // Legacy clients can only target the seed packet. Keep their first harvest terminal.
+        const isRegrowth = crop !== undefined && crop.itemId !== garden.seeds.itemId;
+        const gardenStatus = isRegrowth ? 'harvested' : (crop?.status ?? 'empty');
 
         return {
-            ...(canReachSource(movement, garden.position, chunks)
-                ? { gardenStatus: gardenStatus(this.locations, movement.worldTimeMs ?? 0) }
-                : {}),
+            ...(crop === undefined ? {} : { gardenCrop: crop }),
+            ...(canReachSource(movement, garden.position, chunks) ? { gardenStatus } : {}),
             ...(storage === undefined ? {} : { storage }),
             type: 'pickup-state',
             inventoryVersion,

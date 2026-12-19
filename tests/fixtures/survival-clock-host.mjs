@@ -30,7 +30,7 @@ LocalWorldRoom.prototype.onCreate = function (options) {
                 message?.type !== 'until' ||
                 !Number.isSafeInteger(message.worldTimeMs) ||
                 message.worldTimeMs <= this.worldTimeMs ||
-                message.worldTimeMs > 72 * 3_600_000 ||
+                message.worldTimeMs > 120 * 3_600_000 ||
                 untilMs !== null ||
                 this.clients.length !== 1
             )

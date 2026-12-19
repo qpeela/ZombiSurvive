@@ -2,6 +2,7 @@ import {
     type DaylightPhase,
     deadwood,
     forestSpring,
+    garden,
     itemDisplayName,
     workshopHearth,
     type WorldWeather,
@@ -16,7 +17,13 @@ import {
     type WorldPosition,
     type ZombieState,
 } from '@zombi-survive/domain';
-import type { MeleeAction, ShotAction, ShotAim, StorageLoot } from '@zombi-survive/protocol';
+import type {
+    MeleeAction,
+    PickupSnapshot,
+    ShotAction,
+    ShotAim,
+    StorageLoot,
+} from '@zombi-survive/protocol';
 import { hearthRemainingMs, isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
 import { GameObjects, type Input, Scene } from 'phaser';
 
@@ -29,6 +36,7 @@ import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
 import { meleeEffectDurationMs, MeleeFeedback } from './melee-feedback';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
+import { createTomatoMarker } from './tomato-marker';
 import type { WorldContextSource } from './world-context';
 import { WorldLighting } from './world-lighting';
 import { WorldTerrain } from './world-terrain';
@@ -70,6 +78,8 @@ export class BootScene extends Scene {
     private readonly zombieMarkers = new Map<string, CharacterVisual>();
     workshop: WorkshopState | undefined;
     private terrain: WorldTerrain | null = null;
+    private tomatoMarker: ReturnType<typeof createTomatoMarker> | null = null;
+    gardenCrop: PickupSnapshot['gardenCrop'];
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private springMarker: GameObjects.Container | null = null;
     private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
@@ -101,6 +111,11 @@ export class BootScene extends Scene {
 
     create(): void {
         this.terrain = new WorldTerrain(this);
+        this.tomatoMarker = createTomatoMarker(this);
+        this.tomatoMarker.root.setPosition(
+            480 + garden.position.xMeters * pixelsPerMeter + 22,
+            270 + garden.position.yMeters * pixelsPerMeter + 3,
+        );
         this.springMarker = createSpringMarker(this).setPosition(
             480 + forestSpring.position.xMeters * pixelsPerMeter,
             270 + forestSpring.position.yMeters * pixelsPerMeter,
@@ -222,6 +237,8 @@ export class BootScene extends Scene {
             this.lighting = null;
             this.terrain?.destroy();
             this.terrain = null;
+            this.tomatoMarker = null;
+            delete this.game.canvas.dataset['tomato'];
             this.deadwoodMarker = null;
             this.springMarker = null;
             delete this.game.canvas.dataset['springVisible'];
@@ -439,6 +456,13 @@ export class BootScene extends Scene {
         const isGroundVisible = this.groundItem !== null && this.canSee(this.groundItem.position);
         this.itemMarker?.setVisible(isGroundVisible);
         const canvas = this.game.canvas;
+        const crop = this.gardenCrop;
+        const isBushVisible = crop !== undefined && this.canSee(garden.position);
+        this.tomatoMarker?.root.setVisible(isBushVisible);
+        this.tomatoMarker?.wetSoil.setVisible(crop?.status === 'wet');
+        this.tomatoMarker?.fruit.setVisible(crop?.status === 'ready');
+        canvas.dataset['tomato'] = isBushVisible ? crop.status : '';
+
         const isPileVisible =
             this.deadwoodReadyAtWorldMs !== undefined && this.canSee(deadwood.position);
         this.deadwoodMarker?.root.setVisible(isPileVisible);

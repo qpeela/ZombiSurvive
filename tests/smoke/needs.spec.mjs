@@ -1348,13 +1348,13 @@ test('a dry garden resumes after watering, grows away from the player and gives 
         host = startHost(path);
         await open();
         await take.click();
-        await expect(status).toContainText('урожай собран');
+        await expect(status).toContainText('полейте куст для нового урожая');
         await expect(tomato).toHaveCount(1);
         await host.stop('SIGKILL');
         host = startHost(path);
         await open();
         await expect(take).toBeHidden();
-        await expect(status).toContainText('урожай собран');
+        await expect(status).toContainText('полейте куст для нового урожая');
         await tomato.press('Shift+F10');
         await page.getByRole('menuitem', { name: 'Съесть', exact: true }).click();
         await expect(tomato).toHaveCount(0);

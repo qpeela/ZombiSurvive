@@ -377,6 +377,7 @@ const plotLabels = {
     harvested: 'Грядка · урожай собран',
 };
 let plot: keyof typeof plotLabels | undefined;
+let cropId: string = garden.seeds.itemId;
 let cookingItem: InventoryItem | undefined;
 let repairingClubId: string | undefined;
 let hands: Item | null = null;
@@ -631,15 +632,17 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
         const treatment: InventoryContextAction[] = [];
         if (item.isRainwater === true && item.revision !== undefined) {
             const { revision } = item;
-            if (plot !== undefined)
+            if (plot !== undefined) {
+                const target = { itemId, revision, cropId };
                 treatment.push({
-                    id: 'water-garden',
+                    id: `water-garden-${cropId}-${String(revision)}`,
                     label: 'Полить грядку',
                     unavailable: plot === 'dry' ? null : 'Полив не требуется.',
                     run: () => {
-                        connection.waterGarden(itemId, revision);
+                        connection.waterGarden(target);
                     },
                 });
+            }
 
             treatment.push(boilingAction(itemId, revision));
             const tabletReason = tablet === undefined ? 'Нужна таблетка для воды.' : null;
@@ -1374,6 +1377,7 @@ const connection = createWorldConnection(
         updateNearby(null);
         inventoryItems = [];
         plot = undefined;
+        scene.gardenCrop = undefined;
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
@@ -1437,7 +1441,12 @@ const connection = createWorldConnection(
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
         scene.deadwoodReadyAtWorldMs = pile?.readyAtWorldMs;
-        plot = snapshot.gardenStatus;
+        scene.gardenCrop = snapshot.gardenCrop;
+        cropId = snapshot.gardenCrop?.itemId ?? garden.seeds.itemId;
+        plot =
+            snapshot.gardenStatus === undefined
+                ? undefined
+                : (snapshot.gardenCrop?.status ?? snapshot.gardenStatus);
         plotLabel.hidden = plot === undefined;
         harvestButton.hidden = plot !== 'ready';
         if (plot !== undefined) {
@@ -1447,12 +1456,17 @@ const connection = createWorldConnection(
                     items: inventoryItems,
                     item: {
                         kind: 'tomato',
-                        itemId: garden.seeds.itemId,
+                        itemId: cropId,
                         harvestedAtWorldMs: confirmedWorldTimeMs,
                     },
                 }) === null;
             harvestButton.disabled = isFull;
-            const label = isFull ? 'Грядка · освободите место для томата' : plotLabels[plot];
+            const isRegrowth = cropId !== garden.seeds.itemId;
+            const isDry = plot === 'dry';
+            let label = plotLabels[plot];
+            if (isRegrowth && isDry) label = 'Грядка · полейте куст для нового урожая';
+            if (isFull) label = 'Грядка · освободите место для томата';
+
             if (plotLabel.textContent !== label) plotLabel.textContent = label;
         }
         if (cookingItem?.itemId !== snapshot.cookingId) {
@@ -1743,7 +1757,7 @@ attack.addEventListener('click', onAttack);
 container.addEventListener('pointerdown', onPlayfieldPointerDown);
 window.addEventListener('keydown', onGameActionKey);
 const onHarvest = (): void => {
-    if (lifeState === 'alive' && plot === 'ready') connection.harvest(garden.seeds.itemId);
+    if (lifeState === 'alive' && plot === 'ready') connection.harvest(cropId);
 };
 harvestButton.addEventListener('click', onHarvest);
 flashlightButton.addEventListener('click', onFlashlight);
