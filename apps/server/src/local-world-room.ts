@@ -16,6 +16,7 @@ import {
 import type { Corpse, WorkshopAction, WorkshopState, WorldPosition } from '@zombi-survive/domain';
 import {
     initialStateRequest,
+    isBoilWaterCommand,
     isChopFirewoodCommand,
     isCookCommand,
     isCurrentLifeCommand,
@@ -355,11 +356,16 @@ export class LocalWorldRoom extends Room {
                 origin: { ...movement.soloPosition() },
             });
         });
-        this.onMessage<unknown>('cook-stew', (client, value) => {
-            if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
-            if (isCurrentLifeCommand(value, lifeRevision) && isCookCommand(value))
+        for (const type of ['cook-stew', 'boil-water']) {
+            this.onMessage<unknown>(type, (client, value) => {
+                if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
+                if (!isCurrentLifeCommand(value, lifeRevision)) return;
+                if (!isCookCommand(value) && !isBoilWaterCommand(value)) return;
+                if (value.type !== type) return;
+
                 this.cooking.request(client.sessionId, value, movement.soloPosition());
-        });
+            });
+        }
         this.onMessage<unknown>('repair-club', (client, value) => {
             if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
             if (isCurrentLifeCommand(value, lifeRevision) && isRepairClubCommand(value))
@@ -425,7 +431,7 @@ export class LocalWorldRoom extends Room {
                 if (value.type === 'rest-at-bench') this.rest.request(client.sessionId);
                 else if (value.type === 'sleep')
                     this.rest.request(client.sessionId, value.sequence);
-                else if (value.type === 'cancel-cooking') this.cooking.cancel(client.sessionId);
+                else if (value.type === 'cancel-cooking') this.cooking.cancel();
                 else if (value.type === 'cancel-chopping') this.chopping.cancel();
                 else if (value.type === 'cancel-repair') this.repair.cancel(client.sessionId);
                 else if (value.type === 'cancel-treatment') this.treatment.cancel(client.sessionId);
@@ -609,6 +615,7 @@ export class LocalWorldRoom extends Room {
             const didShutOff = lostWater || lostPower;
             const stockMs = stockAt(this.worldTimeMs);
             const sources = {
+                ...this.cooking.snapshot(),
                 isTapRunning: isWaterAvailable,
                 rainStockMs: stockMs,
                 workshop: nextWorkshop,
@@ -734,6 +741,7 @@ export class LocalWorldRoom extends Room {
                 });
                 nextWorkshop = this.cooking.step({
                     snapshots,
+                    chunks: movement.loadedChunks(),
                     pickup: this.pickup,
                     workshop: nextWorkshop,
                     interrupted,

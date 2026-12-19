@@ -1,9 +1,38 @@
-import { burner } from '@zombi-survive/content';
+import { burner, workshopHearth } from '@zombi-survive/content';
 import type { ItemLocation, WorkshopState } from '@zombi-survive/domain';
 
+import { hearthRemainingMs } from './hearth.ts';
 import { isAppleSpoiled } from './needs.ts';
+import { drinkingBottle, findRainBottle } from './water.ts';
 
 type Kitchen = { readonly workshop: WorkshopState; readonly locations: readonly ItemLocation[] };
+
+/** A new fire cannot finish a batch started on a previous one. */
+export const stepBoiling = (
+    input: Kitchen & {
+        readonly playerId: string;
+        readonly itemId: string;
+        readonly revision: number;
+        readonly hearthUntilWorldMs: number;
+        readonly ticks: number;
+        readonly worldTimeMs: number;
+    },
+): Kitchen | null => {
+    const { workshop, locations, hearthUntilWorldMs, worldTimeMs, ticks, revision } = input;
+    if (workshop.hearthUntilWorldMs !== hearthUntilWorldMs) return null;
+    if (hearthRemainingMs(workshop, worldTimeMs) === 0) return null;
+
+    const bottle = findRainBottle(input);
+    if (bottle === null) return null;
+    if (ticks < workshopHearth.boilTicks) return { workshop, locations };
+
+    return {
+        workshop,
+        locations: locations.map(location =>
+            location === bottle ? drinkingBottle(bottle, revision) : location,
+        ),
+    };
+};
 
 /** A null result cancels. No inventory slot or cartridge is reserved during cooking. */
 export const stepCooking = ({

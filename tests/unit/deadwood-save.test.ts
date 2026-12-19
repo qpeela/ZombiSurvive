@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { Client } from '@colyseus/core';
-import { corpseSettings, deadwood, workshopHearth } from '@zombi-survive/content';
+import {
+    corpseSettings,
+    deadwood,
+    workshopCrate,
+    workshopHearth,
+    workshopWater,
+} from '@zombi-survive/content';
 import {
     inventoryVersion,
     isPickupSnapshot,
@@ -69,9 +75,15 @@ const openRoom = (store: SoloWorldStore) => {
         room.onJoin(client, supportsFirewood ? { firewood: true } : undefined);
         return client;
     };
-    const inventory = (client: Client) => {
+    const snapshot = (client: Client) => {
         const state = handlers.get(pickupStateRequest)?.(client, undefined);
         if (!isPickupSnapshot(state)) throw new Error('Invalid pickup response');
+
+        return state;
+    };
+    const inventory = (client: Client) => {
+        const state = snapshot(client);
+
         return {
             pile: state.deadwood,
             wood: state.items.filter(item => item.kind === 'firewood'),
@@ -84,7 +96,7 @@ const openRoom = (store: SoloWorldStore) => {
         onSaveError,
     });
 
-    return { room, step, handlers, onSaveError, send, tab, inventory };
+    return { room, step, handlers, onSaveError, send, tab, inventory, snapshot };
 };
 
 afterEach(() => {
@@ -290,6 +302,135 @@ test.each([false, true])(
                 expect(store.initialWorldTimeMs).toBe(startMs + 3000);
                 expect(store.initialWorkshop.hearthUntilWorldMs).toBe(deadline);
             }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'two tabs see only the committed water on the last boiling step (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { playerId, locations } = oldWorld(path);
+        const { itemId } = workshopWater.item;
+        const tabletId = workshopCrate.tablet.itemId;
+        const cell = { column: 0, row: 0 };
+        const water = { kind: 'waterBottle', itemId, servings: 1 } as const;
+        const rain = { ...water, revision: 1, isRainwater: true } as const;
+        const clean = { ...water, revision: 2 };
+        const hearthUntilWorldMs = startMs + workshopHearth.burnDurationMs;
+        const seed = new SoloWorldStore(path);
+        const isDying = outcome === 'death';
+        const isFailure = outcome === 'SQLite failure';
+        try {
+            seed.saveCombat(
+                isDying
+                    ? { health: 1, cooldownTicks: 0, bleedingTicks: workshopHearth.boilTicks }
+                    : seed.initialCombat,
+                locations.map(location => {
+                    if (location.item.itemId === itemId)
+                        return { type: 'container', item: rain, playerId, cell };
+                    if (location.item.itemId === tabletId)
+                        return {
+                            type: 'container',
+                            item: location.item,
+                            playerId,
+                            cell: { column: 1, row: 0 },
+                        };
+
+                    return location;
+                }),
+                workshopHearth.position,
+                undefined,
+                undefined,
+                undefined,
+                { worldTimeMs: startMs, workshop: { ...seed.initialWorkshop, hearthUntilWorldMs } },
+            );
+        } finally {
+            seed.close();
+        }
+
+        if (isFailure) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_boil BEFORE UPDATE OF item_location ON solo_world WHEN instr(NEW.item_location,'isRainwater') = 0 BEGIN SELECT RAISE(ABORT, 'boiling failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, snapshot } = openRoom(store);
+        try {
+            const first = tab('first');
+            const second = tab('second');
+            const command = {
+                type: 'boil-water',
+                inventoryVersion,
+                protocolVersion,
+                itemId,
+                hearthUntilWorldMs,
+                revision: 1,
+                sequence: 1,
+            };
+            const boil = handlers.get(command.type);
+            const bottle = (client: Client) =>
+                snapshot(client).items.find(item => item.itemId === itemId);
+            boil?.(first, { ...command, lifeRevision: 1, sequence: 2, itemId: 'stale' });
+            boil?.(first, command);
+            boil?.(second, command);
+            for (let tick = 1; tick < workshopHearth.boilTicks; tick++) {
+                step();
+                vi.advanceTimersByTime(1);
+            }
+            expect(snapshot(second).cookingId).toBe(itemId);
+            expect(bottle(first)).toEqual({ ...rain, cell });
+            send.mockClear();
+            boil?.(first, command);
+            handlers.get('prepare-water')?.(second, {
+                type: 'prepare-water',
+                inventoryVersion,
+                protocolVersion,
+                itemId,
+                tabletId,
+                revision: 1,
+            });
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(bottle(second)).toEqual({ ...rain, cell });
+            vi.advanceTimersByTime(1);
+            if (isFailure) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'boiling failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(bottle(first)).toEqual({ ...rain, cell });
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(snapshot(first).cookingId).toBeUndefined();
+                expect(bottle(first)).toEqual(isDying ? undefined : { ...clean, cell });
+                expect(bottle(second)).toEqual(bottle(first));
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            const saved = store.initialItemLocations.filter(
+                location => location.item.itemId === itemId,
+            );
+            expect(saved).toHaveLength(1);
+            expect(saved[0]?.item).toEqual(outcome === 'success' ? clean : rain);
+            expect(saved[0]?.type).toBe(isDying ? 'corpse' : 'container');
+            const tablet = store.initialItemLocations.find(
+                location => location.item.itemId === tabletId,
+            );
+            expect(tablet?.type).toBe(isDying ? 'corpse' : 'container');
+            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(hearthUntilWorldMs);
+            if (!isFailure)
+                expect(store.initialWorldTimeMs).toBe(startMs + workshopHearth.boilTicks * 3000);
         } finally {
             room.onDispose();
             store.close();

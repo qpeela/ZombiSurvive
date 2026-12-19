@@ -8,6 +8,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 import {
+    type BoilWaterCommand,
     type ChopFirewoodCommand,
     type CookCommand,
     type FirearmSnapshot,
@@ -109,6 +110,9 @@ export const createWorldConnection = (
     drinkWater: (itemId: string, revision: number) => void;
     fillBottle: (itemId: string, revision: number) => void;
     prepareWater: (target: Pick<PrepareWaterCommand, 'itemId' | 'tabletId' | 'revision'>) => void;
+    boilWater: (
+        target: Pick<BoilWaterCommand, 'itemId' | 'revision' | 'hearthUntilWorldMs'>,
+    ) => void;
     collectRain: (itemId: string, revision: number) => void;
     useApple: (itemId: string, type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`) => void;
     eatRation: (itemId: string) => void;
@@ -649,6 +653,7 @@ export const createWorldConnection = (
                       | 'craft-bandage';
                   readonly itemId: string;
               }
+            | Omit<BoilWaterCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LightHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -789,6 +794,9 @@ export const createWorldConnection = (
         storeItem,
         prepareWater: target => {
             useInventoryItem({ type: 'prepare-water', ...target });
+        },
+        boilWater: target => {
+            useInventoryItem({ type: 'boil-water', ...target, sequence: ++cookingSequence });
         },
         collectRain: (itemId, revision) => {
             useInventoryItem({ type: 'collect-rain', itemId, revision });

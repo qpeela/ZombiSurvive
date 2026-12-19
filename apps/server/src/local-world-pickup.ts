@@ -296,6 +296,7 @@ export class LocalWorldPickup {
         ) => readonly ItemLocation[] = input => input.locations,
         sources: {
             readonly isTapRunning: boolean;
+            readonly cookingId?: string;
             readonly chunks?: readonly WorldChunk[];
             rainStockMs?: number;
             workshop?: WorkshopState | undefined;
@@ -376,6 +377,9 @@ export class LocalWorldPickup {
             }
 
             if (command.type === 'prepare-water') {
+                // Another tab may still show the tablet action while this serving is boiling.
+                if (command.itemId === sources.cookingId) continue;
+
                 next = prepareWater({ ...command, locations: next, playerId });
 
                 continue;

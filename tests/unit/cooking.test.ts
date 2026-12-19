@@ -1,8 +1,24 @@
-import { burner, hungerSettings } from '@zombi-survive/content';
+import { burner, hungerSettings, workshopHearth } from '@zombi-survive/content';
 import { isWorkshopState } from '@zombi-survive/domain';
-import { inventoryVersion, isCookCommand, protocolVersion } from '@zombi-survive/protocol';
-import { initialPlayerNeeds, stepCooking, useApple } from '@zombi-survive/simulation';
-import { expect, test } from 'vitest';
+import {
+    inventoryVersion,
+    isBoilWaterCommand,
+    isCookCommand,
+    protocolVersion,
+} from '@zombi-survive/protocol';
+import {
+    drinkWater,
+    fillBottle,
+    findInventorySpace,
+    initialPlayerNeeds,
+    inventoryWeightGrams,
+    playerInventory,
+    stepBoiling,
+    stepCooking,
+    useApple,
+} from '@zombi-survive/simulation';
+import { loadWorldChunks } from '@zombi-survive/worldgen';
+import { describe, expect, test } from 'vitest';
 
 import { LocalWorldCooking } from '../../apps/server/src/local-world-cooking.ts';
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
@@ -47,6 +63,109 @@ const request = {
     worldTimeMs: 3000,
 };
 
+const rain = { ...bottle, item: { ...bottle.item, isRainwater: true } } as const;
+const boil = {
+    type: 'boil-water',
+    protocolVersion,
+    inventoryVersion,
+    itemId: rain.item.itemId,
+    revision: rain.item.revision,
+    sequence: 1,
+    hearthUntilWorldMs: workshopHearth.burnDurationMs,
+} as const;
+const boiling = {
+    ...boil,
+    workshop: { ...workshop, burnerFuel: 0, hearthUntilWorldMs: boil.hearthUntilWorldMs },
+    playerId,
+    locations: [rain],
+    worldTimeMs: boil.hearthUntilWorldMs - 1,
+    ticks: workshopHearth.boilTicks,
+} as const;
+
+test('boiling binds the bottle and fire to one valid sequence', () => {
+    expect(isBoilWaterCommand(boil)).toBe(true);
+    for (const fields of [
+        { type: 'cook-stew' },
+        { itemId: '' },
+        { sequence: 0 },
+        { revision: -1 },
+        { revision: undefined },
+        { hearthUntilWorldMs: 0 },
+        { hearthUntilWorldMs: 1.5 },
+        { hearthUntilWorldMs: Number.MAX_SAFE_INTEGER + 1 },
+        { inventoryVersion: 0 },
+        { protocolVersion: 0 },
+    ]) {
+        expect(isBoilWaterCommand({ ...boil, ...fields })).toBe(false);
+    }
+});
+
+test('the last hot instant yields one drink without a tablet or cartridge, never a later refill', () => {
+    const pending = stepBoiling({ ...boiling, ticks: boiling.ticks - 1 });
+    expect(pending?.locations).toBe(boiling.locations);
+    const result = stepBoiling(boiling);
+    if (result === null) throw new Error('Expected boiled water');
+    expect(result.workshop).toBe(boiling.workshop);
+    expect(result.locations).toEqual([{ ...bottle, item: { ...bottle.item, revision: 2 } }]);
+    expect(stepBoiling({ ...boiling, ...result })).toBeNull();
+
+    const serving = { ...boiling, ...result, needs: { ...initialPlayerNeeds, thirstMs: 60_000 } };
+    expect(drinkWater(serving).locations).toBe(result.locations);
+    const drank = drinkWater({ ...serving, revision: 2 });
+    expect(drank.needs.thirstMs).toBe(0);
+    expect(drank.locations[0]?.item).toMatchObject({ servings: 0 });
+    const refill = fillBottle({ ...boiling, ...drank, revision: 2, isRainwater: true });
+    expect(refill[0]?.item).toMatchObject({ revision: 3, isRainwater: true });
+    expect(stepBoiling({ ...boiling, locations: refill })).toBeNull();
+});
+
+test('a cold or relit hearth and a lost, clean, empty or foreign bottle stop boiling', () => {
+    const expired = { ...boiling, worldTimeMs: boil.hearthUntilWorldMs };
+    expect(stepBoiling(expired)).toBeNull();
+    expect(stepBoiling({ ...boiling, workshop })).toBeNull();
+    expect(
+        stepBoiling({
+            ...expired,
+            workshop: {
+                ...workshop,
+                hearthUntilWorldMs: expired.worldTimeMs + workshopHearth.burnDurationMs,
+            },
+        }),
+    ).toBeNull();
+    for (const contents of [
+        [],
+        [fruit],
+        [bottle],
+        [{ ...bottle, item: { ...bottle.item, servings: 0 } }],
+        [{ ...rain, playerId: 'other' }],
+        [{ type: 'storage', storageId: 'crate', item: rain.item }],
+        [{ type: 'corpse', corpseId: 'body', item: rain.item }],
+    ] as const) {
+        expect(stepBoiling({ ...boiling, locations: contents })).toBeNull();
+    }
+});
+
+test('a packed grid needs no spare cell and only the selected serving changes', () => {
+    const others = Array.from({ length: 11 }, (_, slot) => ({
+        ...rain,
+        cell: { column: slot % 4, row: Math.floor(slot / 4) },
+        item: { ...rain.item, itemId: `other-${String(slot)}` },
+    }));
+    const cell = { column: 3, row: 2 };
+    const packed = [...others, { ...rain, cell }];
+    const items = playerInventory(packed, playerId);
+    expect(findInventorySpace({ items, item: fruit.item })).toBeNull();
+    const result = stepBoiling({ ...boiling, locations: packed });
+    if (result === null) throw new Error('Expected boiled water');
+    expect(result.locations).toEqual([
+        ...others,
+        { ...bottle, cell, item: { ...bottle.item, revision: 2 } },
+    ]);
+    expect(inventoryWeightGrams(playerInventory(result.locations, playerId))).toBe(
+        inventoryWeightGrams(items),
+    );
+});
+
 test('a meal replaces its fruit in place with a single water and fuel debit', () => {
     expect(isCookCommand(command)).toBe(true);
     expect(isCookCommand({ ...command, sequence: 0 })).toBe(false);
@@ -83,42 +202,77 @@ test('missing fuel, stale or untreated water, expiry and changed ownership prese
     expect(fruit.item.kind).toBe('apple');
 });
 
-test.each(['movement', 'damage', 'cancel', 'disconnect', 'distance'])(
-    'cooking stops on %s and rejects replay',
-    reason => {
-        const cooking = new LocalWorldCooking();
-        const pickup = new LocalWorldPickup(locations);
-        const tick = (offset = 0, interrupted = false) => {
-            const position = { ...burner.position, xMeters: burner.position.xMeters + offset };
-            const snapshot = createMovementSnapshot(
-                'world',
-                1,
-                {
-                    playerId,
-                    position,
-                    stamina: 1,
-                    isExhausted: false,
-                    isSneaking: false,
-                    noiseRadiusMeters: 0,
-                },
-                null,
-            );
-            const snapshots = new Map([['session', snapshot]]);
-            expect(
-                cooking.step({ pickup, snapshots, interrupted, workshop, worldTimeMs: 3000 }),
-            ).toBe(workshop);
-        };
-        cooking.request('session', command, burner.position);
-        for (let i = 1; i < burner.cookTicks; i++) tick();
-        if (reason === 'cancel') cooking.cancel('session');
-        if (reason === 'disconnect') cooking.leave('session');
-        if (reason === 'movement') tick(0.1);
-        if (reason === 'damage') tick(0, true);
-        if (reason === 'distance') tick(2);
-        if (reason !== 'disconnect') cooking.request('session', command, burner.position);
-        tick();
-        expect(cooking.snapshot()).toEqual({});
-        expect(pickup.takePendingSave()).toBeNull();
-        expect(pickup.stagedLocations()).toEqual(locations);
+describe.each([
+    {
+        action: command,
+        site: burner,
+        ingredients: locations,
+        kitchen: workshop,
+        ticks: burner.cookTicks,
     },
-);
+    {
+        action: boil,
+        site: workshopHearth,
+        ingredients: boiling.locations,
+        kitchen: boiling.workshop,
+        ticks: workshopHearth.boilTicks,
+    },
+])('$action.type', ({ action, site, ingredients, kitchen, ticks }) => {
+    const chunks = loadWorldChunks({ positions: [site.position], previousChunks: [] });
+    test.each(['movement', 'damage', 'cancel', 'disconnect', 'distance'])(
+        'stops on %s and rejects replay',
+        reason => {
+            const cooking = new LocalWorldCooking();
+            const pickup = new LocalWorldPickup(ingredients);
+            const tick = (offset = 0, interrupted = false) => {
+                const position = { ...site.position, xMeters: site.position.xMeters + offset };
+                const snapshot = createMovementSnapshot(
+                    'world',
+                    1,
+                    {
+                        playerId,
+                        position,
+                        stamina: 1,
+                        isExhausted: false,
+                        isSneaking: false,
+                        noiseRadiusMeters: 0,
+                    },
+                    null,
+                );
+                const snapshots = new Map([['session', snapshot]]);
+                expect(
+                    cooking.step({
+                        pickup,
+                        snapshots,
+                        chunks,
+                        interrupted,
+                        workshop: kitchen,
+                        worldTimeMs: 3000,
+                    }),
+                ).toBe(kitchen);
+            };
+            if (reason === 'distance') {
+                const outside = { ...site.position, xMeters: site.position.xMeters + 2 };
+                cooking.request('session', action, outside);
+                tick(2);
+                expect(cooking.snapshot()).toEqual({});
+                expect(pickup.takePendingSave()).toBeNull();
+
+                return;
+            }
+
+            cooking.request('session', action, site.position);
+            for (let i = 1; i < ticks; i++) tick();
+            expect(cooking.snapshot().cookingId).toBe(action.itemId);
+            if (reason === 'cancel') cooking.cancel('session');
+            if (reason === 'disconnect') cooking.leave('session');
+            if (reason === 'movement') tick(0.1);
+            if (reason === 'damage') tick(0, true);
+            if (reason !== 'disconnect') cooking.request('session', action, site.position);
+            tick();
+            expect(cooking.snapshot()).toEqual({});
+            expect(pickup.takePendingSave()).toBeNull();
+            expect(pickup.stagedLocations()).toEqual(ingredients);
+        },
+    );
+});

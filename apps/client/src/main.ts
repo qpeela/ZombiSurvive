@@ -373,7 +373,7 @@ const plotLabels = {
     harvested: 'Грядка · урожай собран',
 };
 let plot: keyof typeof plotLabels | undefined;
-let cookingId: string | undefined;
+let cookingItem: InventoryItem | undefined;
 let repairingClubId: string | undefined;
 let hands: Item | null = null;
 let pile: PickupSnapshot['deadwood'];
@@ -390,7 +390,12 @@ const firewoodId = (): string | undefined =>
     inventoryItems.find(item => item.kind === 'firewood')?.itemId;
 const hearthReason = (): string | null => {
     const remaining = hearthRemainingMs(lastMovement?.workshop, confirmedWorldTimeMs);
-    if (remaining > 0) return `Очаг греет ещё ${String(Math.ceil(remaining / 60_000))} мин`;
+    if (remaining > 0) {
+        const status = `Очаг греет ещё ${String(Math.ceil(remaining / 60_000))} мин`;
+
+        return cookingItem?.kind === 'waterBottle' ? `Кипячение воды… · ${status}` : status;
+    }
+
     if (firewoodId() === undefined) return 'Для розжига нужна связка дров в рюкзаке.';
 
     return null;
@@ -478,7 +483,7 @@ const cookingAction = (itemId: string): InventoryContextAction => {
         item => item.kind === 'waterBottle' && item.servings === 1 && item.isRainwater !== true,
     );
     const reason = (): string | null => {
-        if (cookingId !== undefined) return 'Готовка уже идёт.';
+        if (cookingItem !== undefined) return 'Готовка уже идёт.';
         if (
             confirmedPosition === null ||
             !isWithinPickupRange(confirmedPosition, burner.position) ||
@@ -499,6 +504,30 @@ const cookingAction = (itemId: string): InventoryContextAction => {
         run: () => {
             if (lifeState === 'alive' && water?.kind === 'waterBottle')
                 connection.cook({ itemId, bottleId: water.itemId, revision: water.revision ?? 0 });
+        },
+    };
+};
+
+const boilingAction = (itemId: string, revision: number): InventoryContextAction => {
+    const hearthUntilWorldMs = lastMovement?.workshop?.hearthUntilWorldMs ?? 0;
+    const reason = (): string | null => {
+        if (cookingItem !== undefined) return 'Готовка уже идёт.';
+        if (confirmedPosition === null || !isAtHearth(confirmedPosition))
+            return 'Подойдите к очагу справа от навеса.';
+        if (!canReachLoot(confirmedPosition, workshopHearth.position))
+            return 'Путь к очагу перекрыт.';
+        if (hearthUntilWorldMs <= confirmedWorldTimeMs) return 'Разожгите очаг одной связкой дров.';
+
+        return null;
+    };
+
+    return {
+        id: `boil-${String(revision)}-${String(hearthUntilWorldMs)}`,
+        label: 'Вскипятить на очаге',
+        unavailable: reason(),
+        run: () => {
+            if (lifeState === 'alive')
+                connection.boilWater({ itemId, revision, hearthUntilWorldMs });
         },
     };
 };
@@ -590,11 +619,13 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                     },
                 });
 
+            treatment.push(boilingAction(itemId, revision));
+            const tabletReason = tablet === undefined ? 'Нужна таблетка для воды.' : null;
             treatment.push({
                 id: `prepare-${String(revision)}`,
                 label: 'Подготовить воду',
                 confirmation: 'Потратить одну таблетку',
-                unavailable: tablet === undefined ? 'Нужна таблетка для воды.' : null,
+                unavailable: cookingItem?.itemId === itemId ? 'Вода уже кипятится.' : tabletReason,
                 run: () => {
                     if (lifeState === 'alive' && tablet !== undefined)
                         connection.prepareWater({ itemId, tabletId: tablet.itemId, revision });
@@ -1307,7 +1338,7 @@ const connection = createWorldConnection(
         hearthLabel.hidden = true;
         plotLabel.hidden = true;
         harvestButton.hidden = true;
-        cookingId = undefined;
+        cookingItem = undefined;
         cancelCooking.hidden = true;
         cancelCooking.disabled = true;
         repairingClubId = undefined;
@@ -1381,9 +1412,14 @@ const connection = createWorldConnection(
             const label = isFull ? 'Грядка · освободите место для томата' : plotLabels[plot];
             if (plotLabel.textContent !== label) plotLabel.textContent = label;
         }
-        cookingId = snapshot.cookingId;
-        cancelCooking.hidden = cookingId === undefined;
-        cancelCooking.disabled = cookingId === undefined || lifeState !== 'alive';
+        if (cookingItem?.itemId !== snapshot.cookingId) {
+            cookingItem = inventoryItems.find(item => item.itemId === snapshot.cookingId);
+            cancelCooking.textContent =
+                cookingItem?.kind === 'waterBottle' ? 'Прервать кипячение' : 'Прервать готовку';
+        }
+
+        cancelCooking.hidden = cookingItem === undefined;
+        cancelCooking.disabled = cookingItem === undefined || lifeState !== 'alive';
         repairingClubId = snapshot.repairingClubId;
         cancelRepair.hidden = repairingClubId === undefined;
         cancelRepair.disabled = repairingClubId === undefined || lifeState !== 'alive';
