@@ -34,6 +34,7 @@ import {
     isPositionVisible,
     nearbyWallSections,
     resolveMovement,
+    shelteredFloor,
 } from '@zombi-survive/simulation';
 import { GameObjects, type Input, Scene } from 'phaser';
 
@@ -516,6 +517,7 @@ export class BootScene extends Scene {
             : undefined;
         const { dataset } = this.game.canvas;
         this.previewStatus = '';
+        dataset['baseRoof'] = '';
         if (site === undefined || this.player === null) {
             dataset['baseSite'] = '';
             this.siteMarker.hide();
@@ -527,6 +529,11 @@ export class BootScene extends Scene {
             dataset['baseSite'] = `${site.id}:foundation`;
             const player = this.player.position;
             const walls = this.baseWalls?.siteId === site.id ? this.baseWalls : undefined;
+            let roof: 'dry' | 'breached' | undefined;
+            if (walls?.hasRoof === true) {
+                roof = shelteredFloor(walls) === undefined ? 'breached' : 'dry';
+                dataset['baseRoof'] = roof;
+            }
             const hint =
                 walls === undefined
                     ? undefined
@@ -542,6 +549,7 @@ export class BootScene extends Scene {
                       });
             this.siteMarker.showDeck({
                 site,
+                roof,
                 player,
                 isEntranceVisible: this.canSee(site.position),
                 sectionIds: walls?.sectionIds ?? [],
@@ -1010,7 +1018,20 @@ export class BootScene extends Scene {
             weather: this.weather,
             obstacles: this.terrain?.obstacles ?? [],
         });
-        this.weatherVisual?.draw(this.weather, this.worldTimeMs);
+        const floor = this.weather === 'rain' ? shelteredFloor(this.baseWalls) : undefined;
+        this.weatherVisual?.draw({
+            weather: this.weather,
+            worldTimeMs: this.worldTimeMs,
+            roof:
+                floor === undefined
+                    ? undefined
+                    : {
+                          left: 480 + floor.minXMeters * pixelsPerMeter - camera.scrollX,
+                          top: 270 + floor.minYMeters * pixelsPerMeter - camera.scrollY,
+                          width: floor.widthMeters * pixelsPerMeter,
+                          height: floor.heightMeters * pixelsPerMeter,
+                      },
+        });
         this.updateWeapon(deltaMs);
         this.updateCharacters(deltaMs);
         this.updateFeedback(deltaMs);

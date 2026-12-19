@@ -11,12 +11,15 @@ import {
     type WorldWeather,
 } from '@zombi-survive/content';
 import type {
+    BaseWalls,
     Item,
     ItemLocation,
     PlayerNeeds,
     StaminaEffects,
     WorldPosition,
 } from '@zombi-survive/domain';
+
+import { shelteredFloor } from './base-walls.ts';
 
 export const initialPlayerNeeds: PlayerNeeds = Object.freeze({
     thirstMs: 0,
@@ -44,18 +47,30 @@ export const advanceWetness = ({
     elapsedWorldMs,
     position,
     weather,
+    baseWalls,
 }: {
     readonly wetnessMs: number;
     readonly elapsedWorldMs: number;
     readonly position: WorldPosition;
     readonly weather: WorldWeather;
+    readonly baseWalls?: BaseWalls | undefined;
 }): number => {
     const { xMeters, yMeters } = position;
     const isInsideCanopyX =
         xMeters >= workshopCanopy.minXMeters && xMeters <= workshopCanopy.maxXMeters;
     const isInsideCanopyY =
         yMeters >= workshopCanopy.minYMeters && yMeters <= workshopCanopy.maxYMeters;
-    if (isInsideCanopyX && isInsideCanopyY)
+    const floor = shelteredFloor(baseWalls);
+    const isInsideRoofX =
+        floor !== undefined &&
+        xMeters >= floor.minXMeters &&
+        xMeters <= floor.minXMeters + floor.widthMeters;
+    const isInsideRoofY =
+        floor !== undefined &&
+        yMeters >= floor.minYMeters &&
+        yMeters <= floor.minYMeters + floor.heightMeters;
+    const isSheltered = (isInsideCanopyX && isInsideCanopyY) || (isInsideRoofX && isInsideRoofY);
+    if (isSheltered)
         return Math.max(0, wetnessMs - elapsedWorldMs * wetnessSettings.shelteredDryingMultiplier);
 
     return weather === 'rain'

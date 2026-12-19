@@ -1,5 +1,11 @@
 export { craftBandage, firstAidLevel, useBandage } from './bandage.ts';
-export { installedWalls, nearbyWallSections, wallObstacles } from './base-walls.ts';
+export {
+    hasRoofSupports,
+    installedWalls,
+    nearbyWallSections,
+    shelteredFloor,
+    wallObstacles,
+} from './base-walls.ts';
 export {
     advanceInfection,
     infectionStage,
@@ -23,6 +29,7 @@ export {
 } from './equipment.ts';
 export { type FenceWindups, stepFenceAttacks } from './fence-attack.ts';
 export {
+    buildRoof,
     buildWall,
     changeGate,
     isFootprintOccupied,

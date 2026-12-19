@@ -42,6 +42,7 @@ export { isWorkshopCommand } from './movement.ts';
 export {
     type AppleCommand,
     type BoilWaterCommand,
+    type BuildRoofCommand,
     type BuildWallCommand,
     type ChopFirewoodCommand,
     type CookCommand,
@@ -55,6 +56,7 @@ export {
     type GateCommand,
     isAppleCommand,
     isBoilWaterCommand,
+    isBuildRoofCommand,
     isBuildWallCommand,
     isChopFirewoodCommand,
     isCookCommand,

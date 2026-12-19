@@ -712,6 +712,7 @@ test.each(
                     expect.objectContaining({
                         baseWalls: {
                             siteId,
+                            hasRoof: false,
                             sectionIds: isGate ? [] : ['north-1'],
                             health: isGate ? { gate: 4 } : { 'north-1': 4 },
                             gate: isGate
@@ -1785,6 +1786,7 @@ test.each([false, true])(
                     expect.objectContaining({
                         baseWalls: {
                             siteId,
+                            hasRoof: false,
                             sectionIds: ['south-0'],
                             health: { 'south-0': 4, gate: 4 },
                             gate: { itemId: command.itemId, isOpen: false, revision: 2 },
@@ -1930,6 +1932,152 @@ test.each(['success', 'SQLite failure', 'death', 'death after removal'])(
             expect(saved.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
             expect(saved.initialItemLocations.filter(row => row.item.kind === 'plank')).toEqual(
                 keptDeck ? deck : [first, { type: 'consumed', item: second.item }],
+            );
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test.each(['success', 'SQLite failure', 'death', 'death after assembly'])(
+    'two tabs build a roof only after combat and publish both boards together (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const seed = new SoloWorldStore(path);
+        const site = baseSites[1];
+        const siteId = site.id;
+        const { equipment, first, second } = repairStock(seed);
+        const deck = [1, 2].map(index => ({
+            type: 'foundation' as const,
+            siteId,
+            item: fencePlank(startMs, index),
+        }));
+        const supports = site.sections.map((section, index) => {
+            const item = fencePlank((Math.floor(index / 2) + 1) * 3000, (index % 2) + 1);
+            return section.isEntrance
+                ? { type: 'gate' as const, siteId, item, revision: 1, isOpen: true }
+                : { type: 'wall' as const, siteId, item, sectionId: section.id };
+        });
+        const isDying = outcome === 'death';
+        const diesAfter = outcome === 'death after assembly';
+        const failed = outcome === 'SQLite failure';
+        const bleeding = { health: 1, bleedingTicks: diesAfter ? 2 : 1, cooldownTicks: 0 };
+        const start = 4 * 3_600_000;
+        const position = { xMeters: -48, yMeters: 138 };
+        const deadline = startMs + 3000;
+        seed.saveCombat(
+            isDying || diesAfter ? bleeding : seed.initialCombat,
+            [...equipment, ...deck, ...supports, first, second],
+            position,
+            undefined,
+            undefined,
+            undefined,
+            {
+                worldTimeMs: start,
+                restocks: new Map([[deadwood.id, deadline]]),
+                needs: { ...seed.initialNeeds, wetnessMs: 12000 },
+            },
+        );
+        seed.close();
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(`CREATE TRIGGER reject_roof BEFORE UPDATE OF item_location ON solo_world
+                WHEN instr(NEW.item_location, '"roof"') > 0
+                BEGIN SELECT RAISE(ABORT, 'roof failure'); END`);
+            database.close();
+        }
+
+        const store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, snapshot, onSaveError, send } = openRoom(store);
+        try {
+            const builder = tab('builder');
+            const other = tab('other');
+            const plankIds = [first.item.itemId, second.item.itemId];
+            const pack = () => snapshot(builder).items.filter(item => item.kind === 'plank');
+            const build = (client: Client, baseRevision: number) =>
+                handlers.get('build-roof')?.(client, {
+                    type: 'build-roof',
+                    siteId,
+                    plankIds,
+                    baseRevision,
+                    inventoryVersion,
+                    protocolVersion,
+                });
+            if (outcome === 'success') {
+                build(builder, start - 3000);
+                step();
+                vi.advanceTimersByTime(1);
+                expect(pack()).toHaveLength(2);
+                expect(snapshot(builder).baseRevision).toBe(start);
+                send.mockClear();
+            }
+
+            build(builder, start);
+            build(other, start);
+            step();
+            build(other, start);
+            expect(send).not.toHaveBeenCalled();
+            expect(pack()).toHaveLength(2);
+            vi.advanceTimersByTime(1);
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'roof failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(pack()).toHaveLength(2);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(pack()).toEqual([]);
+                const updates = send.mock.calls.filter(([name]) => name === 'movement-snapshot');
+                expect(updates).toHaveLength(2);
+                for (const [, update] of updates)
+                    expect(update).toHaveProperty('baseWalls.hasRoof', !isDying);
+                const revision = snapshot(builder).baseRevision;
+                step();
+                vi.advanceTimersByTime(1);
+                expect(snapshot(other).baseRevision).toBe(revision);
+                if (outcome === 'success') {
+                    expect(revision).toBe(start + 6000);
+                    expect(
+                        send.mock.calls.filter(([name]) => name === 'health-state').at(-1)?.[1],
+                    ).toHaveProperty('needs.wetnessMs', 12000);
+                }
+            }
+
+            store.close();
+            const saved = new SoloWorldStore(path);
+            const materials = saved.initialItemLocations.filter(row =>
+                plankIds.includes(row.item.itemId),
+            );
+            const body = saved.initialCorpses[0];
+            if (body !== undefined) saved.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+            saved.close();
+            expect(saved.initialWorld.position).toEqual(position);
+            expect(saved.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+            if (failed) {
+                expect(materials).toEqual([first, second]);
+                expect(saved.initialWorldTimeMs).toBe(start);
+                return;
+            }
+
+            const expected = isDying ? 'corpse' : 'roof';
+            expect(materials.map(row => row.type)).toEqual([expected, expected]);
+            if (!isDying && !diesAfter) return;
+            if (body === undefined) throw new Error('Missing body');
+
+            const expired = new SoloWorldStore(path, () => body.expiresAtMs);
+            expired.close();
+            expect(expired.initialWorldTimeMs).toBe(saved.initialWorldTimeMs);
+            expect(expired.initialCorpses).toEqual([]);
+            const retained = expired.initialItemLocations.filter(row =>
+                plankIds.includes(row.item.itemId),
+            );
+            expect(retained.map(row => row.type)).toEqual(
+                isDying ? ['expired', 'expired'] : ['roof', 'roof'],
             );
         } finally {
             room.onDispose();

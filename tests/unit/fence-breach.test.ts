@@ -3,6 +3,7 @@ import type { ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import {
     firearmVersion,
     inventoryVersion,
+    isBuildRoofCommand,
     isDiscardPlankCommand,
     isDismantleBaseCommand,
     isRepairFenceCommand,
@@ -10,6 +11,8 @@ import {
 } from '@zombi-survive/protocol';
 import {
     addStarterWeapons,
+    advanceWetness,
+    buildRoof,
     buildWall,
     changeGate,
     discardPlank,
@@ -30,7 +33,7 @@ import {
 } from '@zombi-survive/simulation';
 import { expect, test } from 'vitest';
 
-import { dismantlingAction, fenceRepair } from '../../apps/client/src/base-site.ts';
+import { dismantlingAction, fenceRepair, roofAssembly } from '../../apps/client/src/base-site.ts';
 import { readMovementSnapshot } from '../../apps/client/src/movement-contract.ts';
 import { LocalWorldZombie } from '../../apps/server/src/local-world-zombie.ts';
 import { createMovementSnapshot } from '../../apps/server/src/movement-contract.ts';
@@ -83,6 +86,192 @@ const spare = {
     item: plank(12),
     cell: { column: 0, row: 0 },
 };
+
+const roofBoards = [spare, { ...spare, item: plank(13), cell: { column: 2, row: 0 } }];
+const plankIds = roofBoards.map(board => board.item.itemId);
+
+test('roof commands require a revision and a real pair, older hosts do not offer them', () => {
+    const movement = snapshot(mill.position);
+    const walls = wallsOf(fence(mill));
+    const boards = roofBoards.map(({ item, cell }) => ({ ...item, cell }));
+    const input = { boards, baseRevision: 0, walls };
+    const command = { ...roofAssembly(input)?.command, inventoryVersion, protocolVersion };
+    expect(isBuildRoofCommand(command)).toBe(true);
+    for (const invalid of [
+        { baseRevision: undefined },
+        { baseRevision: -1 },
+        { siteId: '' },
+        { plankIds: [] },
+        { plankIds: ['one', 'one'] },
+        { inventoryVersion: 0 },
+    ])
+        expect(isBuildRoofCommand({ ...command, ...invalid })).toBe(false);
+
+    const baseWalls = { siteId, sectionIds: walls.sectionIds, gate: null };
+    expect(roofAssembly({ ...input, walls: baseWalls })).toBeUndefined();
+    expect(roofAssembly({ ...input, boards: boards.slice(1) })?.reason).toContain('2 доски');
+    expect(readMovementSnapshot({ ...movement, baseWalls })?.baseWalls).toEqual(baseWalls);
+    const read = (hasRoof: unknown) =>
+        readMovementSnapshot({ ...movement, baseWalls: { ...walls, hasRoof } });
+    expect(read(true)?.baseWalls?.hasRoof).toBe(true);
+    expect(read(false)?.baseWalls?.hasRoof).toBe(false);
+    expect(read(1)).toBeNull();
+});
+
+test.each(baseSites)(
+    'the roof at $id costs two owned boards, dries to the threshold and comes off first',
+    site => {
+        const { id: siteId, position } = site;
+        const at = (offset: number) => ({ ...position, yMeters: position.yMeters + offset });
+        const locations = [...fence(site), ...roofBoards];
+        const player = snapshot(at(1.5)).player;
+        const input = { locations, player, siteId, plankIds };
+        for (const invalid of [
+            { player: snapshot(at(1.51)).player },
+            { player: { ...player, playerId: 'other' } },
+            { siteId: 'other' },
+            { plankIds: [spare.item.itemId, 'gone'] },
+            { plankIds: [spare.item.itemId, spare.item.itemId] },
+        ])
+            expect(buildRoof({ ...input, ...invalid })).toBe(locations);
+
+        const covered = buildRoof(input);
+        const walls = wallsOf(covered);
+        expect(walls.hasRoof).toBe(true);
+        expect(playerInventory(covered, playerId)).toEqual([]);
+        expect(buildRoof({ ...input, locations: covered })).toBe(covered);
+        const shelter = { ...input, locations: covered };
+        for (const sectionId of ['foundation', 'gate']) {
+            expect(dismantleBase({ ...shelter, sectionId })).toBe(covered);
+        }
+
+        const gate = walls.gate;
+        if (!gate) throw new Error('Missing gate');
+        const opened = changeGate({
+            ...shelter,
+            ...gate,
+            type: 'open-gate',
+            chunks: [],
+            corpses: [],
+            zombies: [],
+        });
+        expect(wallsOf(opened).gate?.isOpen).toBe(true);
+        const weather = { wetnessMs: 12000, elapsedWorldMs: 3000, weather: 'rain' } as const;
+        for (const baseWalls of [walls, wallsOf(opened)]) {
+            const wetness = (offset: number) =>
+                advanceWetness({ ...weather, baseWalls, position: at(offset) });
+            expect(wetness(-4.001)).toBe(15000);
+            expect(wetness(-4)).toBe(6000);
+            expect(wetness(-1)).toBe(6000);
+            expect(wetness(0)).toBe(6000);
+            expect(wetness(0.001)).toBe(15000);
+            for (const side of [-1, 1]) {
+                const edge = (distance: number) => ({
+                    ...at(-2),
+                    xMeters: position.xMeters + side * distance,
+                });
+                expect(advanceWetness({ ...weather, baseWalls, position: edge(3) })).toBe(6000);
+                expect(advanceWetness({ ...weather, baseWalls, position: edge(3.001) })).toBe(
+                    15000,
+                );
+            }
+        }
+
+        const removed = dismantleBase({ ...shelter, sectionId: 'roof' });
+        expect(wallsOf(removed)).toEqual(wallsOf(locations));
+        expect(playerInventory(removed, playerId)).toEqual([{ ...spare.item, cell: spare.cell }]);
+        expect(removed).toContainEqual({ type: 'consumed', item: plank(13) });
+        expect(buildRoof({ ...input, locations: removed })).toBe(removed);
+        expect(dismantleBase({ ...shelter, locations: removed, sectionId: 'roof' })).toBe(removed);
+    },
+);
+
+test.each(baseSites)(
+    'losing any support at $id disables shelter until that part is rebuilt',
+    site => {
+        const { id: siteId, position } = site;
+        const player = snapshot({ ...position, yMeters: position.yMeters - 1 }).player;
+        const locations = [...fence(site), ...roofBoards];
+        const input = { player, locations, siteId, plankIds };
+        const replacement = { ...spare, item: plank(14) };
+        const covered = [...buildRoof(input), replacement];
+        const wetness = (rows: readonly ItemLocation[]) =>
+            advanceWetness({
+                baseWalls: wallsOf(rows),
+                wetnessMs: 6000,
+                elapsedWorldMs: 3000,
+                position: player.position,
+                weather: 'rain',
+            });
+        for (const section of site.sections) {
+            const sectionId = section.isEntrance ? 'gate' : section.id;
+            const target = locations.find(row =>
+                row.type === 'gate'
+                    ? section.isEntrance
+                    : row.type === 'wall' && row.sectionId === sectionId,
+            );
+            if (!target) throw new Error('Missing support');
+            const incomplete = locations.filter(row => row !== target);
+            expect(buildRoof({ ...input, locations: incomplete })).toBe(incomplete);
+
+            const position = section.position;
+            const offset =
+                section.side === 'west' || section.side === 'east' ? 'xMeters' : 'yMeters';
+            const builder = snapshot({ ...position, [offset]: position[offset] + 1 }).player;
+            const request = { siteId, player: builder, sectionId, locations: covered };
+            expect(dismantleBase(request)).toBe(covered);
+
+            let rows: readonly ItemLocation[] = covered;
+            for (let hit = 0; hit < 4; hit++) {
+                expect(wetness(rows)).toBe(0);
+                rows = stepFenceAttacks({
+                    locations: rows,
+                    zombies: [
+                        { zombieId, position, targetPlayerId: null, fenceContact: sectionId },
+                    ],
+                    windups: new Map([[zombieId, { itemId: target.item.itemId, ticks: 19 }]]),
+                }).locations;
+            }
+            expect(wallsOf(rows).hasRoof).toBe(true);
+            expect(wetness(rows)).toBe(9000);
+            const rebuild = {
+                ...request,
+                locations: rows,
+                itemId: replacement.item.itemId,
+                chunks: [],
+                corpses: [],
+                zombies: [],
+            };
+            const rebuilt = section.isEntrance
+                ? changeGate({ ...rebuild, type: 'build-gate', revision: 0 })
+                : buildWall(rebuild);
+            expect(wetness(rebuilt)).toBe(0);
+            expect(rebuilt.filter(row => row.type === 'roof').map(row => row.item.itemId)).toEqual(
+                plankIds,
+            );
+            const removed = dismantleBase({ player, siteId, locations: rows, sectionId: 'roof' });
+            expect(wallsOf(removed).hasRoof).toBe(false);
+        }
+    },
+);
+
+test('saved roofs require a single deck and two distinct world boards even after a breach', () => {
+    const base = addStarterWeapons([{ type: 'ground', item: initialGroundItem }], playerId);
+    const deck = fence(mill).slice(0, 2);
+    const roof = roofBoards.map(({ item }) => ({ type: 'roof', siteId, item }));
+    const read = (parts: unknown[]) =>
+        readSavedItems(JSON.stringify([...base, ...parts]), playerId);
+    expect(read([...deck, ...roof])).toEqual([...base, ...deck, ...roof]);
+    for (const invalid of [
+        roof,
+        [...deck, roof[0], roof[0]],
+        [...deck, roof[0], { type: 'consumed', item: plank(13) }],
+        [...deck, roof[0], { ...roof[1], playerId }],
+        [...deck, roof[0], { ...roof[1], siteId: baseSites[1].id }],
+        [...deck, roof[0], { ...roof[1], item: { ...plank(13), durability: 2 } }],
+    ])
+        expect(() => read(invalid)).toThrow('invalid item');
+});
 
 test.each(baseSites)(
     'each damaged part at $id can be repaired from either side without changing its neighbours',
@@ -601,7 +790,7 @@ test('reject malformed revisions, distant parts, another site and early deck rem
     ]);
 });
 
-test('preserve the deck and gate on overweight or fragmented packs, never repair on removal', () => {
+test('preserve the roof, deck and gate on overweight or fragmented packs, never repair on removal', () => {
     const deck = fence(mill).filter(row => row.type === 'foundation');
     const player = snapshot(mill.position).player;
     const gate = { type: 'gate' as const, siteId, isOpen: true, revision: 3, item: plank(2) };
@@ -617,10 +806,14 @@ test('preserve the deck and gate on overweight or fragmented packs, never repair
         item: { kind: 'crowbar' as const, itemId: `crowbar-${String(column)}` },
         cell: { column, row: 0 },
     }));
+    const parts = {
+        foundation: deck,
+        gate: [...deck, gate],
+        roof: buildRoof({ siteId, player, locations: [...fence(mill), ...roofBoards], plankIds }),
+    };
     for (const stock of [fragmented, heavy]) {
-        for (const sectionId of ['foundation', 'gate']) {
-            const locations =
-                sectionId === 'gate' ? [...stock, ...deck, gate] : [...stock, ...deck];
+        for (const [sectionId, installed] of Object.entries(parts)) {
+            const locations = [...stock, ...installed];
             const walls = wallsOf(locations);
             const items = playerInventory(locations, playerId);
             expect(planDismantling({ walls, sectionId, items })).toEqual({

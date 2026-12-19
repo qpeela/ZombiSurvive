@@ -4,6 +4,7 @@ import {
     fenceSettings,
     foundation,
     pickupSettings,
+    roofSettings,
 } from '@zombi-survive/content';
 import type {
     BaseWalls,
@@ -23,10 +24,12 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     if (deck.some(plank => plank.siteId !== siteId)) return undefined;
 
     const sectionIds: string[] = [];
+    let roofPlanks = 0;
     const health: Record<string, number> = {};
     let damagedPlanks: Record<string, string> | undefined;
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
+        if (location.type === 'roof' && location.siteId === siteId) roofPlanks++;
         if (location.type !== 'wall' && location.type !== 'gate') continue;
         if (location.siteId !== siteId) continue;
 
@@ -47,8 +50,29 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         }
     }
 
-    return { siteId, sectionIds, gate, health, ...(damagedPlanks && { damagedPlanks }) };
+    const hasRoof = roofPlanks === roofSettings.planks;
+
+    return { siteId, sectionIds, gate, health, hasRoof, ...(damagedPlanks && { damagedPlanks }) };
 };
+
+/** An open gate still supports the roof. Only a missing part breaks the perimeter. */
+const supportedSite = (walls: BaseWalls): BaseSite | undefined => {
+    if (!walls.gate) return;
+
+    const site = baseSites.find(candidate => candidate.id === walls.siteId);
+    if (site === undefined) return;
+
+    const isComplete = site.sections.every(
+        section => section.isEntrance || walls.sectionIds.includes(section.id),
+    );
+
+    return isComplete ? site : undefined;
+};
+
+export const hasRoofSupports = (walls: BaseWalls): boolean => supportedSite(walls) !== undefined;
+
+export const shelteredFloor = (walls?: BaseWalls): BaseSite['floor'] | undefined =>
+    walls?.hasRoof === true ? supportedSite(walls)?.floor : undefined;
 
 type Section = BaseSite['sections'][number];
 

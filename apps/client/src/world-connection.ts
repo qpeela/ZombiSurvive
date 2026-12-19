@@ -10,6 +10,7 @@ import type {
 import {
     type AppleCommand,
     type BoilWaterCommand,
+    type BuildRoofCommand,
     type BuildWallCommand,
     type ChopFirewoodCommand,
     type CookCommand,
@@ -137,6 +138,7 @@ export const createWorldConnection = (
     buildWall: (
         target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
     ) => void;
+    buildRoof: (target: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     dismantleBase: (
         target: Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>,
     ) => void;
@@ -687,6 +689,7 @@ export const createWorldConnection = (
             | Omit<BoilWaterCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairFenceCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<DismantleBaseCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -859,6 +862,7 @@ export const createWorldConnection = (
         },
         changeGate: useInventoryItem,
         repairFence: useInventoryItem,
+        buildRoof: useInventoryItem,
         dismantleBase: useInventoryItem,
         discardPlank: target => {
             useInventoryItem({ type: 'discard-plank', ...target });

@@ -3,6 +3,7 @@ import type { WorldPosition } from '@zombi-survive/domain';
 const span = 2;
 const thickness = 0.4;
 export const fenceSettings = Object.freeze({ maxHealth: 4, hitIntervalTicks: 20 });
+export const roofSettings = Object.freeze({ planks: 2 });
 
 export const foundation = Object.freeze({
     widthMeters: 3 * span,

@@ -59,6 +59,10 @@ export type LayFoundationCommand = {
     readonly siteId: string;
     readonly plankIds: readonly string[];
 };
+export type BuildRoofCommand = Omit<LayFoundationCommand, 'type' | 'baseRevision'> & {
+    readonly type: 'build-roof';
+    readonly baseRevision: number;
+};
 export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'light-hearth';
     readonly revision: number;
@@ -369,8 +373,7 @@ export const isGateCommand = (value: unknown): value is GateCommand => {
     return isChange && isNonNegativeInteger(value['revision']);
 };
 
-export const isLayFoundationCommand = (value: unknown): value is LayFoundationCommand => {
-    if (!isRecord(value) || value['type'] !== 'lay-foundation') return false;
+const hasBoardPair = (value: Record<string, unknown>): boolean => {
     if (!hasBaseCommandVersion(value) || !isId(value['siteId'])) return false;
 
     const ids = value['plankIds'];
@@ -378,6 +381,15 @@ export const isLayFoundationCommand = (value: unknown): value is LayFoundationCo
 
     return isId(ids[0]) && isId(ids[1]) && ids[0] !== ids[1];
 };
+
+export const isLayFoundationCommand = (value: unknown): value is LayFoundationCommand =>
+    isRecord(value) && value['type'] === 'lay-foundation' && hasBoardPair(value);
+
+export const isBuildRoofCommand = (value: unknown): value is BuildRoofCommand =>
+    isRecord(value) &&
+    value['type'] === 'build-roof' &&
+    value['baseRevision'] !== undefined &&
+    hasBoardPair(value);
 
 export const isLightHearthCommand = (value: unknown): value is LightHearthCommand =>
     isRecord(value) &&

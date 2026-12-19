@@ -1,4 +1,4 @@
-import { type BaseSite, baseSites, foundation } from '@zombi-survive/content';
+import { type BaseSite, baseSites, foundation, roofSettings } from '@zombi-survive/content';
 import type {
     BaseWalls,
     Corpse,
@@ -9,7 +9,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 
-import { installedWalls, nearbyWallSections } from './base-walls.ts';
+import { hasRoofSupports, installedWalls, nearbyWallSections } from './base-walls.ts';
 import { canReachPickupPosition } from './pickup.ts';
 import { overlapsObstacle, worldObstacles } from './workshop.ts';
 
@@ -184,22 +184,28 @@ export const changeGate = (
     );
 };
 
-/** The installed boards are the world record. A second command sees the first one's result. */
-export const layFoundation = ({
-    locations,
-    playerId,
-    plankIds,
-    site,
-}: {
+type BoardInstallation = {
     readonly locations: readonly ItemLocation[];
     readonly playerId: string;
     readonly plankIds: readonly string[];
-    readonly site: BaseSite;
+};
+
+/** The installed boards are the world record. A second command sees the first one's result. */
+const installBoards = ({
+    locations,
+    playerId,
+    plankIds,
+    siteId,
+    type,
+}: BoardInstallation & {
+    readonly siteId: string;
+    readonly type: 'foundation' | 'roof';
 }): readonly ItemLocation[] => {
-    if (locations.some(location => location.type === 'foundation')) return locations;
+    if (locations.some(location => location.type === type)) return locations;
+
+    const cost = type === 'foundation' ? foundation.planks : roofSettings.planks;
     const selected = new Set(plankIds);
-    if (plankIds.length !== foundation.planks || selected.size !== foundation.planks)
-        return locations;
+    if (plankIds.length !== cost || selected.size !== cost) return locations;
 
     const installed: ItemLocation[] = [];
     for (const location of locations) {
@@ -208,10 +214,36 @@ export const layFoundation = ({
         if (location.type !== 'container' || location.playerId !== playerId) return locations;
         if (item.kind !== 'plank') return locations;
 
-        installed.push({ type: 'foundation', siteId: site.id, item });
+        installed.push({ type, siteId, item });
     }
 
-    if (installed.length !== foundation.planks) return locations;
+    if (installed.length !== cost) return locations;
 
     return [...locations.filter(location => !selected.has(location.item.itemId)), ...installed];
+};
+
+export const layFoundation = ({
+    site,
+    ...input
+}: BoardInstallation & { readonly site: BaseSite }): readonly ItemLocation[] =>
+    installBoards({ ...input, siteId: site.id, type: 'foundation' });
+
+export const buildRoof = ({
+    locations,
+    player,
+    siteId,
+    plankIds,
+}: {
+    readonly locations: readonly ItemLocation[];
+    readonly player: PlayerMovementState;
+    readonly siteId: string;
+    readonly plankIds: readonly string[];
+}): readonly ItemLocation[] => {
+    const walls = installedWalls(locations);
+    if (walls?.siteId !== siteId || !hasRoofSupports(walls)) return locations;
+
+    const inReach = nearbyWallSections(walls, player.position).some(section => section.isEntrance);
+    if (!inReach) return locations;
+
+    return installBoards({ type: 'roof', siteId, playerId: player.playerId, locations, plankIds });
 };

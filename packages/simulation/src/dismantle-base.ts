@@ -12,6 +12,7 @@ import { playerInventory } from './equipment.ts';
 import { findInventorySpace, inventoryWeightGrams } from './inventory.ts';
 
 type DismantlingPlan =
+    | { readonly refund: 0 | 1; readonly blocked: 'roof' }
     | { readonly refund: 0; readonly blocked: null }
     | { readonly refund: 1; readonly blocked: 'walls' | 'gate' | 'weight' | 'space' }
     | { readonly refund: 1; readonly blocked: null; readonly cell: InventoryCell };
@@ -26,13 +27,18 @@ export const planDismantling = ({
     readonly sectionId: string;
     readonly items: readonly InventoryItem[];
 }): DismantlingPlan | null => {
-    if (sectionId === 'foundation') {
+    if (sectionId === 'roof') {
+        if (walls.hasRoof !== true) return null;
+    } else if (sectionId === 'foundation') {
+        if (walls.hasRoof === true) return { refund: 1, blocked: 'roof' };
         if (walls.gate !== null) return { refund: 1, blocked: 'gate' };
         if (walls.sectionIds.length > 0) return { refund: 1, blocked: 'walls' };
     } else {
         const health = walls.health?.[sectionId];
         if (health === undefined) return null;
-        if (health < fenceSettings.maxHealth) return { refund: 0, blocked: null };
+        const refund = health < fenceSettings.maxHealth ? 0 : 1;
+        if (walls.hasRoof === true) return { refund, blocked: 'roof' };
+        if (refund === 0) return { refund, blocked: null };
     }
 
     const weight = inventoryWeightGrams(items) + itemDefinitions.plank.weightGrams;
@@ -58,7 +64,7 @@ export const dismantleBase = ({
     const walls = installedWalls(locations);
     if (walls?.siteId !== siteId) return locations;
 
-    const isEntrance = sectionId === 'gate' || sectionId === 'foundation';
+    const isEntrance = sectionId === 'gate' || sectionId === 'foundation' || sectionId === 'roof';
     const inReach = nearbyWallSections(walls, player.position, 'inspect').some(section =>
         isEntrance ? section.isEntrance : !section.isEntrance && section.id === sectionId,
     );
@@ -68,11 +74,16 @@ export const dismantleBase = ({
     const plan = planDismantling({ walls, sectionId, items: playerInventory(locations, playerId) });
     if (plan === null || plan.blocked !== null) return locations;
 
-    // Keep the original batch IDs. Only the first of the two deck boards can be reused.
+    // Keep the original batch IDs. Only the first board of a deck or roof can be reused.
     let returned = false;
 
     return locations.map(location => {
-        if (location.type !== 'foundation' && location.type !== 'gate' && location.type !== 'wall')
+        if (
+            location.type !== 'foundation' &&
+            location.type !== 'roof' &&
+            location.type !== 'gate' &&
+            location.type !== 'wall'
+        )
             return location;
 
         const part = location.type === 'wall' ? location.sectionId : location.type;
