@@ -15,6 +15,7 @@ import {
     type Item,
     type ItemLocation,
     type WeaponId,
+    type WorldChunk,
     type WorldPosition,
 } from '@zombi-survive/domain';
 import {
@@ -72,7 +73,11 @@ import { loadWorldChunks } from '@zombi-survive/worldgen';
 
 import { copyItemLocation } from './saved-item.ts';
 
-export const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): boolean => {
+export const canReachSource = (
+    snapshot: MovementSnapshot,
+    to: WorldPosition,
+    previousChunks: readonly WorldChunk[] = [],
+): boolean => {
     const from = snapshot.player.position;
     if (
         Math.hypot(from.xMeters - to.xMeters, from.yMeters - to.yMeters) >
@@ -80,7 +85,7 @@ export const canReachSource = (snapshot: MovementSnapshot, to: WorldPosition): b
     )
         return false;
 
-    const chunks = loadWorldChunks({ positions: [from, to], previousChunks: [] });
+    const chunks = loadWorldChunks({ positions: [from, to], previousChunks });
 
     return canReachPickupPosition({
         from,
@@ -561,7 +566,11 @@ export class LocalWorldPickup {
         return hands !== null && isWeaponId(hands.kind) ? hands.kind : null;
     }
 
-    private visibleStorage(snapshot: MovementSnapshot): StorageLoot | undefined {
+    private visibleStorage(
+        snapshot: MovementSnapshot,
+        locations: readonly ItemLocation[],
+        previousChunks: readonly WorldChunk[],
+    ): StorageLoot | undefined {
         const position = snapshot.player.position;
         // The visibility radii of these landmarks cannot overlap.
         const crate = crates.find(
@@ -571,11 +580,11 @@ export class LocalWorldPickup {
                     position.yMeters - candidate.position.yMeters,
                 ) <= worldLootSettings.visibilityMeters,
         );
-        if (crate === undefined || !isRegistered(this.locations, crate.stockId)) return;
+        if (crate === undefined || !isRegistered(locations, crate.stockId)) return;
 
         const chunks = loadWorldChunks({
             positions: [position, crate.position],
-            previousChunks: [],
+            previousChunks,
         });
         const isVisible = isPositionVisible({
             observer: position,
@@ -591,13 +600,23 @@ export class LocalWorldPickup {
                 : {}),
             storageId: crate.storageId,
             position: crate.position,
-            items: this.locations
+            items: locations
                 .filter(inStorage(crate.storageId))
                 .map(location => ({ ...location.item })),
         };
     }
 
-    snapshot(movement: MovementSnapshot): PickupSnapshot {
+    snapshot(
+        movement: MovementSnapshot,
+        {
+            supportsFirewood = true,
+            chunks = [],
+        }: { supportsFirewood?: boolean; chunks?: readonly WorldChunk[] } = {},
+    ): PickupSnapshot {
+        // Older clients reject the entire inventory on an unknown item kind.
+        const locations = supportsFirewood
+            ? this.locations
+            : this.locations.filter(location => location.item.kind !== 'firewood');
         const position = movement.player.position;
         const nowMs = this.now();
         const distance = (item: {
@@ -612,10 +631,10 @@ export class LocalWorldPickup {
             .filter(location => distance(location.item) <= worldLootSettings.visibilityMeters)
             .sort((first, second) => distance(first.item) - distance(second.item))[0];
         const playerId = movement.player.playerId;
-        const storage = this.visibleStorage(movement);
+        const storage = this.visibleStorage(movement, locations, chunks);
 
         return {
-            ...(canReachSource(movement, garden.position)
+            ...(canReachSource(movement, garden.position, chunks)
                 ? { gardenStatus: gardenStatus(this.locations, movement.worldTimeMs ?? 0) }
                 : {}),
             ...(storage === undefined ? {} : { storage }),
@@ -629,7 +648,7 @@ export class LocalWorldPickup {
                 ground?.type === 'ground'
                     ? { ...ground.item, position: { ...ground.item.position } }
                     : null,
-            items: playerInventory(this.locations, playerId),
+            items: playerInventory(locations, playerId),
             hands: playerHands(this.locations, playerId),
             corpses: this.corpses
                 .filter(
@@ -642,7 +661,7 @@ export class LocalWorldPickup {
                 .map(corpse => ({
                     ...corpse,
                     position: { ...corpse.position },
-                    items: this.locations.flatMap(location =>
+                    items: locations.flatMap(location =>
                         location.type === 'corpse' && location.corpseId === corpse.corpseId
                             ? [{ ...location.item }]
                             : [],

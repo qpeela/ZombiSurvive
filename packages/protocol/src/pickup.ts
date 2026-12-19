@@ -20,6 +20,11 @@ export type UseBandageCommand = {
 export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'craft-bandage';
 };
+export type ChopFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'chop-firewood';
+    readonly readyAtWorldMs: number;
+    readonly sequence: number;
+};
 export type CookCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'cook-stew';
     readonly bottleId: string;
@@ -105,6 +110,10 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    readonly deadwood?: {
+        readonly readyAtWorldMs: number;
+        readonly isChopping: boolean;
+    };
     readonly gardenStatus?: 'empty' | 'dry' | 'wet' | 'ready' | 'harvested';
     readonly cookingId?: string;
     readonly repairingClubId?: string;
@@ -182,6 +191,7 @@ const isItem = (value: unknown): value is Item => {
         return isRevision && isCapacity && isRounds && rounds <= capacity;
     }
     return (
+        value['kind'] === 'firewood' ||
         value['kind'] === 'seeds' ||
         value['kind'] === 'cloth' ||
         value['kind'] === 'repairKit' ||
@@ -209,6 +219,16 @@ export const isCraftBandageCommand = (value: unknown): value is CraftBandageComm
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isChopFirewoodCommand = (value: unknown): value is ChopFirewoodCommand =>
+    isRecord(value) &&
+    value['type'] === 'chop-firewood' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    isId(value['itemId']) &&
+    isNonNegativeInteger(value['readyAtWorldMs']) &&
+    isNonNegativeInteger(value['sequence']) &&
+    value['sequence'] > 0;
 
 export const isCookCommand = (value: unknown): value is CookCommand =>
     isRecord(value) &&
@@ -427,6 +447,12 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
             corpseIds.add(corpse['corpseId']);
             ids.push(...loot.map((item: Item) => item.itemId));
         }
+    }
+
+    const pile = value['deadwood'];
+    if (pile !== undefined) {
+        if (!isRecord(pile) || !isNonNegativeInteger(pile['readyAtWorldMs'])) return false;
+        if (typeof pile['isChopping'] !== 'boolean') return false;
     }
 
     const plot = value['gardenStatus'];

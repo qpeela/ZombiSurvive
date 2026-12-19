@@ -1,4 +1,4 @@
-import { workshopCrate, worldLootSettings } from '@zombi-survive/content';
+import { deadwood, workshopCrate, worldLootSettings } from '@zombi-survive/content';
 import type { GroundItem, ItemLocation, WorldPosition } from '@zombi-survive/domain';
 import type { LootRestock } from '@zombi-survive/protocol';
 import { replenishLoot, updateLootRestockTimers } from '@zombi-survive/simulation';
@@ -31,6 +31,15 @@ export class LocalWorldLootTimers {
             if (!this.points.has(point.itemId))
                 this.points.set(point.itemId, { ...point, position: { ...point.position } });
         }
+    }
+
+    // Deadwood is a timed action, never a loose pickup or an automatic ground spawn.
+    deadwoodReadyAt(): number {
+        return this.committed.get(deadwood.id) ?? 0;
+    }
+
+    stageDeadwood(readyAtWorldMs: number): void {
+        this.pending = new Map(this.pending ?? this.committed).set(deadwood.id, readyAtWorldMs);
     }
 
     stage(locations: readonly ItemLocation[], worldTimeMs: number): void {

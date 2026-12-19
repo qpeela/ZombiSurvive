@@ -9,6 +9,7 @@ export type RestCommand = {
               | 'cancel-rest'
               | 'cancel-treatment'
               | 'cancel-repair'
+              | 'cancel-chopping'
               | 'cancel-cooking';
       }
     | { readonly type: 'sleep'; readonly sequence: number }
@@ -36,6 +37,7 @@ export const isRestCommand = (value: unknown): value is RestCommand =>
         value['type'] === 'cancel-rest' ||
         value['type'] === 'cancel-treatment' ||
         value['type'] === 'cancel-cooking' ||
+        value['type'] === 'cancel-chopping' ||
         value['type'] === 'cancel-repair' ||
         (value['type'] === 'sleep' &&
             typeof value['sequence'] === 'number' &&

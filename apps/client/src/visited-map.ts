@@ -1,6 +1,8 @@
 import {
+    deadwood,
     groceryStore,
     medicalOutpost,
+    pickupSettings,
     residentialStreet,
     worldGenerationSettings,
     worldLandmarks,
@@ -17,7 +19,19 @@ const chunkCoordinate = (meters: number): number =>
 const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},${String(chunkY)}`;
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
-const entrySites = [groceryStore, ...residentialStreet];
+const pileSite = {
+    ...deadwood,
+    chunkX: chunkCoordinate(deadwood.position.xMeters),
+    chunkY: chunkCoordinate(deadwood.position.yMeters),
+    floor: {
+        minXMeters: deadwood.position.xMeters - pickupSettings.rangeMeters,
+        minYMeters: deadwood.position.yMeters - pickupSettings.rangeMeters,
+        widthMeters: 2 * pickupSettings.rangeMeters,
+        heightMeters: 2 * pickupSettings.rangeMeters,
+    },
+};
+const entrySites = [groceryStore, ...residentialStreet, pileSite];
+const mapLandmarks = [...worldLandmarks, pileSite];
 const isInside = (
     { xMeters, yMeters }: WorldPosition,
     site: (typeof entrySites)[number],
@@ -55,7 +69,7 @@ export const createVisitedMap = ({
     readonly markerForm: HTMLFormElement;
     readonly host: string;
 }): {
-    accept: (worldId: string, position: WorldPosition) => void;
+    accept: (worldId: string, position: WorldPosition, isAtDeadwood: boolean) => void;
     disconnect: () => void;
     setOpen: (isOpen: boolean) => void;
     dispose: () => void;
@@ -66,7 +80,7 @@ export const createVisitedMap = ({
     let worldId: string | null = null;
     let visited = new Set<string>();
     let discovered = new Set<string>();
-    const isKnownLandmark = (site: (typeof worldLandmarks)[number]): boolean => {
+    const isKnownLandmark = (site: (typeof mapLandmarks)[number]): boolean => {
         const isVisited = visited.has(chunkId(site.chunkX, site.chunkY));
         const requiresEntry = entrySites.some(entry => entry.id === site.id);
 
@@ -136,7 +150,7 @@ export const createVisitedMap = ({
                         (obstacle.maxYMeters - obstacle.minYMeters) * pixelsPerMeter,
                     );
                 }
-                for (const landmark of worldLandmarks) {
+                for (const landmark of mapLandmarks) {
                     if (
                         chunkId(landmark.chunkX, landmark.chunkY) !== id ||
                         !isKnownLandmark(landmark)
@@ -316,7 +330,7 @@ export const createVisitedMap = ({
     viewport.addEventListener('pointermove', onPointerMove, { signal });
     viewport.addEventListener('lostpointercapture', onLostCapture, { signal });
     const updateLandmarks = (): void => {
-        const names = worldLandmarks.filter(isKnownLandmark).map(site => {
+        const names = mapLandmarks.filter(isKnownLandmark).map(site => {
             const entry = document.createElement('li');
             entry.textContent = site.name;
 
@@ -356,7 +370,7 @@ export const createVisitedMap = ({
     };
 
     return {
-        accept: (nextWorldId, nextPosition) => {
+        accept: (nextWorldId, nextPosition, isAtDeadwood) => {
             const isNewWorld = nextWorldId !== worldId;
             if (isNewWorld) {
                 worldId = nextWorldId;
@@ -380,9 +394,11 @@ export const createVisitedMap = ({
                 visited.add(id);
                 storage.visit(id);
             }
-            const entered = entrySites.find(
-                site => !discovered.has(site.id) && isInside(nextPosition, site),
-            );
+            const entered = entrySites.find(site => {
+                if (discovered.has(site.id)) return false;
+
+                return site.id === deadwood.id ? isAtDeadwood : isInside(nextPosition, site);
+            });
             const isFirstEntry = entered !== undefined;
             if (isFirstEntry) {
                 discovered.add(entered.id);
@@ -396,7 +412,7 @@ export const createVisitedMap = ({
             center ??= position;
             centerPlayer.disabled = false;
             if (isNewWorld || isNewVisit || isFirstEntry) updateLandmarks();
-            if (canvas.isConnected && (isNewWorld || hasPositionChanged)) {
+            if (canvas.isConnected && (isNewWorld || hasPositionChanged || isFirstEntry)) {
                 markerControls.updateTarget();
                 updatePositionLabel();
                 scheduleDraw();

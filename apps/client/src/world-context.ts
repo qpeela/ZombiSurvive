@@ -4,7 +4,12 @@ import type { WorkshopAction } from '@zombi-survive/domain';
 import type { LootSource } from './loot-highlight';
 
 export type WorldContextSource =
-    LootSource | { readonly kind: 'bench' | 'bed' | WorkshopAction['action']; readonly id: string };
+    | LootSource
+    | {
+          readonly kind:
+              'bench' | 'bed' | 'chop-firewood' | 'cancel-chopping' | WorkshopAction['action'];
+          readonly id: string;
+      };
 
 const actionLabels = {
     ground: 'Взять',
@@ -12,6 +17,8 @@ const actionLabels = {
     storage: 'Открыть ящик',
     bench: 'Передохнуть',
     bed: 'Спать',
+    'chop-firewood': 'Заготовить дрова',
+    'cancel-chopping': 'Прервать заготовку',
     'install-barricade': 'Установить баррикаду · 1 комплект',
     'remove-barricade': 'Снять баррикаду без возврата',
     'open-door': 'Открыть дверь',
