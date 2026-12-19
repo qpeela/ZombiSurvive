@@ -287,7 +287,10 @@ export class LocalWorldRoom extends Room {
                 ) <= daylightPhases.day.visibilityMeters;
 
             return {
-                ...this.pickup.snapshot(snapshot, supportsFirewood),
+                ...this.pickup.snapshot(snapshot, {
+                    supportsFirewood,
+                    chunks: movement.loadedChunks(),
+                }),
                 ...(supportsFirewood && isNearPile && options.soloStore !== undefined
                     ? {
                           deadwood: {
@@ -708,6 +711,7 @@ export class LocalWorldRoom extends Room {
                 const interrupted = health === 0 || health < previousHealth;
                 this.chopping.step({
                     snapshots,
+                    chunks: movement.loadedChunks(),
                     pickup: this.pickup,
                     timers: this.lootTimers,
                     interrupted,

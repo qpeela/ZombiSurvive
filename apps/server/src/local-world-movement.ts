@@ -196,6 +196,10 @@ export class LocalWorldMovement {
         input.player = { ...input.player, isSneaking: false, noiseRadiusMeters: 0 };
     }
 
+    loadedChunks(): readonly WorldChunk[] {
+        return this.chunks;
+    }
+
     obstaclesFor(workshop?: MovementSnapshot['workshop']): readonly WorldObstacle[] {
         return worldObstacles(this.chunks, workshop);
     }

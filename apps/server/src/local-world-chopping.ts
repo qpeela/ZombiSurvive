@@ -1,5 +1,5 @@
 import { deadwood } from '@zombi-survive/content';
-import type { WorldPosition } from '@zombi-survive/domain';
+import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import type { ChopFirewoodCommand, MovementSnapshot } from '@zombi-survive/protocol';
 import { stepChopping } from '@zombi-survive/simulation';
 
@@ -40,12 +40,14 @@ export class LocalWorldChopping {
 
     step({
         snapshots,
+        chunks,
         pickup,
         timers,
         interrupted,
         worldTimeMs,
     }: {
         snapshots: ReadonlyMap<string, MovementSnapshot>;
+        chunks: readonly WorldChunk[];
         pickup: LocalWorldPickup;
         timers: LocalWorldLootTimers;
         interrupted: boolean;
@@ -64,8 +66,7 @@ export class LocalWorldChopping {
         const moved =
             position.xMeters !== active.origin.xMeters ||
             position.yMeters !== active.origin.yMeters;
-        // The clearing has static v1 geometry. Any movement cancels the action.
-        if (moved || (active.ticks === 0 && !canReachSource(snapshot, deadwood.position))) {
+        if (moved || !canReachSource(snapshot, deadwood.position, chunks)) {
             this.active = null;
             return;
         }

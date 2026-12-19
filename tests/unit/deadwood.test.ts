@@ -147,6 +147,43 @@ test('commands and snapshots reject invalid revisions and accept the old invento
     expect(isPickupSnapshot({ ...original, deadwood: { ...pile, isChopping: 'no' } })).toBe(false);
 });
 
+test('a blocked approach in the active chunk prevents completion even on the last tick', () => {
+    const chopping = new LocalWorldChopping();
+    const pickup = new LocalWorldPickup([hands]);
+    const timers = new LocalWorldLootTimers();
+    const snapshot = movement(1.2);
+    const snapshots = new Map([['tab', snapshot]]);
+    const { xMeters, yMeters } = deadwood.position;
+    const barrier = {
+        id: 'fallen-branch',
+        minXMeters: xMeters + 0.5,
+        maxXMeters: xMeters + 0.7,
+        minYMeters: yMeters - 1,
+        maxYMeters: yMeters + 1,
+    };
+    const chunks = loadWorldChunks({ positions: [deadwood.position], previousChunks: [] });
+    const blocked = chunks.map(chunk =>
+        chunk.chunkX === -1 && chunk.chunkY === 0
+            ? { ...chunk, obstacles: [...chunk.obstacles, barrier] }
+            : chunk,
+    );
+    const input = {
+        snapshots,
+        pickup,
+        timers,
+        interrupted: false,
+        worldTimeMs: request.worldTimeMs,
+    };
+    chopping.request({ sessionId: 'tab', command, origin: snapshot.player.position });
+    for (let i = 1; i < deadwood.chopTicks; i++) chopping.step({ ...input, chunks });
+    expect(chopping.isChopping()).toBe(true);
+
+    chopping.step({ ...input, chunks: blocked });
+    expect(chopping.isChopping()).toBe(false);
+    expect(pickup.stagedLocations()).toEqual([hands]);
+    expect(timers.pendingSave()).toBeNull();
+});
+
 test.each([
     'step away',
     'damage',
@@ -159,8 +196,10 @@ test.each([
     const chopping = new LocalWorldChopping();
     const pickup = new LocalWorldPickup([hands]);
     const timers = new LocalWorldLootTimers();
+    const chunks = loadWorldChunks({ positions: [deadwood.position], previousChunks: [] });
     const tick = (offset = 0, interrupted = false) => {
         chopping.step({
+            chunks,
             pickup,
             timers,
             interrupted,
