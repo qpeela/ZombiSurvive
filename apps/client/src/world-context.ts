@@ -1,14 +1,20 @@
-import { type BaseSite, fridge } from '@zombi-survive/content';
+import { type BaseSite, fenceSettings, fridge } from '@zombi-survive/content';
 import type { WorkshopAction } from '@zombi-survive/domain';
 
+import type { FenceRepair } from './base-site';
 import type { LootSource } from './loot-highlight';
 
 export type WorldContextSource =
     | LootSource
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
-    | { readonly kind: 'inspect-wall'; readonly id: string }
+    | {
+          readonly kind: 'inspect-wall';
+          readonly id: string;
+          readonly repair: FenceRepair | null | undefined;
+      }
     | {
           readonly kind: 'build-gate' | 'open-gate' | 'close-gate';
+          readonly repair: FenceRepair | null | undefined;
           readonly id: string;
           readonly siteId: string;
           readonly sectionId: string;
@@ -49,6 +55,8 @@ export type WorldContextSource =
 export const isInstalledFence = (kind: WorldContextSource['kind']): boolean =>
     kind === 'open-gate' || kind === 'close-gate' || kind === 'inspect-wall';
 
+const maxHealth = String(fenceSettings.maxHealth);
+const repairLabel = `Починить до ${maxHealth}/${maxHealth} · 1\u00a0доска`;
 const actionLabels = {
     ground: 'Взять',
     'inspect-site': 'Осмотреть площадку',
@@ -97,6 +105,7 @@ export const createWorldContext = ({
     playfield,
     getTargets,
     onAction,
+    onRepair,
 }: {
     readonly panel: HTMLElement;
     readonly title: HTMLElement;
@@ -105,6 +114,7 @@ export const createWorldContext = ({
     readonly playfield: HTMLElement;
     readonly getTargets: () => readonly Target[];
     readonly onAction: (target: WorldContextSource) => void;
+    readonly onRepair: (target: FenceRepair) => void;
 }): {
     open: () => void;
     close: () => boolean;
@@ -140,20 +150,25 @@ export const createWorldContext = ({
                 ? 'Открыть холодильник'
                 : actionLabels[target.kind];
         if (action.textContent !== label) action.textContent = label;
-        secondary.hidden = target.secondary === undefined;
-        if (
-            target.secondary !== undefined &&
-            secondary.textContent !== actionLabels[target.secondary]
-        )
-            secondary.textContent = actionLabels[target.secondary];
+        const repair = 'repair' in target ? target.repair : undefined;
+        const secondLabel =
+            target.secondary === undefined ? repairLabel : actionLabels[target.secondary];
+        secondary.hidden = target.secondary === undefined && repair === undefined;
+        secondary.disabled = repair === null;
+        if (!secondary.hidden && secondary.textContent !== secondLabel)
+            secondary.textContent = secondLabel;
         climb.hidden = target.kind !== 'close-window';
         climb.disabled = target.climb === undefined;
         const climbLabel = target.climb === undefined ? 'Перелезть' : actionLabels[target.climb];
         if (climb.textContent !== climbLabel) climb.textContent = climbLabel;
         const blocked = !climb.hidden && climb.disabled;
-        const message = blocked
+        const primaryReason = blocked
             ? 'Встаньте напротив окна. Место по другую сторону должно быть свободно.'
             : (target.reason ?? '');
+        const message =
+            repair === null
+                ? `${primaryReason} Для починки нужна 1 доска в рюкзаке.`.trim()
+                : primaryReason;
         if (reason.textContent !== message) reason.textContent = message;
         reason.hidden = message === '';
         if (target.reason !== null && document.activeElement === action) panel.focus();
@@ -192,6 +207,11 @@ export const createWorldContext = ({
     };
     const onSecondary = (): void => {
         const target = readSelected();
+        if (target !== undefined && 'repair' in target && target.repair) {
+            onRepair(target.repair);
+            return;
+        }
+
         if (target?.secondary === undefined) return;
 
         // A confirmed revision change closes the menu via update().

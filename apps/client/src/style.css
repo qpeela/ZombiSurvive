@@ -187,7 +187,7 @@ h1 {
     max-width: min(calc(15rem * var(--ui-scale)), calc(100vw - 16px));
     padding: 8px;
     border: 1px solid #829466;
-    background: #101913;
+    background: #101913f2;
     font-size: calc(13px * var(--ui-scale));
     overflow-wrap: anywhere;
 }

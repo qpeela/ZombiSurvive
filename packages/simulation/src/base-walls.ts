@@ -24,23 +24,30 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
 
     const sectionIds: string[] = [];
     const health: Record<string, number> = {};
+    let damagedPlanks: Record<string, string> | undefined;
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
         if (location.type !== 'wall' && location.type !== 'gate') continue;
         if (location.siteId !== siteId) continue;
 
-        const durability = location.item.durability ?? fenceSettings.maxHealth;
+        const { item } = location;
+        const key = location.type === 'gate' ? 'gate' : location.sectionId;
+        const durability = item.durability ?? fenceSettings.maxHealth;
+        health[key] = durability;
+        if (durability < fenceSettings.maxHealth) {
+            damagedPlanks ??= {};
+            damagedPlanks[key] = item.itemId;
+        }
+
         if (location.type === 'wall') {
             sectionIds.push(location.sectionId);
-            health[location.sectionId] = durability;
         } else {
-            const { item, isOpen, revision } = location;
+            const { isOpen, revision } = location;
             gate = { itemId: item.itemId, isOpen, revision };
-            health['gate'] = durability;
         }
     }
 
-    return { siteId, sectionIds, gate, health };
+    return { siteId, sectionIds, gate, health, ...(damagedPlanks && { damagedPlanks }) };
 };
 
 type Section = BaseSite['sections'][number];

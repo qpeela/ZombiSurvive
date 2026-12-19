@@ -64,6 +64,14 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
     if (health !== undefined && Object.values(health).some(hp => hp > fenceSettings.maxHealth))
         return null;
 
+    const damagedPlanks = value.baseWalls?.damagedPlanks;
+    if (damagedPlanks !== undefined && health !== undefined) {
+        for (const [key, hp] of Object.entries(health)) {
+            const isDamaged = hp < fenceSettings.maxHealth;
+            if (isDamaged !== Object.hasOwn(damagedPlanks, key)) return null;
+        }
+    }
+
     return {
         type: value.type,
         protocolVersion: value.protocolVersion,
@@ -76,6 +84,9 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                       siteId: value.baseWalls.siteId,
                       sectionIds: [...value.baseWalls.sectionIds],
                       ...(health === undefined ? {} : { health: { ...health } }),
+                      ...(damagedPlanks === undefined
+                          ? {}
+                          : { damagedPlanks: { ...damagedPlanks } }),
                       ...(gateState === undefined ? {} : { gate: gateState }),
                   },
               }),

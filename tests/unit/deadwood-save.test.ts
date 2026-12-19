@@ -1367,6 +1367,155 @@ test.each(['success', 'pickup failure', 'fill failure', 'death'])(
     },
 );
 
+const fencePlank = (timeMs: number, index: number) => ({
+    kind: 'plank' as const,
+    itemId: `deadwood:restock:${String(timeMs)}:plank:${String(index)}`,
+});
+
+const repairStock = (seed: SoloWorldStore) => {
+    const { playerId } = seed.initialWorld;
+    const equipment = transferWeapon({
+        locations: seed.initialItemLocations,
+        playerId,
+        type: 'equip-weapon',
+        itemId: playerId + ':axe',
+    });
+    const board = (index: number) => ({
+        type: 'container' as const,
+        item: fencePlank(startMs + 3000, index),
+        cell: { column: 2 * (index - 1), row: 0 },
+        playerId,
+    });
+
+    return { equipment, first: board(1), second: board(2) };
+};
+
+test.each(['success', 'SQLite failure', 'death'])(
+    'competing repairs of a single wall share one durable change (%s)',
+    outcome => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const seed = new SoloWorldStore(path);
+        const siteId = baseSites[1].id;
+        const deadline = startMs + deadwood.restockMs;
+        const { equipment, first, second } = repairStock(seed);
+        const item = fencePlank(deadline, 1);
+        const wall = {
+            type: 'wall' as const,
+            siteId,
+            sectionId: 'north-1',
+            item: { ...item, durability: 2 },
+        };
+        const isDying = outcome === 'death';
+        const failed = outcome === 'SQLite failure';
+        seed.saveCombat(
+            isDying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+            [
+                ...equipment,
+                first,
+                second,
+                { type: 'foundation', siteId, item: fencePlank(startMs, 1) },
+                { type: 'foundation', siteId, item: fencePlank(startMs, 2) },
+                { type: 'wall', siteId, sectionId: 'north-0', item: fencePlank(deadline, 2) },
+                wall,
+            ],
+            { xMeters: -48, yMeters: 136 },
+            undefined,
+            undefined,
+            undefined,
+            { worldTimeMs: startMs, restocks: new Map([[deadwood.id, deadline]]) },
+        );
+        seed.close();
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(`CREATE TRIGGER reject_repair BEFORE UPDATE OF item_location ON solo_world
+                WHEN instr(NEW.item_location, '"consumed"') > 0
+                BEGIN SELECT RAISE(ABORT, 'repair failure'); END`);
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
+        const reload = () => {
+            store.close();
+            store = new SoloWorldStore(path);
+        };
+        try {
+            const builder = tab('builder');
+            const other = tab('other');
+            const repair = (client: Client, itemId: string) =>
+                handlers.get('repair-fence')?.(client, {
+                    type: 'repair-fence',
+                    inventoryVersion,
+                    protocolVersion,
+                    siteId,
+                    itemId,
+                    sectionId: wall.sectionId,
+                    targetId: item.itemId,
+                    durability: 2,
+                });
+            const pack = () =>
+                snapshot(other)
+                    .items.filter(row => row.kind === 'plank')
+                    .map(row => row.itemId);
+            repair(builder, first.item.itemId);
+            repair(other, second.item.itemId);
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(pack()).toEqual([first.item.itemId, second.item.itemId]);
+            repair(other, second.item.itemId);
+            vi.advanceTimersByTime(1);
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'repair failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(pack()).toEqual([first.item.itemId, second.item.itemId]);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                const updates = send.mock.calls.filter(([type]) => type === 'movement-snapshot');
+                expect(updates).toHaveLength(2);
+                for (const [, update] of updates)
+                    expect(update).toMatchObject({
+                        baseWalls: { health: { 'north-0': 4, 'north-1': isDying ? 2 : 4 } },
+                    });
+                step();
+                vi.advanceTimersByTime(1);
+                expect(pack()).toEqual(isDying ? [] : [second.item.itemId]);
+            }
+
+            reload();
+            expect(store.initialLootRestocks.get(deadwood.id)).toBe(deadline);
+            const saved = () => store.initialItemLocations;
+            if (isDying) {
+                expect(saved()).toContainEqual(wall);
+                for (const board of [first, second])
+                    expect(saved()).toContainEqual({
+                        type: 'corpse',
+                        corpseId: store.initialCorpses[0]?.corpseId,
+                        item: board.item,
+                    });
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+                reload();
+                expect(store.initialCorpses).toEqual([]);
+                expect(saved()).toContainEqual(wall);
+                return;
+            }
+
+            expect(store.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
+            expect(saved()).toContainEqual(second);
+            expect(saved()).toContainEqual(failed ? wall : { ...wall, item: first.item });
+            expect(saved()).toContainEqual(failed ? first : { type: 'consumed', item });
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
 test.each([
     { durability: 4, failure: false },
     { durability: 1, failure: false },
@@ -1380,16 +1529,13 @@ test.each([
         const seed = new SoloWorldStore(path);
         const siteId = baseSites[0].id;
         const deadline = startMs + deadwood.restockMs;
-        const plank = (timeMs: number, index: number) => ({
-            kind: 'plank' as const,
-            itemId: `deadwood:restock:${String(timeMs)}:plank:${String(index)}`,
-        });
-        const item = plank(deadline, 1);
+        const { equipment, first, second } = repairStock(seed);
+        const item = fencePlank(deadline, 1);
         const neighbour = {
             type: 'wall' as const,
             siteId,
             sectionId: 'south-0',
-            item: { ...plank(deadline, 2), durability: 2 },
+            item: { ...fencePlank(deadline, 2), durability: 2 },
         };
         const gate = {
             type: 'gate' as const,
@@ -1402,9 +1548,11 @@ test.each([
         seed.saveCombat(
             { health: 1, bleedingTicks: 22, cooldownTicks: 0 },
             [
-                ...seed.initialItemLocations,
-                { type: 'foundation', siteId, item: plank(startMs, 1) },
-                { type: 'foundation', siteId, item: plank(startMs, 2) },
+                ...equipment,
+                first,
+                second,
+                { type: 'foundation', siteId, item: fencePlank(startMs, 1) },
+                { type: 'foundation', siteId, item: fencePlank(startMs, 2) },
                 gate,
                 neighbour,
             ],
@@ -1454,6 +1602,20 @@ test.each([
                 baseWalls: { health: { gate: durability, 'south-0': 2 } },
             });
 
+            // A valid request for a nearly broken gate loses to the last strike on this tick.
+            if (durability === 1)
+                handlers.get('repair-fence')?.(client, {
+                    type: 'repair-fence',
+                    inventoryVersion,
+                    protocolVersion,
+                    siteId,
+                    sectionId: 'gate',
+                    gateRevision: 2,
+                    targetId: item.itemId,
+                    itemId: first.item.itemId,
+                    durability,
+                });
+
             send.mockClear();
             step();
             expect(send).not.toHaveBeenCalled();
@@ -1478,6 +1640,13 @@ test.each([
             expect(published).toHaveLength(2);
             for (const movement of published)
                 expect(movement).toMatchObject({ tick: 21, baseWalls: { health } });
+            const inventories = send.mock.calls.filter(([type]) => type === 'pickup-state');
+            expect(inventories).toHaveLength(2);
+            for (const [, pickup] of inventories) {
+                if (!isPickupSnapshot(pickup)) throw new Error('Invalid inventory');
+                expect(pickup.items).toContainEqual({ ...first.item, cell: first.cell });
+            }
+
             advance();
             expect(onSaveError).not.toHaveBeenCalled();
             reload();

@@ -48,6 +48,7 @@ import {
     isWarmedByHearth,
     movementStepSeconds,
     rainStockAt,
+    repairFence,
     stepDoorAttacks,
     stepFenceAttacks,
     stepWorldClock,
@@ -417,6 +418,7 @@ export class LocalWorldRoom extends Room {
             'light-hearth',
             'lay-foundation',
             'build-wall',
+            'repair-fence',
             'build-gate',
             'open-gate',
             'close-gate',
@@ -430,6 +432,7 @@ export class LocalWorldRoom extends Room {
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
                     command === 'build-wall' ||
+                    command === 'repair-fence' ||
                     command === 'build-gate' ||
                     command === 'open-gate' ||
                     command === 'close-gate';
@@ -659,7 +662,7 @@ export class LocalWorldRoom extends Room {
                 workshop: nextWorkshop,
                 chunks: movement.loadedChunks(),
             };
-            this.pickup.step(
+            const fenceRepairs = this.pickup.step(
                 snapshots,
                 snapshot => this.combat.snapshot(snapshot).health,
                 input => this.combat.useBandage(input),
@@ -770,6 +773,19 @@ export class LocalWorldRoom extends Room {
                 fenceWindups = attacks.windups;
                 if (locations !== attacks.locations) {
                     this.pickup.stageLocations(attacks.locations);
+                    didChangeBarrier = true;
+                }
+            }
+
+            // A strike on this tick can invalidate the inspected part before any plank is spent.
+            if (fenceRepairs.length > 0 && this.combat.health(soloPlayerId) > 0) {
+                const before = this.pickup.stagedLocations();
+                let locations = before;
+                for (const { command, player } of fenceRepairs)
+                    locations = repairFence({ ...command, player, locations });
+
+                if (locations !== before) {
+                    this.pickup.stageLocations(locations);
                     didChangeBarrier = true;
                 }
             }
