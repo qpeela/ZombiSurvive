@@ -1,5 +1,6 @@
 import { type BaseSite, baseSites, foundation } from '@zombi-survive/content';
 import type {
+    BaseWalls,
     Corpse,
     ItemLocation,
     PlayerMovementState,
@@ -8,7 +9,7 @@ import type {
     WorldPosition,
 } from '@zombi-survive/domain';
 
-import { installedWalls } from './base-walls.ts';
+import { installedWalls, nearbyWallSections } from './base-walls.ts';
 import { canReachPickupPosition } from './pickup.ts';
 import { overlapsObstacle, worldObstacles } from './workshop.ts';
 
@@ -50,26 +51,24 @@ export const isFootprintOccupied = ({
     );
 };
 
-export const buildWall = ({
-    player,
-    siteId,
-    sectionId,
-    itemId,
-    ...surroundings
-}: Surroundings & {
+type Construction = Surroundings & {
     readonly player: PlayerMovementState;
     readonly siteId: string;
-    readonly sectionId: string;
     readonly itemId: string;
+};
+
+const placeSection = ({
+    player,
+    siteId,
+    itemId,
+    section,
+    walls,
+    ...surroundings
+}: Construction & {
+    readonly section: BaseSite['sections'][number];
+    readonly walls: BaseWalls;
 }): readonly ItemLocation[] => {
     const { locations, chunks } = surroundings;
-    const walls = installedWalls(locations);
-    if (walls?.siteId !== siteId || walls.sectionIds.includes(sectionId)) return locations;
-
-    const site = baseSites.find(candidate => candidate.id === siteId);
-    const section = site?.sections.find(candidate => candidate.id === sectionId);
-    if (section === undefined || section.isEntrance) return locations;
-
     const plank = locations.find(location => location.item.itemId === itemId);
     if (plank?.type !== 'container' || plank.playerId !== player.playerId) return locations;
     const { item } = plank;
@@ -84,8 +83,60 @@ export const buildWall = ({
     if (isFootprintOccupied({ ...surroundings, footprint: section, player: player.position }))
         return locations;
 
+    const installed: ItemLocation = section.isEntrance
+        ? { type: 'gate', siteId, item, isOpen: false, revision: 0 }
+        : { type: 'wall', siteId, sectionId: section.id, item };
+
+    return locations.map(location => (location === plank ? installed : location));
+};
+
+export const buildWall = (
+    input: Construction & {
+        readonly sectionId: string;
+    },
+): readonly ItemLocation[] => {
+    const { siteId, sectionId, locations } = input;
+    const walls = installedWalls(locations);
+    if (walls?.siteId !== siteId || walls.sectionIds.includes(sectionId)) return locations;
+
+    const site = baseSites.find(candidate => candidate.id === siteId);
+    const section = site?.sections.find(candidate => candidate.id === sectionId);
+    if (section === undefined || section.isEntrance) return locations;
+
+    return placeSection({ ...input, walls, section });
+};
+
+export const changeGate = (
+    input: Construction & {
+        readonly type: 'build-gate' | 'open-gate' | 'close-gate';
+        readonly revision: number;
+    },
+): readonly ItemLocation[] => {
+    const { locations, player, siteId, itemId, type, revision } = input;
+    const walls = installedWalls(locations);
+    if (walls?.siteId !== siteId) return locations;
+
+    const section = nearbyWallSections(walls, player.position).find(slot => slot.isEntrance);
+    if (section === undefined) return locations;
+
+    if (type === 'build-gate') {
+        if (walls.gate !== null || revision !== 0) return locations;
+
+        return placeSection({ ...input, walls, section });
+    }
+
+    const { gate } = walls;
+    if (gate?.itemId !== itemId || gate.revision !== revision) return locations;
+
+    const isOpen = type === 'open-gate';
+    if (gate.isOpen === isOpen || !Number.isSafeInteger(revision + 1)) return locations;
+    if (!isOpen && isFootprintOccupied({ ...input, footprint: section, player: player.position }))
+        return locations;
+
     return locations.map(location =>
-        location === plank ? { type: 'wall', siteId, sectionId, item } : location,
+        location.type === 'gate' && location.item.itemId === itemId
+            ? { ...location, isOpen, revision: revision + 1 }
+            : location,
     );
 };
 

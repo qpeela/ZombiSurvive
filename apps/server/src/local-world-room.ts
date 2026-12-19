@@ -414,6 +414,9 @@ export class LocalWorldRoom extends Room {
             'light-hearth',
             'lay-foundation',
             'build-wall',
+            'build-gate',
+            'open-gate',
+            'close-gate',
             'saw-firewood',
             'craft-bandage',
         ]) {
@@ -423,7 +426,10 @@ export class LocalWorldRoom extends Room {
                 const needsPlanks =
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
-                    command === 'build-wall';
+                    command === 'build-wall' ||
+                    command === 'build-gate' ||
+                    command === 'open-gate' ||
+                    command === 'close-gate';
                 if (needsPlanks && !this.plankClients.has(client)) return;
                 if (
                     typeof value === 'object' &&
@@ -699,11 +705,12 @@ export class LocalWorldRoom extends Room {
                     this.visitedLootChunks.add(id);
                 }
             }
-            // A new wall must already stop pursuit and shots during the placement tick.
+            // Pursuit and shots use the new barriers in this tick. Save the safe position with them.
             const nextWalls = this.pickup.stagedWalls();
-            const didBuildWall =
-                (nextWalls?.sectionIds.length ?? 0) >
-                (this.pickup.baseWalls?.sectionIds.length ?? 0);
+            const previousWalls = this.pickup.baseWalls;
+            const didChangeBarrier =
+                (nextWalls?.sectionIds.length ?? 0) !== (previousWalls?.sectionIds.length ?? 0) ||
+                nextWalls?.gate?.revision !== previousWalls?.gate?.revision;
             const zombie = this.zombie.step(
                 snapshots,
                 playerId => this.combat.health(playerId) > 0,
@@ -981,7 +988,7 @@ export class LocalWorldRoom extends Room {
                 try {
                     if (
                         didChangeWorkshop ||
-                        didBuildWall ||
+                        didChangeBarrier ||
                         didRest ||
                         didShutOff ||
                         didDrawRain ||
@@ -995,7 +1002,7 @@ export class LocalWorldRoom extends Room {
                         store.saveCombat(
                             nextCombat,
                             itemSave ?? undefined,
-                            didChangeWorkshop || didBuildWall
+                            didChangeWorkshop || didChangeBarrier
                                 ? movement.soloPosition()
                                 : deathPosition,
                             isDying || expiredCorpses !== null ? nextCorpses : undefined,

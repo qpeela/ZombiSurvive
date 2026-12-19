@@ -26,6 +26,13 @@ export type InventorySettings = {
 
 export type ItemLocation =
     | {
+          readonly type: 'gate';
+          readonly siteId: string;
+          readonly item: Extract<Item, { kind: 'plank' }>;
+          readonly isOpen: boolean;
+          readonly revision: number;
+      }
+    | {
           readonly type: 'wall';
           readonly siteId: string;
           readonly sectionId: string;

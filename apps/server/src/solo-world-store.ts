@@ -758,7 +758,7 @@ export class SoloWorldStore {
             this.initialWorkshop = workshop;
 
             const walls = installedWalls(this.initialItemLocations);
-            if (walls !== undefined && walls.sectionIds.length > 0) {
+            if (walls !== undefined) {
                 const zombies = [...this.initialZombiePositions]
                     .filter(([id]) => this.initialZombieHealth.get(id) !== 0)
                     .map(([, position]) => position);

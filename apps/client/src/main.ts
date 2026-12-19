@@ -1205,6 +1205,31 @@ const worldContext = createWorldContext({
             if (walls !== undefined && walls.siteId === scene.foundationSiteId) {
                 const plankId = carriedPlanks()[0]?.itemId;
                 for (const section of nearbyWallSections(walls, position)) {
+                    if (section.isEntrance) {
+                        const { gate, siteId } = walls;
+                        const itemId = gate?.itemId ?? plankId;
+                        const revision = gate?.revision ?? 0;
+                        const isOpen = gate?.isOpen === true;
+                        const toggle = isOpen ? 'close-gate' : 'open-gate';
+                        const state = isOpen ? 'открыта' : 'закрыта';
+
+                        targets.push({
+                            kind: gate === null ? 'build-gate' : toggle,
+                            id: `${siteId}:${section.id}:${itemId ?? ''}:${String(revision)}`,
+                            siteId,
+                            sectionId: section.id,
+                            itemId,
+                            revision,
+                            position: section.position,
+                            label:
+                                gate === null
+                                    ? `Южный вход · ${String(plankWeightGrams)} г`
+                                    : `Калитка · ${state}`,
+                            item: null,
+                        });
+                        continue;
+                    }
+
                     targets.push({
                         kind: 'build-wall',
                         id: `${walls.siteId}:${section.id}:${plankId ?? ''}`,
@@ -1300,9 +1325,10 @@ const worldContext = createWorldContext({
         return targets.flatMap(({ position: target, item, ...source }) => {
             const isDoor = source.kind === 'open-door' || source.kind === 'close-door';
             const isWindow = source.kind === 'open-window' || source.kind === 'close-window';
+            const isGate = source.kind === 'open-gate' || source.kind === 'close-gate';
             if (
                 !isWithinPickupRange(position, target) ||
-                (!isDoor && !isWindow && !canReachLoot(position, target))
+                (!isDoor && !isWindow && !isGate && !canReachLoot(position, target))
             )
                 return [];
 
@@ -1337,9 +1363,16 @@ const worldContext = createWorldContext({
                 reason = choppingReason();
             } else if (source.kind === 'saw-firewood') {
                 reason = sawingReason(source.itemId);
-            } else if (source.kind === 'build-wall') {
+            } else if (
+                source.kind === 'build-wall' ||
+                source.kind === 'build-gate' ||
+                source.kind === 'close-gate'
+            ) {
                 if (blockedSectionIds?.includes(source.sectionId) === true)
-                    reason = 'Место занято. Освободите полосу для стены.';
+                    reason =
+                        source.kind === 'build-wall'
+                            ? 'Место занято. Освободите полосу для стены.'
+                            : 'Проём занят. Освободите проход.';
                 else if (source.itemId === undefined) reason = 'Нужна 1 доска в рюкзаке.';
             } else if (source.kind === 'light-hearth') {
                 reason = hearthReason();
@@ -1394,6 +1427,10 @@ const worldContext = createWorldContext({
         } else if (kind === 'build-wall') {
             const { siteId, sectionId, itemId } = source;
             if (itemId !== undefined) connection.buildWall({ siteId, sectionId, itemId });
+        } else if (kind === 'build-gate' || kind === 'open-gate' || kind === 'close-gate') {
+            const { siteId, itemId, revision } = source;
+            if (itemId !== undefined)
+                connection.changeGate({ type: kind, siteId, itemId, revision });
         } else if (kind === 'saw-firewood') {
             if (source.itemId !== undefined) connection.sawFirewood(source.itemId);
         } else if (kind === 'harvest-potato') {

@@ -7,6 +7,14 @@ export type WorldContextSource =
     | LootSource
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
     | {
+          readonly kind: 'build-gate' | 'open-gate' | 'close-gate';
+          readonly id: string;
+          readonly siteId: string;
+          readonly sectionId: string;
+          readonly itemId: string | undefined;
+          readonly revision: number;
+      }
+    | {
           readonly kind: 'build-wall';
           readonly id: string;
           readonly siteId: string;
@@ -40,6 +48,9 @@ const actionLabels = {
     ground: 'Взять',
     'inspect-site': 'Осмотреть площадку',
     'build-wall': 'Поставить стену · 1 доска',
+    'build-gate': 'Поставить калитку · 1 доска',
+    'open-gate': 'Открыть калитку',
+    'close-gate': 'Закрыть калитку',
     corpse: 'Открыть вещи',
     storage: 'Открыть ящик',
     bench: 'Передохнуть',
@@ -153,7 +164,14 @@ export const createWorldContext = ({
         const target = readSelected();
         if (target === undefined || target.reason !== null) return;
 
-        if (target.kind !== 'close-door' && target.kind !== 'build-wall') close();
+        const waitsForConfirmation =
+            target.kind === 'close-door' ||
+            target.kind === 'build-wall' ||
+            target.kind === 'build-gate' ||
+            target.kind === 'open-gate' ||
+            target.kind === 'close-gate';
+        if (!waitsForConfirmation) close();
+
         onAction(target);
     };
     const onOutsidePointer = (event: PointerEvent): void => {

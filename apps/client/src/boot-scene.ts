@@ -367,7 +367,9 @@ export class BootScene extends Scene {
     ): { x: number; y: number; pointerDistance: number } | null {
         const isDoor = kind === 'open-door' || kind === 'close-door';
         const isWindow = kind === 'open-window' || kind === 'close-window';
-        if (this.terrain === null || (!isDoor && !isWindow && !this.canSee(position))) return null;
+        const isGate = kind === 'open-gate' || kind === 'close-gate';
+        const needsSight = !isDoor && !isWindow && !isGate;
+        if (this.terrain === null || (needsSight && !this.canSee(position))) return null;
 
         const camera = this.cameras.main;
         const target = {
@@ -529,16 +531,21 @@ export class BootScene extends Scene {
             const hint =
                 walls === undefined
                     ? undefined
-                    : nearbyWallSections(walls, player).find(
-                          section =>
+                    : nearbyWallSections(walls, player).find(section => {
+                          // A closed gate blocks the line to its own centre.
+                          if (section.isEntrance && walls.gate !== null) return true;
+
+                          return (
                               this.canSee(section.position) &&
-                              this.canReachLoot(player, section.position),
-                      );
+                              this.canReachLoot(player, section.position)
+                          );
+                      });
             this.siteMarker.showDeck({
                 site,
                 player,
                 isEntranceVisible: this.canSee(site.position),
                 sectionIds: walls?.sectionIds ?? [],
+                isGateOpen: walls?.gate?.isOpen,
                 hint,
             });
 

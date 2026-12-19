@@ -1,6 +1,12 @@
 export type BaseWalls = {
     readonly siteId: string;
     readonly sectionIds: readonly string[];
+    /** Absent on legacy hosts, null on a deck with an empty entrance. */
+    readonly gate?: {
+        readonly itemId: string;
+        readonly isOpen: boolean;
+        readonly revision: number;
+    } | null;
 };
 
 export type WorldObstacle = {

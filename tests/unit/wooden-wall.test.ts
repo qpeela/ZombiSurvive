@@ -3,12 +3,14 @@ import type { WorldPosition } from '@zombi-survive/domain';
 import {
     inventoryVersion,
     isBuildWallCommand,
+    isGateCommand,
     isPickupSnapshot,
     protocolVersion,
 } from '@zombi-survive/protocol';
 import {
     addStarterWeapons,
     buildWall,
+    changeGate,
     findInventorySpace,
     findMeleeTarget,
     installedWalls,
@@ -124,7 +126,7 @@ test('both faces are usable, but the host requires the exact plank, deck and ope
         corpses: [],
     };
     const placed = buildWall(options);
-    expect(installedWalls(placed)).toEqual({ siteId, sectionIds: ['north-1'] });
+    expect(installedWalls(placed)).toEqual({ siteId, sectionIds: ['north-1'], gate: null });
     expect(buildWall({ ...options, player: snapshot(outside).player })).toEqual(placed);
     expect(buildWall({ ...options, siteId: farm.id })).toBe(stock);
     expect(buildWall({ ...options, sectionId: 'unknown' })).toBe(stock);
@@ -360,5 +362,297 @@ test('saved walls require unique slots on the same complete deck in any record o
         { cell: first.cell },
     ]) {
         expect(() => read([...deck, { ...wall, ...invalid }, other])).toThrow('invalid item');
+    }
+});
+
+const entrance = (dy: number) => ({ ...mill.position, yMeters: mill.position.yMeters + dy });
+const install = {
+    type: 'build-gate' as const,
+    siteId,
+    itemId: first.item.itemId,
+    revision: 0,
+    protocolVersion,
+    inventoryVersion,
+};
+const open = { ...install, type: 'open-gate' as const };
+const close = { ...install, type: 'close-gate' as const, revision: 1 };
+const closedGate = { itemId: first.item.itemId, isOpen: false, revision: 0 };
+const openGate = { ...closedGate, isOpen: true, revision: 1 };
+
+test('only a gate-aware host offers the entrance, gate commands and snapshots are validated', () => {
+    const legacy = { ...snapshot(entrance(1)), baseWalls: walls };
+    expect(readMovementSnapshot(legacy)).toEqual(legacy);
+    expect(nearbyWallSections(walls, entrance(1))).toEqual([]);
+    const supported = { ...walls, gate: null };
+    expect(nearbyWallSections(supported, entrance(1)).map(section => section.id)).toEqual([
+        'south-1',
+    ]);
+    expect(readMovementSnapshot({ ...legacy, baseWalls: supported })?.baseWalls).toEqual(supported);
+    const gate = { ...openGate };
+    const copy = readMovementSnapshot({ ...legacy, baseWalls: { ...walls, gate } });
+    gate.isOpen = false;
+    expect(copy?.baseWalls?.gate).toEqual(openGate);
+    for (const invalid of [
+        false,
+        {},
+        { ...gate, isOpen: 0 },
+        { ...gate, itemId: ' ' },
+        { ...gate, revision: -1 },
+    ]) {
+        expect(
+            readMovementSnapshot({ ...legacy, baseWalls: { ...walls, gate: invalid } }),
+        ).toBeNull();
+    }
+
+    for (const action of [install, open, close]) {
+        expect(isGateCommand(action)).toBe(true);
+        for (const invalid of [
+            { type: 'toggle' },
+            { protocolVersion: 0 },
+            { inventoryVersion: 0 },
+            { siteId: '' },
+            { itemId: 1 },
+            { revision: -1 },
+            { revision: 1.5 },
+        ]) {
+            expect(isGateCommand({ ...action, ...invalid })).toBe(false);
+        }
+    }
+
+    expect(isGateCommand({ ...install, revision: 1 })).toBe(false);
+});
+
+test('one gate per deck costs the exact carried board, opening and closing need only the installed gate', () => {
+    const input = {
+        player: snapshot(entrance(-1.5)).player,
+        locations: stock,
+        chunks,
+        zombies: [],
+        corpses: [],
+    };
+    for (const locations of [
+        [first],
+        [...deck, spare],
+        [...deck, { ...first, playerId: 'other' }],
+        [...deck, { ...first, item: { ...first.item, kind: 'firewood' as const } }],
+    ]) {
+        expect(changeGate({ ...input, ...install, locations })).toBe(locations);
+    }
+    expect(changeGate({ ...input, ...install, siteId: farm.id })).toBe(stock);
+    expect(changeGate({ ...input, ...install, player: snapshot(entrance(-1.501)).player })).toBe(
+        stock,
+    );
+    expect(changeGate({ ...input, ...install, zombies: [entrance(0.54)] })).toBe(stock);
+    expect(changeGate({ ...input, ...install, player: snapshot(entrance(0)).player })).toBe(stock);
+    const placed = changeGate({ ...input, ...install });
+    expect(installedWalls(placed)).toEqual({ siteId, sectionIds: [], gate: closedGate });
+    expect(changeGate({ ...input, ...install, locations: placed, itemId: spare.item.itemId })).toBe(
+        placed,
+    );
+    expect(changeGate({ ...input, ...open, locations: placed, itemId: spare.item.itemId })).toBe(
+        placed,
+    );
+    expect(
+        changeGate({
+            ...input,
+            ...open,
+            locations: placed,
+            player: snapshot(entrance(1.51)).player,
+        }),
+    ).toBe(placed);
+    const opened = changeGate({ ...input, ...open, locations: placed });
+    expect(installedWalls(opened)?.gate).toEqual(openGate);
+    const closing = { ...input, ...close, locations: opened, player: snapshot(entrance(1)).player };
+    expect(changeGate({ ...closing, siteId: farm.id })).toBe(opened);
+    expect(changeGate({ ...closing, player: snapshot(entrance(0.549)).player })).toBe(opened);
+    expect(
+        changeGate({
+            ...closing,
+            corpses: [
+                { corpseId: 'body', playerId, position: entrance(0), diedAtMs: 1, expiresAtMs: 5 },
+            ],
+        }),
+    ).toBe(opened);
+    const closed = changeGate(closing);
+    expect(installedWalls(closed)?.gate).toEqual({ ...closedGate, revision: 2 });
+    expect(changeGate({ ...input, ...open, locations: closed })).toBe(closed);
+    expect(closed.filter(row => row.type === 'container')).toEqual([spare]);
+});
+
+test('two tabs serialize gate changes, recheck a late zombie and expose only committed geometry', () => {
+    let zombies: WorldPosition[] = [];
+    const movement = snapshot(entrance(1));
+    const pickup = new LocalWorldPickup(
+        stock,
+        [],
+        () => 10,
+        Infinity,
+        () => zombies,
+    );
+    const sessions = new Map([
+        ['a', movement],
+        ['b', movement],
+    ]);
+    const step = () => {
+        pickup.step(sessions, undefined, undefined, undefined, { isTapRunning: false, chunks });
+    };
+    pickup.receiveSupplyUse('a', install);
+    pickup.receiveSupplyUse('b', { ...install, itemId: spare.item.itemId });
+    step();
+    expect(pickup.takePendingSave()?.filter(row => row.type === 'gate')).toHaveLength(1);
+    expect(pickup.stagedWalls()?.gate).toEqual(closedGate);
+    expect(pickup.baseWalls?.gate).toBeNull();
+    expect(pickup.weightGrams(playerId)).toBe(500);
+    pickup.confirmSave();
+    expect(pickup.weightGrams(playerId)).toBe(250);
+    expect(
+        findInventorySpace({ items: pickup.snapshot(movement).items, item: first.item }),
+    ).toEqual(first.cell);
+    pickup.receiveSupplyUse('a', open);
+    pickup.receiveSupplyUse('b', open);
+    step();
+    expect(pickup.takePendingSave()).not.toBeNull();
+    expect(pickup.baseWalls?.gate).toEqual(closedGate);
+    pickup.confirmSave();
+    expect(pickup.baseWalls?.gate).toEqual(openGate);
+    pickup.receiveSupplyUse('a', close);
+    zombies = [{ xMeters: -62.3, yMeters: 52.2 }];
+    step();
+    expect(pickup.takePendingSave()).toBeNull();
+    expect(pickup.snapshot(movement).blockedSectionIds).toContain('south-1');
+    zombies = [];
+    pickup.receiveSupplyUse('b', close);
+    step();
+    expect(pickup.takePendingSave()).not.toBeNull();
+    pickup.confirmSave();
+    pickup.receiveSupplyUse('a', open);
+    pickup.receiveSupplyUse('b', close);
+    step();
+    expect(pickup.takePendingSave()).toBeNull();
+    expect(pickup.baseWalls?.gate).toEqual({ ...closedGate, revision: 2 });
+    expect(pickup.weightGrams(playerId)).toBe(250);
+});
+
+test.each(baseSites)(
+    'the entrance and both joints at $id switch between a solid barrier and a clear passage',
+    site => {
+        const terrain = loadWorldChunks({ positions: [site.position], previousChunks: [] });
+        const { xMeters, yMeters } = site.position;
+        for (const gate of [closedGate, openGate]) {
+            const base = {
+                siteId: site.id,
+                sectionIds: site.sections.filter(slot => !slot.isEntrance).map(slot => slot.id),
+                gate,
+            };
+            expect(worldObstacles([], undefined, base)).toEqual([]);
+            const barriers = worldObstacles(terrain, undefined, base);
+            const point = (dy: number, dx = 0) => ({
+                xMeters: xMeters + dx,
+                yMeters: yMeters + dy,
+            });
+            const isOpen = gate.isOpen;
+            for (const sign of [-1, 1]) {
+                const from = point(sign);
+                const to = point(-sign);
+                expect(resolveMovement(from, to, barriers).yMeters).toBeCloseTo(
+                    isOpen ? to.yMeters : yMeters + sign * 0.55,
+                );
+                const zombie = {
+                    zombieId: 'test',
+                    targetPlayerId: null,
+                    position: point(-sign * 0.6),
+                };
+                const player = point(sign * 0.6);
+                expect(
+                    findMeleeTarget({
+                        position: player,
+                        zombies: [zombie],
+                        weapon: 'axe',
+                        obstacles: barriers,
+                    }),
+                ).toBe(isOpen ? zombie : undefined);
+                for (const dx of [-1, 0, 1]) {
+                    const origin = point(sign, dx);
+                    const shot = tracePistolShot({
+                        origin,
+                        aim: { x: 0, y: -sign },
+                        zombies: [zombie],
+                        obstacles: barriers,
+                    });
+                    const isClear = isOpen && dx === 0;
+                    expect(shot?.zombie).toBe(isClear ? zombie : null);
+                    if (!isClear) expect(shot?.position.yMeters).toBeCloseTo(yMeters + sign * 0.2);
+
+                    const visible = isPositionVisible({
+                        observer: origin,
+                        target: point(-sign, dx),
+                        phase: 'day',
+                        obstacles: barriers,
+                    });
+                    expect(visible).toBe(isClear);
+                }
+            }
+            expect(
+                isPositionVisible({
+                    observer: point(1),
+                    target: point(-3),
+                    phase: 'night',
+                    obstacles: barriers,
+                    flashlight: { angleRadians: -Math.PI / 2 },
+                }),
+            ).toBe(isOpen);
+            const id = 'slow-zombie-1';
+            const zombies = new LocalWorldZombie(new Map(), new Map([[id, point(2)]]));
+            const sessions = new Map([['a', snapshot(point(-2))]]);
+            zombies.step(sessions, undefined, undefined, { ...base, gate: openGate });
+            for (let i = 0; i < 80; i++) zombies.step(sessions, undefined, undefined, base);
+            const pursuer = zombies.shotTargets().find(zombie => zombie.zombieId === id);
+            if (pursuer === undefined) throw new Error('Missing pursuer');
+            if (isOpen) expect(pursuer.position.yMeters).toBeLessThan(yMeters);
+            else expect(pursuer.position.yMeters).toBeGreaterThanOrEqual(yMeters + 0.55);
+        }
+    },
+);
+
+test('the client replays one pending click when only the gate changes', () => {
+    const prediction = new MovementPrediction();
+    const before = snapshot(entrance(-1));
+    const baseWalls = { siteId, sectionIds: ['south-0', 'south-2'], gate: closedGate };
+    prediction.accept({ ...before, baseWalls }, 0);
+    prediction.setIntent(
+        { type: 'target', target: entrance(1), isSprinting: false, isSneaking: false },
+        0,
+    );
+    expect(prediction.sample(450)?.position.yMeters).toBeCloseTo(51.45);
+
+    prediction.accept({ ...before, tick: 2, baseWalls: { ...baseWalls, gate: openGate } }, 100);
+    expect(prediction.sample(450)?.position.yMeters).toBeGreaterThan(52);
+    prediction.accept(
+        { ...before, tick: 3, baseWalls: { ...baseWalls, gate: { ...closedGate, revision: 2 } } },
+        200,
+    );
+    expect(prediction.sample(450)?.position.yMeters).toBeCloseTo(51.45);
+});
+
+test('an installed gate needs a complete deck, unique plank, boolean state and durable revision', () => {
+    const base = addStarterWeapons([{ type: 'ground', item: initialGroundItem }], playerId);
+    const read = (rows: unknown[]) => readSavedItems(JSON.stringify([...base, ...rows]), playerId);
+    const gate = { type: 'gate', siteId, item: first.item, isOpen: true, revision: 1 };
+    const wall = { type: 'wall', siteId, item: spare.item, sectionId: 'south-0' };
+    expect(read([gate, wall, ...deck])).toEqual([...base, gate, wall, ...deck]);
+    expect(() => read([gate, wall])).toThrow('invalid item');
+    expect(() => read([...deck, gate, { ...gate, item: spare.item }])).toThrow('invalid item');
+    for (const invalid of [
+        { siteId: farm.id },
+        { item: spare.item },
+        { sectionId: 'north-1' },
+        { cell: first.cell },
+        { playerId },
+        { isOpen: 1 },
+        { revision: -1 },
+        { revision: 1.1 },
+        { revision: undefined },
+    ]) {
+        expect(() => read([...deck, { ...gate, ...invalid }, wall])).toThrow('invalid item');
     }
 });
