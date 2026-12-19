@@ -50,6 +50,7 @@ test('use the hand saw after the blackout and take both boards back to the works
         );
     };
     const road = [4, 12, 21, 29].map(y => [-54, y]);
+    const besideSaw = [-51, 43];
     let host;
     try {
         host = await startSurvival(page, path, { fast: true });
@@ -80,7 +81,7 @@ test('use the hand saw after the blackout and take both boards back to the works
         await expect(landmarks).not.toContainText(sawmill.name);
         await page.screenshot({ path: testInfo.outputPath('saw-at-night.png') });
         await game.press('l');
-        await walk(page, [-51, 43]);
+        await walk(page, besideSaw);
         await expect(landmarks).toContainText(sawmill.name);
         await menu();
         await expect(saw).toBeDisabled();
@@ -109,6 +110,9 @@ test('use the hand saw after the blackout and take both boards back to the works
         host = await startSurvival(page, path, { held: true, fast: true });
         expect((await host.hold(false)).worldTimeMs).toBe(stoppedAt);
         await host.until(71);
+        // A crash can restore the last position checkpoint from before the item commit.
+        await walk(page, besideSaw);
+        await expect(page.locator('#sawmill-status')).toContainText('Досок в рюкзаке: 2');
         await menu();
         await expect(saw).toBeDisabled();
         await expect(page.locator('#world-context-reason')).toContainText('нужна связка дров');
