@@ -59,7 +59,7 @@ export type DrinkWaterCommand = Omit<UseBandageCommand, 'type'> & {
 export type GardenCommand = Omit<UseBandageCommand, 'type'> &
     (
         | { readonly type: 'plant-seeds' | 'harvest-tomato' }
-        | { readonly type: 'water-garden'; readonly revision: number }
+        | { readonly type: 'water-garden'; readonly revision: number; readonly cropId?: string }
     );
 export type FillBottleCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'fill-bottle' | 'collect-rain' | 'collect-spring';
@@ -125,6 +125,10 @@ export type PickupSnapshot = {
         readonly isChopping: boolean;
     };
     readonly gardenStatus?: 'empty' | 'dry' | 'wet' | 'ready' | 'harvested';
+    readonly gardenCrop?: {
+        readonly itemId: string;
+        readonly status: 'dry' | 'wet' | 'ready';
+    };
     readonly cookingId?: string;
     readonly repairingClubId?: string;
     readonly isTapRunning?: boolean;
@@ -307,7 +311,9 @@ export const isGardenCommand = (value: unknown): value is GardenCommand =>
     isId(value['itemId']) &&
     (value['type'] === 'plant-seeds' ||
         value['type'] === 'harvest-tomato' ||
-        (value['type'] === 'water-garden' && isNonNegativeInteger(value['revision'])));
+        (value['type'] === 'water-garden' &&
+            isNonNegativeInteger(value['revision']) &&
+            (value['cropId'] === undefined || isId(value['cropId']))));
 
 export const isFillBottleCommand = (value: unknown): value is FillBottleCommand =>
     isRecord(value) &&
@@ -485,6 +491,15 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     if (pile !== undefined) {
         if (!isRecord(pile) || !isNonNegativeInteger(pile['readyAtWorldMs'])) return false;
         if (typeof pile['isChopping'] !== 'boolean') return false;
+    }
+
+    const crop = value['gardenCrop'];
+    if (crop !== undefined) {
+        if (!isRecord(crop) || !isId(crop['itemId'])) return false;
+
+        const status = crop['status'];
+        if (status !== 'dry' && status !== 'wet' && status !== 'ready') return false;
+        ids.push(crop['itemId']);
     }
 
     const plot = value['gardenStatus'];

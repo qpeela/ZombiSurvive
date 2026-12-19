@@ -297,7 +297,9 @@ test('survive three days and a breach attempt, cook, harvest and resume the same
         const harvest = button(page, 'Собрать томат');
         await harvest.click();
         await expect(inventory(page, 'Томат')).toHaveCount(1);
-        await expect(page.locator('#garden-status')).toContainText('урожай собран');
+        await expect(page.locator('#garden-status')).toContainText(
+            'полейте куст для нового урожая',
+        );
         await host.until(72);
         const last = await host.hold(true);
         await host.stop();
@@ -316,7 +318,9 @@ test('survive three days and a breach attempt, cook, harvest and resume the same
         await host.hold(false);
         await openInventory(page);
         await expect(inventory(page, 'Томат')).toHaveCount(1);
-        await expect(page.locator('#garden-status')).toContainText('урожай собран');
+        await expect(page.locator('#garden-status')).toContainText(
+            'полейте куст для нового урожая',
+        );
         await expect(harvest).toBeHidden();
         await expect(page.locator('#health')).toHaveJSProperty('value', saved.combat.health);
         await expect(page.locator('#bleeding-label')).toHaveText('Кровотечение: нет');

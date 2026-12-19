@@ -58,6 +58,12 @@ import {
     readMovementSnapshot,
 } from './movement-contract.js';
 
+type WaterGardenTarget = {
+    readonly itemId: string;
+    readonly revision: number;
+    readonly cropId: string;
+};
+
 // The SDK exposes joined rooms only after the handshake. Retain the pending room
 // so navigation or a handshake timeout can also close its socket.
 class LocalWorldClient extends Client {
@@ -123,7 +129,7 @@ export const createWorldConnection = (
     treatWound: (itemId: string, woundId: number) => void;
     harvest: (itemId: string) => void;
     plant: (itemId: string) => void;
-    waterGarden: (itemId: string, revision: number) => void;
+    waterGarden: (target: WaterGardenTarget) => void;
     craftBandage: (itemId: string) => void;
     useBandage: (itemId: string) => void;
     sendWorkshop: (command: WorkshopAction) => void;
@@ -634,10 +640,11 @@ export const createWorldConnection = (
     const useInventoryItem = (
         command:
             | {
-                  readonly type: 'drink-water' | FillBottleCommand['type'] | 'water-garden';
+                  readonly type: 'drink-water' | FillBottleCommand['type'];
                   readonly itemId: string;
                   readonly revision: number;
               }
+            | (WaterGardenTarget & { readonly type: 'water-garden' })
             | {
                   readonly type:
                       | 'eat-tomato'
@@ -834,8 +841,8 @@ export const createWorldConnection = (
         plant: itemId => {
             useInventoryItem({ type: 'plant-seeds', itemId });
         },
-        waterGarden: (itemId, revision) => {
-            useInventoryItem({ type: 'water-garden', itemId, revision });
+        waterGarden: target => {
+            useInventoryItem({ type: 'water-garden', ...target });
         },
         craftBandage: itemId => {
             useInventoryItem({ type: 'craft-bandage', itemId });

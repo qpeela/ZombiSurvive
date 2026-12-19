@@ -20,7 +20,7 @@ import {
     type ItemLocation,
     restockPointId,
 } from '@zombi-survive/domain';
-import { placeInventoryItem } from '@zombi-survive/simulation';
+import { placeInventoryItem, startTomatoRegrowth } from '@zombi-survive/simulation';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -254,12 +254,49 @@ const readKnownItem = (
     return { itemId, kind };
 };
 
+// A harvested packet always has exactly one successor growing in the plot.
+const validateGarden = (locations: readonly ItemLocation[]): void => {
+    let hasFirstFruit = false;
+    let activeStartMs: number | undefined;
+    let latestFruitStartMs = -1;
+    for (const location of locations) {
+        const { item } = location;
+        if (item.itemId === garden.seeds.itemId) {
+            hasFirstFruit = item.kind === 'tomato';
+            continue;
+        }
+
+        if (item.kind === 'seeds') {
+            if (location.type !== 'planted') return invalidItem();
+            if (activeStartMs !== undefined) return invalidItem();
+
+            activeStartMs = location.plantedAtWorldMs;
+            if (item.itemId !== startTomatoRegrowth(activeStartMs).item.itemId)
+                return invalidItem();
+        }
+
+        if (item.kind === 'tomato') {
+            // Refrigeration can move the effective harvest time forward, never backwards.
+            const startMs = Number(item.itemId.split(':').at(-1));
+            if (startMs >= item.harvestedAtWorldMs) return invalidItem();
+
+            latestFruitStartMs = Math.max(latestFruitStartMs, startMs);
+        }
+    }
+
+    if (hasFirstFruit !== (activeStartMs !== undefined)) return invalidItem();
+    if (latestFruitStartMs >= (activeStartMs ?? 0)) return invalidItem();
+};
+
 /** Validates the complete finite manifest, instance state and inventory together. */
 export const readSavedItems = (
     value: unknown,
     playerId: string,
     worldLoot: readonly GroundItem[] = [],
-    isConsumableBandage = false,
+    {
+        isConsumableBandage = false,
+        isLegacyGarden = false,
+    }: { isConsumableBandage?: boolean; isLegacyGarden?: boolean } = {},
 ): readonly ItemLocation[] => {
     const maximumBytes = 64 * 1024 * 1024;
     if (typeof value !== 'string' || value.length > maximumBytes) return invalidItem();
@@ -283,7 +320,9 @@ export const readSavedItems = (
         }
 
         const point = originalItems.get(pointId);
-        const isRestockable = point?.kind === 'ammo9mm' || point?.kind === 'bandage';
+        const isGarden = pointId === garden.seeds.itemId && point?.kind === 'seeds';
+        const isRestockable =
+            point?.kind === 'ammo9mm' || point?.kind === 'bandage' || (isGarden && !isLegacyGarden);
         if (!isRestockable || pointId === workshopCrate.stock.itemId) return invalidItem();
 
         restocked.push({ ...point, itemId });
@@ -484,6 +523,8 @@ export const readSavedItems = (
     )
         return invalidItem();
     if (worldLoot.some(item => !ids.has(item.itemId))) return invalidItem();
+    if (!isLegacyGarden && originalItems.has(garden.seeds.itemId)) validateGarden(locations);
+
     const groundPoints = locations
         .filter(location => location.type === 'ground')
         .map(location => restockPointId(location.item.itemId) ?? location.item.itemId);
@@ -496,4 +537,9 @@ export const writeSavedItems = (
     locations: readonly ItemLocation[],
     playerId: string,
     worldLoot: readonly GroundItem[] = [],
-): string => JSON.stringify(readSavedItems(JSON.stringify(locations), playerId, worldLoot, true));
+): string =>
+    JSON.stringify(
+        readSavedItems(JSON.stringify(locations), playerId, worldLoot, {
+            isConsumableBandage: true,
+        }),
+    );

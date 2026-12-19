@@ -7,6 +7,7 @@ import {
     combatSettings,
     corpseSettings,
     fridge,
+    garden,
     initialGroundItem,
     isGroceryStock,
     rainBarrel,
@@ -34,6 +35,7 @@ import {
     initialPlayerNeeds,
     overlapsObstacle,
     type RainCollector,
+    startTomatoRegrowth,
 } from '@zombi-survive/simulation';
 import {
     initialExpandedLoot,
@@ -93,7 +95,8 @@ const fridgeSaveVersion = 36;
 const powerSaveVersion = 37;
 const gardenSaveVersion = 38;
 const balanceSaveVersion = 39;
-const currentSaveVersion = balanceSaveVersion;
+const regrowthSaveVersion = 40;
+const currentSaveVersion = regrowthSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -235,6 +238,7 @@ export class SoloWorldStore {
                 version !== fridgeSaveVersion &&
                 version !== powerSaveVersion &&
                 version !== gardenSaveVersion &&
+                version !== balanceSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -346,6 +350,7 @@ export class SoloWorldStore {
             const priorManifest = version === 10 ? pistolManifest : ammoManifest;
             const firearmManifest =
                 typeof version === 'number' && version >= 12 ? this.worldLoot : priorManifest;
+            const isLegacyGarden = typeof version === 'number' && version < regrowthSaveVersion;
             this.initialItemLocations = readSavedItems(
                 this.database.prepare('SELECT item_location FROM solo_world WHERE id = 1').get()?.[
                     'item_location'
@@ -354,8 +359,32 @@ export class SoloWorldStore {
                 typeof version === 'number' && version >= 10
                     ? firearmManifest
                     : initialWorldWeaponLoot,
-                typeof version === 'number' && version >= 8,
+                {
+                    isConsumableBandage: typeof version === 'number' && version >= 8,
+                    isLegacyGarden,
+                },
             );
+            if (isLegacyGarden) {
+                const first = this.initialItemLocations.find(
+                    location => location.item.itemId === garden.seeds.itemId,
+                )?.item;
+                if (first?.kind === 'tomato') {
+                    this.initialItemLocations = [
+                        ...this.initialItemLocations,
+                        startTomatoRegrowth(first.harvestedAtWorldMs),
+                    ];
+                    this.database
+                        .prepare('UPDATE solo_world SET item_location = ? WHERE id = 1')
+                        .run(
+                            writeSavedItems(
+                                this.initialItemLocations,
+                                this.initialWorld.playerId,
+                                this.worldLoot,
+                            ),
+                        );
+                }
+            }
+
             if (typeof version === 'number' && version < 12) {
                 this.initialItemLocations = [
                     ...this.initialItemLocations,
@@ -921,7 +950,7 @@ export class SoloWorldStore {
             ],
             this.initialWorld.playerId,
             this.worldLoot,
-            true,
+            { isConsumableBandage: true },
         );
         if (locations.some(location => location.type === 'container' || location.type === 'hands'))
             throw new Error('Dead player still owns items.');
