@@ -48,6 +48,13 @@ const planSite = ({
         id,
         name,
         position: Object.freeze(position),
+        footprint: Object.freeze({
+            id,
+            minXMeters: left - thickness / 2,
+            minYMeters: top - thickness / 2,
+            maxXMeters: left + widthMeters + thickness / 2,
+            maxYMeters: yMeters + thickness / 2,
+        }),
         floor: Object.freeze({ minXMeters: left, minYMeters: top, widthMeters, heightMeters }),
         sections: Object.freeze([
             ...[0, 1, 2].map(index => section('north', index)),

@@ -164,6 +164,7 @@ export class LocalWorldRoom extends Room {
             corpses,
             now,
             powerCutoffMs,
+            () => this.zombie.spawnBlockers(),
         );
         this.melee = new LocalWorldMelee(this.pickup, {
             playerId: soloPlayerId,
@@ -406,13 +407,15 @@ export class LocalWorldRoom extends Room {
             'harvest-potato',
             'water-garden',
             'light-hearth',
+            'lay-foundation',
             'saw-firewood',
             'craft-bandage',
         ]) {
             this.onMessage<unknown>(command, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
-                if (command === 'saw-firewood' && !this.plankClients.has(client)) return;
+                const needsPlanks = command === 'saw-firewood' || command === 'lay-foundation';
+                if (needsPlanks && !this.plankClients.has(client)) return;
                 if (
                     typeof value === 'object' &&
                     value !== null &&

@@ -24,6 +24,13 @@ export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
 export type SawFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'saw-firewood';
 };
+export type LayFoundationCommand = {
+    readonly type: 'lay-foundation';
+    readonly protocolVersion: typeof protocolVersion;
+    readonly inventoryVersion: typeof inventoryVersion;
+    readonly siteId: string;
+    readonly plankIds: readonly string[];
+};
 export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'light-hearth';
     readonly revision: number;
@@ -139,6 +146,9 @@ export type PickupSnapshot = {
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
     readonly hasSawmill?: true;
+    /** Absent on legacy hosts, null while both sites are available. */
+    readonly foundationSiteId?: string | null;
+    readonly blockedSiteId?: string;
     readonly potatoRows?: readonly {
         readonly rowId: string;
         readonly readyAtWorldMs: number;
@@ -269,6 +279,19 @@ export const isSawFirewoodCommand = (value: unknown): value is SawFirewoodComman
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isLayFoundationCommand = (value: unknown): value is LayFoundationCommand => {
+    if (!isRecord(value) || value['type'] !== 'lay-foundation') return false;
+    const isCurrent =
+        value['protocolVersion'] === protocolVersion &&
+        value['inventoryVersion'] === inventoryVersion;
+    if (!isCurrent || !isId(value['siteId'])) return false;
+
+    const ids = value['plankIds'];
+    if (!Array.isArray(ids) || ids.length !== 2) return false;
+
+    return isId(ids[0]) && isId(ids[1]) && ids[0] !== ids[1];
+};
 
 export const isLightHearthCommand = (value: unknown): value is LightHearthCommand =>
     isRecord(value) &&
@@ -522,6 +545,10 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     }
 
     if ('hasSawmill' in value && value['hasSawmill'] !== true) return false;
+    const siteId = value['foundationSiteId'];
+    if (siteId !== undefined && siteId !== null && !isId(siteId)) return false;
+    if ('blockedSiteId' in value && (siteId !== null || !isId(value['blockedSiteId'])))
+        return false;
 
     const rows = value['potatoRows'];
     if (rows !== undefined) {

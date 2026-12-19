@@ -26,6 +26,11 @@ export type InventorySettings = {
 
 export type ItemLocation =
     | {
+          readonly type: 'foundation';
+          readonly siteId: string;
+          readonly item: Extract<Item, { kind: 'plank' }>;
+      }
+    | {
           readonly type: 'planted';
           readonly item: SeedsItem;
           readonly plantedAtWorldMs: number;

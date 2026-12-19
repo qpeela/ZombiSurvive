@@ -92,6 +92,7 @@ export class BootScene extends Scene {
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
     hasSawmill = false;
+    foundationSiteId: PickupSnapshot['foundationSiteId'];
     previewSite: BaseSite | undefined;
     previewStatus = '';
     private siteMarker: ReturnType<typeof createBaseSiteMarker> | null = null;
@@ -490,7 +491,13 @@ export class BootScene extends Scene {
 
         const isAvailable = this.isAlive && this.hasSawmill;
         const site = isAvailable
-            ? (this.previewSite ?? baseSites.find(candidate => this.canSee(candidate.position)))
+            ? (this.previewSite ??
+              baseSites.find(candidate => {
+                  if (this.canSee(candidate.position)) return true;
+                  if (candidate.id !== this.foundationSiteId) return false;
+
+                  return candidate.sections.some(section => this.canSee(section.position));
+              }))
             : undefined;
         const { dataset } = this.game.canvas;
         this.previewStatus = '';
@@ -501,9 +508,20 @@ export class BootScene extends Scene {
             return;
         }
 
+        if (site.id === this.foundationSiteId) {
+            dataset['baseSite'] = `${site.id}:foundation`;
+            this.siteMarker.showDeck(site, this.player.position, this.canSee(site.position));
+
+            return;
+        }
+
         if (visibleOccupants === undefined) {
             dataset['baseSite'] = `${site.id}:stake`;
-            this.siteMarker.showStake(site, this.player.position);
+            this.siteMarker.showStake(
+                site,
+                this.player.position,
+                typeof this.foundationSiteId === 'string',
+            );
 
             return;
         }

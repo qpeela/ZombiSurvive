@@ -215,8 +215,24 @@ h1 {
     color: #ffe2ac;
 }
 
-#cancel-preview {
+#foundation-reason {
+    color: #ffcb9c;
+}
+
+.base-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+
+.base-actions button {
     pointer-events: auto;
+}
+
+#lay-foundation:enabled {
+    background: #425f3a;
+    border-color: #9cbe80;
 }
 
 .playfield-hud {

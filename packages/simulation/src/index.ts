@@ -19,6 +19,7 @@ export {
     playerInventory,
     transferWeapon,
 } from './equipment.ts';
+export { isSiteOccupied, layFoundation } from './foundation.ts';
 export {
     gardenCrop,
     gardenStatus,
