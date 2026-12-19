@@ -20,6 +20,7 @@ import {
     workshopBench,
     workshopCrate,
     workshopDoor,
+    workshopHearth,
     workshopTap,
     workshopWindow,
 } from '@zombi-survive/content';
@@ -48,7 +49,9 @@ import {
     findInventorySpace,
     getDaylightPhase,
     getWorldWeather,
+    hearthRemainingMs,
     isAppleSpoiled,
+    isWarmedByHearth,
     placeInventoryItem,
     repairAmount,
 } from '@zombi-survive/simulation';
@@ -181,6 +184,7 @@ const inventorySelector = document.querySelector<HTMLButtonElement>('#inventory-
 const harvestButton = document.querySelector<HTMLButtonElement>('#harvest');
 const plotLabel = document.querySelector<HTMLElement>('#garden-status');
 const deadwoodLabel = document.querySelector<HTMLElement>('#deadwood-status');
+const hearthLabel = document.querySelector<HTMLElement>('#hearth-status');
 const cancelCooking = document.querySelector<HTMLButtonElement>('#cancel-cooking');
 const cancelRepair = document.querySelector<HTMLButtonElement>('#cancel-repair');
 const inventoryMessage = document.querySelector<HTMLElement>('#inventory-message');
@@ -296,6 +300,7 @@ if (
     !harvestButton ||
     !plotLabel ||
     !deadwoodLabel ||
+    !hearthLabel ||
     !cancelCooking ||
     !cancelRepair ||
     !inventoryMessage ||
@@ -374,6 +379,22 @@ let hands: Item | null = null;
 let pile: PickupSnapshot['deadwood'];
 const isAtDeadwood = (position: WorldPosition): boolean =>
     pile !== undefined && isWithinPickupRange(position, deadwood.position);
+const isAtHearth = (position: WorldPosition): boolean =>
+    lastMovement?.workshop !== undefined && isWithinPickupRange(position, workshopHearth.position);
+const visitedPoint = (position: WorldPosition): string | null => {
+    if (isAtDeadwood(position)) return deadwood.id;
+
+    return isAtHearth(position) ? workshopHearth.id : null;
+};
+const firewoodId = (): string | undefined =>
+    inventoryItems.find(item => item.kind === 'firewood')?.itemId;
+const hearthReason = (): string | null => {
+    const remaining = hearthRemainingMs(lastMovement?.workshop, confirmedWorldTimeMs);
+    if (remaining > 0) return `Очаг греет ещё ${String(Math.ceil(remaining / 60_000))} мин`;
+    if (firewoodId() === undefined) return 'Для розжига нужна связка дров в рюкзаке.';
+
+    return null;
+};
 const choppingReason = (): string | null => {
     if (pile === undefined) return 'Подойдите к валежнику.';
 
@@ -858,6 +879,17 @@ const updatePickup = (): void => {
         if (deadwoodLabel.textContent !== message) deadwoodLabel.textContent = message;
     }
 
+    const isWarm = isWarmedByHearth({
+        workshop: lastMovement?.workshop,
+        position: confirmedPosition,
+        worldTimeMs: confirmedWorldTimeMs,
+    });
+    hearthLabel.hidden = lifeState !== 'alive' || (!isWarm && !isAtHearth(confirmedPosition));
+    if (!hearthLabel.hidden) {
+        const message = hearthReason() ?? 'Очаг · E — разжечь одной связкой';
+        if (hearthLabel.textContent !== message) hearthLabel.textContent = message;
+    }
+
     const ground =
         receivedGroundItem !== null && scene.canSee(receivedGroundItem.position)
             ? receivedGroundItem
@@ -926,6 +958,17 @@ const worldContext = createWorldContext({
 
         const workshop = lastMovement?.workshop;
         if (workshop !== undefined) {
+            const revision = workshop.hearthUntilWorldMs ?? 0;
+            const itemId = firewoodId();
+            targets.push({
+                kind: 'light-hearth',
+                id: `${String(revision)}:${itemId ?? ''}`,
+                revision,
+                itemId,
+                position: workshopHearth.position,
+                label: workshopHearth.name,
+                item: null,
+            });
             targets.push({
                 kind: workshop.windowOpen ? 'close-window' : 'open-window',
                 id: String(workshop.windowRevision),
@@ -993,6 +1036,8 @@ const worldContext = createWorldContext({
                 );
             } else if (source.kind === 'chop-firewood') {
                 reason = choppingReason();
+            } else if (source.kind === 'light-hearth') {
+                reason = hearthReason();
             } else if (isDoor && workshop?.doorHealth === 0) {
                 reason = 'Проход свободен. Закрыть дверь нельзя.';
             } else if (isDoor && (workshop?.barricadeHealth ?? 0) > 0) {
@@ -1026,7 +1071,8 @@ const worldContext = createWorldContext({
             ];
         });
     },
-    onAction: ({ kind, id }) => {
+    onAction: source => {
+        const { kind, id } = source;
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'bed') connection.sendRest('sleep');
@@ -1035,6 +1081,9 @@ const worldContext = createWorldContext({
         else if (kind === 'chop-firewood') {
             if (hands?.kind === 'axe')
                 connection.chopFirewood({ itemId: hands.itemId, readyAtWorldMs: Number(id) });
+        } else if (kind === 'light-hearth') {
+            const { itemId, revision } = source;
+            if (itemId !== undefined) connection.lightHearth({ itemId, revision });
         } else {
             if (kind === 'climb-in' || kind === 'climb-out') input.reset();
             connection.sendWorkshop({ action: kind, revision: Number(id) });
@@ -1188,7 +1237,7 @@ const connection = createWorldConnection(
             updateWorldTime(snapshot.worldTimeMs);
             prediction.accept(snapshot, performance.now());
             confirmedPosition = snapshot.player.position;
-            visitedMap.accept(snapshot.worldId, confirmedPosition, isAtDeadwood(confirmedPosition));
+            visitedMap.accept(snapshot.worldId, confirmedPosition, visitedPoint(confirmedPosition));
             updateFlashlight();
             updatePickup();
             otherPlayers = snapshot.otherPlayers;
@@ -1255,6 +1304,7 @@ const connection = createWorldConnection(
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
+        hearthLabel.hidden = true;
         plotLabel.hidden = true;
         harvestButton.hidden = true;
         cookingId = undefined;

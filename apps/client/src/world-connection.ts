@@ -25,6 +25,7 @@ import {
     isShotAction,
     isShotAim,
     isZombieSnapshot,
+    type LightHearthCommand,
     localWorldRoomId,
     type MeleeAction,
     type MeleeIntent,
@@ -112,6 +113,7 @@ export const createWorldConnection = (
     useApple: (itemId: string, type: `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato'}`) => void;
     eatRation: (itemId: string) => void;
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
+    lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
     cook: (target: Pick<CookCommand, 'itemId' | 'bottleId' | 'revision'>) => void;
     repairClub: (target: Pick<RepairClubCommand, 'itemId' | 'kitId' | 'durability'>) => void;
     treatWound: (itemId: string, woundId: number) => void;
@@ -648,6 +650,7 @@ export const createWorldConnection = (
                   readonly itemId: string;
               }
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<LightHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TreatWoundCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -804,6 +807,9 @@ export const createWorldConnection = (
         },
         chopFirewood: target => {
             useInventoryItem({ type: 'chop-firewood', ...target, sequence: ++choppingSequence });
+        },
+        lightHearth: target => {
+            useInventoryItem({ type: 'light-hearth', ...target });
         },
         cook: target => {
             useInventoryItem({ type: 'cook-stew', ...target, sequence: ++cookingSequence });

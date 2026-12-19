@@ -362,6 +362,7 @@ export const readSavedItems = (
         } else if (entry['type'] === 'consumed') {
             if (
                 !(
+                    (item.kind === 'firewood' && entry['storageId'] === undefined) ||
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
                         item.kind === 'tomato' ||

@@ -2,6 +2,7 @@ import {
     type DaylightPhase,
     deadwood,
     itemDisplayName,
+    workshopHearth,
     type WorldWeather,
 } from '@zombi-survive/content';
 import {
@@ -15,11 +16,12 @@ import {
     type ZombieState,
 } from '@zombi-survive/domain';
 import type { MeleeAction, ShotAction, ShotAim, StorageLoot } from '@zombi-survive/protocol';
-import { isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
+import { hearthRemainingMs, isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
 import { GameObjects, type Input, Scene } from 'phaser';
 
 import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
+import { createHearthMarker } from './hearth-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
@@ -67,6 +69,7 @@ export class BootScene extends Scene {
     workshop: WorkshopState | undefined;
     private terrain: WorldTerrain | null = null;
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
+    private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
     deadwoodReadyAtWorldMs: number | undefined;
 
     private corpses: readonly Corpse[] = [];
@@ -99,6 +102,11 @@ export class BootScene extends Scene {
         this.deadwoodMarker.root.setPosition(
             480 + deadwood.position.xMeters * pixelsPerMeter,
             270 + deadwood.position.yMeters * pixelsPerMeter,
+        );
+        this.hearthMarker = createHearthMarker(this, pixelsPerMeter);
+        this.hearthMarker.root.setPosition(
+            480 + workshopHearth.position.xMeters * pixelsPerMeter,
+            270 + workshopHearth.position.yMeters * pixelsPerMeter,
         );
         this.lighting = new WorldLighting(this);
         this.weatherVisual = new WorldWeatherVisual(this);
@@ -208,6 +216,8 @@ export class BootScene extends Scene {
             this.terrain?.destroy();
             this.terrain = null;
             this.deadwoodMarker = null;
+            this.hearthMarker = null;
+            delete this.game.canvas.dataset['hearth'];
             delete this.game.canvas.dataset['deadwoodVisible'];
             this.grid = null;
             this.aim = null;
@@ -375,7 +385,29 @@ export class BootScene extends Scene {
         if (canvas.dataset['lootHighlight'] !== label) canvas.dataset['lootHighlight'] = label;
     }
 
+    private updateHearth(): void {
+        const marker = this.hearthMarker;
+        if (marker === null) return;
+
+        const isVisible = this.workshop !== undefined && this.canSee(workshopHearth.position);
+        marker.root.setVisible(isVisible);
+        let state = 'hidden';
+        if (isVisible && this.player !== null) {
+            const isNorth = this.player.position.yMeters <= workshopHearth.position.yMeters;
+            const isLit = hearthRemainingMs(this.workshop, this.worldTimeMs) > 0;
+            marker.label.setY(isNorth ? 27 : -35);
+            marker.glow.setVisible(isLit);
+            marker.flame.setVisible(isLit);
+            marker.flame.scaleY = Math.floor(this.worldTimeMs / 12_000) % 2 === 0 ? 1 : 0.86;
+            state = isLit ? 'burning' : 'out';
+        }
+
+        const { dataset } = this.game.canvas;
+        if (dataset['hearth'] !== state) dataset['hearth'] = state;
+    }
+
     private updateVisibility(): void {
+        this.updateHearth();
         const visibleZombies: string[] = [];
         for (const [id, marker] of this.zombieMarkers) {
             const isVisible = this.canSee({

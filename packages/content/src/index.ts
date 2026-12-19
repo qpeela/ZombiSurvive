@@ -40,6 +40,7 @@ export {
     workshopCanopy,
     workshopCrate,
     workshopDoor,
+    workshopHearth,
     workshopRation,
     workshopTap,
     workshopWindow,

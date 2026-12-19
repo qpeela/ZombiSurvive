@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { Client } from '@colyseus/core';
-import { corpseSettings, deadwood } from '@zombi-survive/content';
+import { corpseSettings, deadwood, workshopHearth } from '@zombi-survive/content';
 import {
     inventoryVersion,
     isPickupSnapshot,
@@ -48,6 +48,45 @@ const oldWorld = (path: string) => {
     return { playerId, axeId, locations };
 };
 
+const openRoom = (store: SoloWorldStore) => {
+    const { playerId } = store.initialWorld;
+    const room = new LocalWorldRoom();
+    let step = () => {};
+    vi.spyOn(room, 'setTimestep').mockImplementation(callback => {
+        step = () => callback?.(50);
+    });
+    const handlers = new Map<string, (client: Client, value: unknown) => unknown>();
+    vi.spyOn(room, 'onMessage').mockImplementation((type, handler: unknown) => {
+        if (typeof type === 'string' && typeof handler === 'function')
+            handlers.set(type, handler as (client: Client, value: unknown) => unknown);
+        return () => {};
+    });
+    const onSaveError = vi.fn();
+    const send = vi.fn<(type: string, value: unknown) => void>();
+    const tab = (sessionId: string, supportsFirewood = true) => {
+        const client = { sessionId, auth: playerId, send } as unknown as Client;
+        room.clients.push(client);
+        room.onJoin(client, supportsFirewood ? { firewood: true } : undefined);
+        return client;
+    };
+    const inventory = (client: Client) => {
+        const state = handlers.get(pickupStateRequest)?.(client, undefined);
+        if (!isPickupSnapshot(state)) throw new Error('Invalid pickup response');
+        return {
+            pile: state.deadwood,
+            wood: state.items.filter(item => item.kind === 'firewood'),
+        };
+    };
+
+    room.onCreate({
+        access: new WorldAccess(false, 4000, 0, playerId),
+        soloStore: store,
+        onSaveError,
+    });
+
+    return { room, step, handlers, onSaveError, send, tab, inventory };
+};
+
 afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -59,7 +98,7 @@ test.each([false, true])(
         vi.useFakeTimers();
         const folder = directory();
         const path = join(folder, 'world.sqlite');
-        const { playerId, axeId, locations } = oldWorld(path);
+        const { axeId, locations } = oldWorld(path);
         if (failed) {
             const database = new DatabaseSync(path);
             database.exec(
@@ -68,42 +107,11 @@ test.each([false, true])(
             database.close();
         }
         const store = new SoloWorldStore(path);
-        const room = new LocalWorldRoom();
-        let step = () => {};
-        vi.spyOn(room, 'setTimestep').mockImplementation(callback => {
-            step = () => callback?.(50);
-        });
-        const handlers = new Map<string, (client: Client, value: unknown) => unknown>();
-        vi.spyOn(room, 'onMessage').mockImplementation((type, handler: unknown) => {
-            if (typeof type === 'string' && typeof handler === 'function')
-                handlers.set(type, handler as (client: Client, value: unknown) => unknown);
-            return () => {};
-        });
-        const onSaveError = vi.fn();
-        const send = vi.fn<(type: string, value: unknown) => void>();
-        const tab = (sessionId: string, supportsFirewood = true) => {
-            const client = { sessionId, auth: playerId, send } as unknown as Client;
-            room.clients.push(client);
-            room.onJoin(client, supportsFirewood ? { firewood: true } : undefined);
-            return client;
-        };
-        const inventory = (client: Client) => {
-            const state = handlers.get(pickupStateRequest)?.(client, undefined);
-            if (!isPickupSnapshot(state)) throw new Error('Invalid pickup response');
-            return {
-                pile: state.deadwood,
-                wood: state.items.filter(item => item.kind === 'firewood'),
-            };
-        };
+        const { room, step, handlers, onSaveError, send, tab, inventory } = openRoom(store);
         try {
             expect(store.initialItemLocations).toEqual(locations);
             expect(store.initialWorld.position).toEqual(deadwood.position);
             expect(store.initialLootRestocks.has(deadwood.id)).toBe(false);
-            room.onCreate({
-                access: new WorldAccess(false, 4000, 0, playerId),
-                soloStore: store,
-                onSaveError,
-            });
             const first = tab('first');
             const second = tab('second');
             const legacy = tab('legacy', false);
@@ -181,9 +189,7 @@ test.each([false, true])(
     },
 );
 
-test('death, respawn and 24 hours of stopped host time lose the bundle but keep the world deadline', () => {
-    const folder = directory();
-    const path = join(folder, 'world.sqlite');
+const chopBundle = (path: string) => {
     const { playerId, axeId, locations } = oldWorld(path);
     const result = stepChopping({
         playerId,
@@ -195,6 +201,107 @@ test('death, respawn and 24 hours of stopped host time lose the bundle but keep 
         expectedReadyAtWorldMs: 0,
     });
     if (result.state !== 'finished') throw new Error('Missing firewood');
+
+    return { playerId, result };
+};
+
+test.each([false, true])(
+    'ignition, fuel and same-step death are published together (SQLite failure: %s)',
+    failed => {
+        vi.useFakeTimers();
+        const folder = directory();
+        const path = join(folder, 'world.sqlite');
+        const { result } = chopBundle(path);
+        const seed = new SoloWorldStore(path);
+        seed.saveCombat(
+            { health: 1, bleedingTicks: 1, cooldownTicks: 0 },
+            result.locations,
+            workshopHearth.position,
+            undefined,
+            undefined,
+            undefined,
+            {
+                worldTimeMs: startMs,
+                workshop: { ...seed.initialWorkshop, burnerFuel: 0 },
+                restocks: new Map([[deadwood.id, result.readyAtWorldMs]]),
+            },
+        );
+        seed.close();
+        if (failed) {
+            const database = new DatabaseSync(path);
+            database.exec(
+                "CREATE TRIGGER reject_fire BEFORE UPDATE OF workshop ON solo_world BEGIN SELECT RAISE(ABORT, 'hearth failure'); END",
+            );
+            database.close();
+        }
+
+        let store = new SoloWorldStore(path);
+        const { room, step, handlers, onSaveError, send, tab, inventory } = openRoom(store);
+        try {
+            const client = tab('first');
+            const bundle = inventory(client).wood[0];
+            if (bundle === undefined) throw new Error('Legacy bundle missing');
+            expect(store.initialWorkshop.hearthUntilWorldMs).toBeUndefined();
+            expect(store.initialWorld.position).toEqual(workshopHearth.position);
+            handlers.get('light-hearth')?.(client, {
+                type: 'light-hearth',
+                inventoryVersion,
+                protocolVersion,
+                itemId: bundle.itemId,
+                revision: 0,
+            });
+            step();
+            expect(send).not.toHaveBeenCalled();
+            expect(inventory(client).wood).toEqual([bundle]);
+            vi.advanceTimersByTime(1);
+            const deadline = startMs + 3000 + workshopHearth.burnDurationMs;
+            if (failed) {
+                expect(onSaveError).toHaveBeenCalledWith(
+                    expect.objectContaining({ message: 'hearth failure' }),
+                );
+                expect(send).not.toHaveBeenCalled();
+                expect(inventory(client).wood).toEqual([bundle]);
+            } else {
+                expect(onSaveError).not.toHaveBeenCalled();
+                expect(send).toHaveBeenCalledWith(
+                    'movement-snapshot',
+                    expect.objectContaining({
+                        workshop: { ...store.initialWorkshop, hearthUntilWorldMs: deadline },
+                    }),
+                );
+                expect(inventory(client).wood).toEqual([]);
+            }
+
+            store.close();
+            store = new SoloWorldStore(path);
+            expect(store.initialCombat.health).toBe(failed ? 1 : 0);
+            expect(store.initialWorkshop.burnerFuel).toBe(0);
+            expect(store.initialWorkshop.hearthUntilWorldMs).toBe(failed ? undefined : deadline);
+            expect(store.initialLootRestocks.get(deadwood.id)).toBe(result.readyAtWorldMs);
+            expect(
+                store.initialItemLocations.find(({ item }) => item.itemId === bundle.itemId)?.type,
+            ).toBe(failed ? 'container' : 'consumed');
+            if (!failed) {
+                store.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+                store.close();
+                vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+                store = new SoloWorldStore(path);
+                expect(store.initialCorpses).toEqual([]);
+                expect(store.initialWorldTimeMs).toBe(startMs + 3000);
+                expect(store.initialWorkshop.hearthUntilWorldMs).toBe(deadline);
+            }
+        } finally {
+            room.onDispose();
+            store.close();
+            rmSync(folder, { recursive: true, force: true });
+        }
+    },
+);
+
+test('death, respawn and 24 hours of stopped host time lose the bundle but keep the world deadline', () => {
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const { playerId, result } = chopBundle(path);
     const corpse = {
         playerId,
         corpseId: 'body',
