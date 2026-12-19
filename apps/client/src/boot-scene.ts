@@ -1,4 +1,6 @@
 import {
+    type BaseSite,
+    baseSites,
     type DaylightPhase,
     deadwood,
     farmstead,
@@ -29,6 +31,7 @@ import type {
 import { hearthRemainingMs, isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
 import { GameObjects, type Input, Scene } from 'phaser';
 
+import { createBaseSiteMarker, inspectSections } from './base-site';
 import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
 import { createSpringMarker } from './forest-spring';
@@ -89,6 +92,9 @@ export class BootScene extends Scene {
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
     hasSawmill = false;
+    previewSite: BaseSite | undefined;
+    previewStatus = '';
+    private siteMarker: ReturnType<typeof createBaseSiteMarker> | null = null;
     private springMarker: GameObjects.Container | null = null;
     private hearthMarker: ReturnType<typeof createHearthMarker> | null = null;
     deadwoodReadyAtWorldMs: number | undefined;
@@ -119,6 +125,7 @@ export class BootScene extends Scene {
 
     create(): void {
         this.terrain = new WorldTerrain(this);
+        this.siteMarker = createBaseSiteMarker(this, pixelsPerMeter);
         this.tomatoMarker = createTomatoMarker(this);
         this.tomatoMarker.root.setPosition(
             480 + garden.position.xMeters * pixelsPerMeter + 22,
@@ -262,6 +269,9 @@ export class BootScene extends Scene {
             delete this.game.canvas.dataset['tomato'];
             this.deadwoodMarker = null;
             this.sawmillMarker = null;
+            this.siteMarker = null;
+            this.previewSite = undefined;
+            delete this.game.canvas.dataset['baseSite'];
             delete this.game.canvas.dataset['sawmillVisible'];
             this.springMarker = null;
             this.potatoMarkers.clear();
@@ -475,17 +485,55 @@ export class BootScene extends Scene {
         this.game.canvas.dataset['potatoRows'] = visible.join(' ');
     }
 
+    private updateBaseSite(visibleOccupants: readonly WorldPosition[] | undefined): void {
+        if (this.siteMarker === null) return;
+
+        const isAvailable = this.isAlive && this.hasSawmill;
+        const site = isAvailable
+            ? (this.previewSite ?? baseSites.find(candidate => this.canSee(candidate.position)))
+            : undefined;
+        const { dataset } = this.game.canvas;
+        this.previewStatus = '';
+        if (site === undefined || this.player === null) {
+            dataset['baseSite'] = '';
+            this.siteMarker.hide();
+
+            return;
+        }
+
+        if (visibleOccupants === undefined) {
+            dataset['baseSite'] = `${site.id}:stake`;
+            this.siteMarker.showStake(site, this.player.position);
+
+            return;
+        }
+
+        const slots = inspectSections({
+            site,
+            visibleOccupants,
+            canSee: position => this.canSee(position),
+        });
+        dataset['baseSite'] = `${site.id}:plan`;
+        this.previewStatus = this.siteMarker.showPlan(site, slots);
+    }
+
     private updateVisibility(): void {
         this.updateHearth();
         this.updatePotatoRows();
+        const isInspecting = this.previewSite !== undefined;
+        const occupants = isInspecting && this.player !== null ? [this.player.position] : undefined;
         const visibleZombies: string[] = [];
         for (const [id, marker] of this.zombieMarkers) {
-            const isVisible = this.canSee({
+            const position = {
                 xMeters: (marker.root.x - 480) / pixelsPerMeter,
                 yMeters: (marker.root.y - 270) / pixelsPerMeter,
-            });
+            };
+            const isVisible = this.canSee(position);
             marker.root.setVisible(isVisible);
-            if (isVisible) visibleZombies.push(id);
+            if (isVisible) {
+                visibleZombies.push(id);
+                occupants?.push(position);
+            }
         }
         for (const marker of this.otherMarkers.values())
             marker.root.setVisible(
@@ -499,6 +547,13 @@ export class BootScene extends Scene {
         for (const [id, marker] of this.corpseMarkers) marker.setVisible(corpseIds.has(id));
         const isGroundVisible = this.groundItem !== null && this.canSee(this.groundItem.position);
         this.itemMarker?.setVisible(isGroundVisible);
+        if (occupants !== undefined) {
+            for (const corpse of visibleCorpses) occupants.push(corpse.position);
+            if (isGroundVisible && this.groundItem !== null)
+                occupants.push(this.groundItem.position);
+        }
+
+        this.updateBaseSite(occupants);
         const canvas = this.game.canvas;
         const crop = this.gardenCrop;
         const isBushVisible = crop !== undefined && this.canSee(garden.position);
@@ -536,6 +591,7 @@ export class BootScene extends Scene {
         canvas.dataset['groundItemVisible'] = String(isGroundVisible);
         const isStorageVisible = this.storage !== null && this.canSee(this.storage.position);
         const signature = JSON.stringify([
+            this.previewStatus,
             isGroundVisible,
             isStorageVisible,
             isPileVisible,

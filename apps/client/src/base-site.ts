@@ -1,0 +1,199 @@
+import {
+    type BaseSite,
+    baseSites,
+    foundation,
+    itemDefinitions,
+    pickupSettings,
+} from '@zombi-survive/content';
+import type { WorldPosition } from '@zombi-survive/domain';
+import { overlapsObstacle } from '@zombi-survive/simulation';
+import type { GameObjects, Scene } from 'phaser';
+
+import { isWithinPickupRange } from './nearby-loot.js';
+
+const { widthMeters, heightMeters, planks } = foundation;
+const weightGrams = planks * itemDefinitions.plank.weightGrams;
+export const foundationCost = `Основание ${String(widthMeters)} × ${String(heightMeters)} м · ${String(planks)} доски (${String(weightGrams)} г)`;
+
+export const nearbyBaseSite = (position: WorldPosition): BaseSite | undefined =>
+    baseSites.find(site => isWithinPickupRange(position, site.position));
+
+// Inspect from the stake, then walk around the footprint without leaving the preview.
+export const isNearPlan = (site: BaseSite, position: WorldPosition): boolean => {
+    const { minXMeters, minYMeters } = site.floor;
+    const { xMeters, yMeters } = position;
+    const dx = Math.max(0, minXMeters - xMeters, xMeters - minXMeters - widthMeters);
+    const dy = Math.max(0, minYMeters - yMeters, yMeters - minYMeters - heightMeters);
+
+    return Math.hypot(dx, dy) <= pickupSettings.rangeMeters;
+};
+
+const colors = { free: 0x9fe5b0, occupied: 0xff876f, hidden: 0x89958d };
+const entranceLabels = { free: 'свободен', occupied: 'занят', hidden: 'вне обзора' };
+type Section = BaseSite['sections'][number];
+type Slot = { readonly section: Section; readonly state: keyof typeof colors };
+
+export const inspectSections = ({
+    site,
+    visibleOccupants,
+    canSee,
+}: {
+    readonly site: BaseSite;
+    readonly visibleOccupants: readonly WorldPosition[];
+    readonly canSee: (position: WorldPosition) => boolean;
+}): readonly Slot[] =>
+    site.sections.map(section => {
+        if (!canSee(section.position)) return { section, state: 'hidden' };
+
+        const isOccupied = visibleOccupants.some(position => overlapsObstacle(position, section));
+
+        return { section, state: isOccupied ? 'occupied' : 'free' };
+    });
+
+const describeSlots = (slots: readonly Slot[]): string => {
+    const entrance = slots.find(slot => slot.section.isEntrance);
+    const gate = entranceLabels[entrance?.state ?? 'hidden'];
+    const walls = slots.filter(slot => !slot.section.isEntrance);
+    const free = walls.filter(slot => slot.state === 'free').length;
+    const occupied = walls.filter(slot => slot.state === 'occupied').length;
+    const hidden = walls.length - free - occupied;
+    const unseen = hidden > 0 ? ` · вне обзора ${String(hidden)}` : '';
+
+    return `Вход ${gate} · Секции ━ свободно ${String(free)} · × занято ${String(occupied)}${unseen}`;
+};
+
+const badgeOffsets = { north: [0, -19], south: [0, 19], east: [19, 0], west: [-19, 0] } as const;
+const drawSlot = (
+    graphics: GameObjects.Graphics,
+    { section, state }: Slot,
+    scale: number,
+): void => {
+    const { xMeters, yMeters } = section.position;
+    const x = xMeters * scale;
+    const y = yMeters * scale;
+    const width = Math.round((section.maxXMeters - section.minXMeters) * scale) - 4;
+    const height = Math.round((section.maxYMeters - section.minYMeters) * scale) - 4;
+    const color = colors[state];
+    if (section.isEntrance) {
+        for (const edge of [x - width / 2 + 3, x + width / 2 - 3]) {
+            graphics
+                .lineStyle(3, color)
+                .lineBetween(edge - 5, y + 17, edge, y + 11)
+                .lineBetween(edge, y + 11, edge + 5, y + 17)
+                .lineBetween(edge, y + 11, edge, y + 27);
+        }
+    } else {
+        graphics
+            .fillStyle(0x10201e)
+            .fillRect(x - width / 2 - 2, y - height / 2 - 2, width + 4, height + 4)
+            .fillStyle(color, state === 'hidden' ? 0.4 : 1)
+            .fillRect(x - width / 2, y - height / 2, width, height);
+    }
+
+    if (state === 'occupied') {
+        const [dx, dy] = badgeOffsets[section.side];
+        const badgeX = x + dx;
+        const badgeY = y + dy;
+        graphics
+            .fillStyle(0x441d1a)
+            .fillRect(badgeX - 9, badgeY - 9, 18, 18)
+            .lineStyle(3, color)
+            .lineBetween(badgeX - 5, badgeY - 5, badgeX + 5, badgeY + 5)
+            .lineBetween(badgeX - 5, badgeY + 5, badgeX + 5, badgeY - 5);
+    }
+};
+
+export const createBaseSiteMarker = (
+    scene: Scene,
+    scale: number,
+): {
+    hide: () => void;
+    showStake: (site: BaseSite, player: WorldPosition) => void;
+    showPlan: (site: BaseSite, slots: readonly Slot[]) => string;
+} => {
+    const drawing = scene.add.graphics().setPosition(480, 270).setVisible(false);
+    const stake = scene.add
+        .graphics()
+        .fillStyle(0x17221c)
+        .fillEllipse(0, 7, 42, 10)
+        .fillStyle(0x714527)
+        .fillRect(-3, -15, 6, 24)
+        .fillStyle(0xc48b53)
+        .fillRect(-3, -15, 2, 24)
+        .fillStyle(0x261d16)
+        .fillRect(-18, -23, 36, 23)
+        .fillStyle(0x996238)
+        .fillRect(-16, -21, 32, 19)
+        .fillStyle(0xffdf98)
+        .fillTriangle(-11, -12, 0, -20, 11, -12)
+        .fillRect(-7, -12, 14, 8)
+        .fillStyle(0x503824)
+        .fillRect(-2, -10, 4, 6)
+        .setVisible(false);
+    const label = scene.add
+        .text(0, 0, '', {
+            fontFamily: 'monospace',
+            fontSize: '13px',
+            color: '#ffe2ac',
+            backgroundColor: '#19241d',
+        })
+        .setOrigin(0.5)
+        .setVisible(false);
+    let signature = '';
+    let summary = '';
+
+    return {
+        hide: () => {
+            stake.setVisible(false);
+            label.setVisible(false);
+            drawing.setVisible(false);
+        },
+        showStake: (site, player) => {
+            const x = 480 + site.position.xMeters * scale;
+            const y = 270 + site.position.yMeters * scale;
+            const title = isWithinPickupRange(player, site.position)
+                ? 'E · Осмотреть площадку'
+                : 'Участок под дом';
+            const offset = player.yMeters <= site.position.yMeters ? 28 : -37;
+            drawing.setVisible(false);
+            stake.setVisible(true).setPosition(x, y);
+            label
+                .setVisible(true)
+                .setText(title)
+                .setPosition(x, y + offset);
+        },
+        showPlan: (site, slots) => {
+            stake.setVisible(false);
+            drawing.setVisible(true);
+            label
+                .setVisible(true)
+                .setText('Вход')
+                .setPosition(
+                    480 + site.position.xMeters * scale,
+                    270 + site.position.yMeters * scale + 60,
+                );
+            const next = site.id + slots.map(slot => slot.state).join(',');
+            if (next !== signature) {
+                signature = next;
+                summary = describeSlots(slots);
+                const left = site.floor.minXMeters * scale;
+                const top = site.floor.minYMeters * scale;
+                const width = widthMeters * scale;
+                const height = heightMeters * scale;
+                drawing
+                    .clear()
+                    .fillStyle(0x307363, 0.52)
+                    .fillRect(left, top, width, height)
+                    .lineStyle(1, 0xb9f9da, 0.55)
+                    .strokeRect(left, top, width, height);
+                for (let y = top + scale / 2; y < top + height; y += scale / 2) {
+                    drawing.lineBetween(left, y, left + width, y);
+                }
+
+                for (const slot of slots) drawSlot(drawing, slot, scale);
+            }
+
+            return summary;
+        },
+    };
+};

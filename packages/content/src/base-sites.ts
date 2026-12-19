@@ -1,0 +1,74 @@
+import type { WorldPosition } from '@zombi-survive/domain';
+
+const span = 2;
+const thickness = 0.4;
+export const foundation = Object.freeze({
+    widthMeters: 3 * span,
+    heightMeters: 2 * span,
+    planks: 2,
+});
+
+// The survey stake marks the middle of the future south entrance.
+const planSite = ({
+    id,
+    name,
+    position,
+}: {
+    readonly id: string;
+    readonly name: string;
+    readonly position: WorldPosition;
+}) => {
+    const { xMeters, yMeters } = position;
+    const { widthMeters, heightMeters } = foundation;
+    const left = xMeters - widthMeters / 2;
+    const top = yMeters - heightMeters;
+    const section = (side: 'north' | 'south' | 'east' | 'west', index: number) => {
+        const isVertical = side === 'west' || side === 'east';
+        const offset = (index + 0.5) * span;
+        const edgeX = side === 'west' ? left : left + widthMeters;
+        const edgeY = side === 'north' ? top : yMeters;
+        const x = isVertical ? edgeX : left + offset;
+        const y = isVertical ? top + offset : edgeY;
+        const halfWidth = (isVertical ? thickness : span) / 2;
+        const halfHeight = (isVertical ? span : thickness) / 2;
+
+        return Object.freeze({
+            id: `${side}-${String(index)}`,
+            side,
+            isEntrance: side === 'south' && index === 1,
+            position: Object.freeze({ xMeters: x, yMeters: y }),
+            minXMeters: x - halfWidth,
+            maxXMeters: x + halfWidth,
+            minYMeters: y - halfHeight,
+            maxYMeters: y + halfHeight,
+        });
+    };
+
+    return Object.freeze({
+        id,
+        name,
+        position: Object.freeze(position),
+        floor: Object.freeze({ minXMeters: left, minYMeters: top, widthMeters, heightMeters }),
+        sections: Object.freeze([
+            ...[0, 1, 2].map(index => section('north', index)),
+            ...[0, 1, 2].map(index => section('south', index)),
+            ...[0, 1].map(index => section('east', index)),
+            ...[0, 1].map(index => section('west', index)),
+        ]),
+    });
+};
+
+export const baseSites = Object.freeze([
+    planSite({
+        id: 'sawmill-site',
+        name: 'Площадка у лесопилки',
+        position: { xMeters: -61, yMeters: 52 },
+    }),
+    planSite({
+        id: 'farmstead-site',
+        name: 'Площадка у хутора',
+        position: { xMeters: -48, yMeters: 139 },
+    }),
+] as const);
+
+export type BaseSite = (typeof baseSites)[number];

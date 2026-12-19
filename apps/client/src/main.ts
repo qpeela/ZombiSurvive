@@ -61,6 +61,7 @@ import {
 } from '@zombi-survive/simulation';
 import { AUTO, Game, Scale } from 'phaser';
 
+import { foundationCost, isNearPlan, nearbyBaseSite } from './base-site';
 import { BootScene } from './boot-scene';
 import { createCharacterHud } from './character-hud';
 import { createControlPanels } from './control-panels';
@@ -205,6 +206,11 @@ const worldContextPanel = document.querySelector<HTMLElement>('#world-context');
 const worldContextTarget = document.querySelector<HTMLElement>('#world-context-target');
 const worldContextAction = document.querySelector<HTMLButtonElement>('#world-context-action');
 const worldContextReason = document.querySelector<HTMLElement>('#world-context-reason');
+const previewPanel = document.querySelector<HTMLElement>('#base-preview');
+const previewTitle = document.querySelector<HTMLElement>('#base-title');
+const previewCost = document.querySelector<HTMLElement>('#base-cost');
+const previewAvailability = document.querySelector<HTMLElement>('#base-availability');
+const cancelPreview = document.querySelector<HTMLButtonElement>('#cancel-preview');
 const respawnButton = document.querySelector<HTMLButtonElement>('#respawn');
 const deathScreen = document.querySelector<HTMLElement>('#death-screen');
 
@@ -325,6 +331,11 @@ if (
     !worldContextTarget ||
     !worldContextAction ||
     !worldContextReason ||
+    !previewPanel ||
+    !previewTitle ||
+    !previewCost ||
+    !previewAvailability ||
+    !cancelPreview ||
     !respawnButton
 ) {
     throw new Error('Game UI is missing.');
@@ -398,6 +409,9 @@ const isAtHearth = (position: WorldPosition): boolean =>
 const isAtSpring = (position: WorldPosition): boolean =>
     lastMovement?.workshop !== undefined && isWithinPickupRange(position, forestSpring.position);
 const visitedPoint = (position: WorldPosition): string | null => {
+    const site = scene.hasSawmill ? nearbyBaseSite(position) : undefined;
+    if (site !== undefined) return site.id;
+
     if (isAtDeadwood(position)) return deadwood.id;
     if (isAtSawmill(position)) return sawmill.id;
     if (isAtSpring(position)) return forestSpring.id;
@@ -966,7 +980,36 @@ const updateNearby = (state: Parameters<typeof nearbyUi.update>[0]): void => {
     updateNearbyVisibility(hadFocus);
     lootDrag.sync();
 };
+const closePreview = (): boolean => {
+    if (scene.previewSite === undefined) return false;
+
+    scene.previewSite = undefined;
+    previewPanel.hidden = true;
+    if (document.activeElement === cancelPreview) container.focus({ preventScroll: true });
+
+    return true;
+};
+cancelPreview.addEventListener('click', closePreview);
+const plankCount = (): number => inventoryItems.filter(item => item.kind === 'plank').length;
+const updatePreview = (): void => {
+    const site = scene.previewSite;
+    if (site === undefined) return;
+
+    const isAvailable = lifeState === 'alive' && scene.hasSawmill;
+    if (!isAvailable || confirmedPosition === null || !isNearPlan(site, confirmedPosition)) {
+        closePreview();
+
+        return;
+    }
+
+    const cost = `${foundationCost} · В рюкзаке ${String(plankCount())}`;
+    if (previewCost.textContent !== cost) previewCost.textContent = cost;
+    if (previewAvailability.textContent !== scene.previewStatus) {
+        previewAvailability.textContent = scene.previewStatus;
+    }
+};
 const updatePickup = (): void => {
+    updatePreview();
     if (!hasPickupSnapshot || confirmedPosition === null) {
         updateNearby(null);
 
@@ -1019,8 +1062,7 @@ const updatePickup = (): void => {
     sawmillLabel.hidden =
         !isAtSawmill(position) || lifeState !== 'alive' || !scene.canSee(sawmill.position);
     if (!sawmillLabel.hidden) {
-        const count = inventoryItems.filter(item => item.kind === 'plank').length;
-        const message = `Лесопилка · E — ручная пила · Досок в рюкзаке: ${String(count)}`;
+        const message = `Лесопилка · E — ручная пила · Досок в рюкзаке: ${String(plankCount())}`;
         if (sawmillLabel.textContent !== message) sawmillLabel.textContent = message;
     }
 
@@ -1114,6 +1156,19 @@ const worldContext = createWorldContext({
         }
 
         if (scene.hasSawmill) {
+            const site = nearbyBaseSite(position);
+            if (site !== undefined && scene.previewSite === undefined) {
+                // In an exact tie with a body, E can inspect the stake, then open the body.
+                targets.unshift({
+                    kind: 'inspect-site',
+                    site,
+                    id: site.id,
+                    position: site.position,
+                    label: site.name,
+                    item: null,
+                });
+            }
+
             const itemId = firewoodId();
             targets.push({
                 kind: 'saw-firewood',
@@ -1261,6 +1316,11 @@ const worldContext = createWorldContext({
         else if (kind === 'chop-firewood') {
             if (hands?.kind === 'axe')
                 connection.chopFirewood({ itemId: hands.itemId, readyAtWorldMs: Number(id) });
+        } else if (kind === 'inspect-site') {
+            scene.previewSite = source.site;
+            previewTitle.textContent = `${source.site.name} · Один дом на мир`;
+            previewPanel.hidden = false;
+            updatePreview();
         } else if (kind === 'saw-firewood') {
             if (source.itemId !== undefined) connection.sawFirewood(source.itemId);
         } else if (kind === 'harvest-potato') {
@@ -1382,8 +1442,9 @@ const controlPanels = createControlPanels({
         { element: settingsPanel, button: settingsToggle },
         { element: helpPanel, button: helpToggle },
     ],
-    protectedRegions: [nearbyPanel, worldContextPanel],
-    dismissOverlay: worldContext.close,
+    protectedRegions: [nearbyPanel, worldContextPanel, previewPanel],
+    dismissOverlay: () =>
+        worldContext.close() || (!controlScroll.contains(document.activeElement) && closePreview()),
     resetInput: input.reset,
 });
 scene.onVisibilityChange = controlPanels.preserveFocus(updatePickup);
@@ -1454,6 +1515,7 @@ const connection = createWorldConnection(
         updateRestHud();
         lifeState = null;
         worldContext.close();
+        closePreview();
         scene.setAlive(false);
         lifeRevision = null;
         lastMovement = null;
@@ -1631,6 +1693,7 @@ const connection = createWorldConnection(
     controlPanels.preserveFocus(snapshot => {
         const nextLife = snapshot.lifeRevision ?? 0;
         if (lifeRevision !== null && nextLife !== lifeRevision) {
+            closePreview();
             input.reset();
             prediction.reset();
             if (lastMovement !== null) prediction.accept(lastMovement, performance.now());
@@ -1747,6 +1810,7 @@ const onConnect = (): void => {
         });
 };
 const onPageHide = (): void => {
+    closePreview();
     isPageActive = false;
     connectAttempt++;
     session.cancel();
@@ -1907,6 +1971,7 @@ if (import.meta.hot) {
         profileUi.dispose();
         inventoryUi.dispose();
         worldContext.dispose();
+        cancelPreview.removeEventListener('click', closePreview);
         lootDrag.dispose();
         nearbyUi.dispose();
         nearbyAnchor.remove();
