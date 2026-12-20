@@ -11,11 +11,12 @@ export const hour = 3_600_000;
 export const startSurvival = async (
     page,
     path,
-    { held = false, wound = false, fast = false } = {},
+    { held = false, wound = false, fast = false, stepped = false } = {},
 ) => {
     const origin = 'http://127.0.0.1:3178';
     const env = { ...process.env, PORT: '3178', CLIENT_ORIGIN: origin, WORLD_SAVE_PATH: path };
-    env.SURVIVAL_HELD = held ? '1' : '0';
+    env.SURVIVAL_HELD = held || stepped ? '1' : '0';
+    env.SURVIVAL_STEPPED = stepped ? '1' : '0';
     env.SURVIVAL_FAST = fast ? '1' : '0';
     env.SURVIVAL_WOUND = wound ? '1' : '0';
     delete env.COOP_HOST;
@@ -70,7 +71,25 @@ export const startSurvival = async (
         expect(clock.type).toBe('clock');
         return clock;
     };
-    return { stop, until, hold };
+    const advance = async ({ ticks = 1, after, target } = {}) => {
+        const before = Number(await page.locator('#world-time').getAttribute('data-world-ms'));
+        const worldTimeMs = before + ticks * 3000;
+        child.send({ type: 'until', worldTimeMs, after, target });
+        if (target) {
+            // The tick budget is a ceiling. Finish when the browser confirms arrival.
+            await page.waitForFunction(({ xMeters, yMeters }) => {
+                const status = globalThis.document.querySelector('#connection-status').dataset;
+                return Math.hypot(status.xMeters - xMeters, status.yMeters - yMeters) < 1e-6;
+            }, target);
+            return;
+        }
+        await page.waitForFunction(
+            time =>
+                globalThis.document.querySelector('#world-time').dataset.worldMs === String(time),
+            worldTimeMs,
+        );
+    };
+    return { stop, until, hold, advance };
 };
 
 export const walk = async (page, ...waypoints) => {

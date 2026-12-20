@@ -1,23 +1,40 @@
 import { LocalWorldRoom } from '../../apps/server/dist/local-world-room.js';
 
+const distance = (a, b) => Math.hypot(a.xMeters - b.xMeters, a.yMeters - b.yMeters);
+
 // Run the real fixed steps, including combat, weather and deferred SQLite commits.
 // During long stationary waits only the last tick needs to reach the renderer.
 const onCreate = LocalWorldRoom.prototype.onCreate;
 LocalWorldRoom.prototype.onCreate = function (options) {
+    // IPC and the browser socket can arrive in either order. For step-by-step routes
+    // wait for the real command to reach its normal handler before advancing the clock.
+    const received = new Map();
+    let resume;
+    if (process.env.SURVIVAL_STEPPED === '1') {
+        const register = this.onMessage.bind(this);
+        this.onMessage = (type, handle) =>
+            register(type, (client, value) => {
+                const result = handle(client, value);
+                received.set(type, value);
+                resume?.();
+                return result;
+            });
+    }
     const setTimestep = this.setTimestep;
     this.setTimestep = (update, interval) => {
         let held = process.env.SURVIVAL_HELD === '1';
         let untilMs = null;
-        const fastForward = () => {
+        const fastForward = done => {
             if (this.isStopping || untilMs === null) return;
             for (let count = 0; count < 120 && this.pendingStep === null; count++) {
                 if (this.worldTimeMs >= untilMs) {
                     untilMs = null;
+                    done();
                     return;
                 }
                 update(interval);
             }
-            setImmediate(fastForward);
+            setImmediate(fastForward, done);
         };
         process.on('message', message => {
             if (message?.type === 'hold') {
@@ -35,8 +52,27 @@ LocalWorldRoom.prototype.onCreate = function (options) {
                 this.clients.length !== 1
             )
                 throw new Error('Invalid survival wait');
-            untilMs = message.worldTimeMs;
-            fastForward();
+            const { after, target, worldTimeMs } = message;
+            const advance = () => {
+                if (after && !received.has(after)) return;
+                if (target && distance(received.get(after).target, target) >= 1e-6) return;
+
+                resume = undefined;
+                received.clear();
+                // One browser target lasts ten ticks. Wait for a real renewal over
+                // the socket instead of polling the DOM after each batch.
+                untilMs = target
+                    ? Math.min(this.worldTimeMs + 10 * 3000, worldTimeMs)
+                    : worldTimeMs;
+                fastForward(() => {
+                    if (!target || this.worldTimeMs >= worldTimeMs) return;
+                    if (distance(this.movement.soloPosition(), target) < 1e-6) return;
+                    resume = advance;
+                    resume();
+                });
+            };
+            resume = advance;
+            resume();
         });
         const onJoin = this.onJoin.bind(this);
         this.onJoin = (client, ...args) => {
@@ -62,6 +98,7 @@ LocalWorldRoom.prototype.onCreate = function (options) {
         return result;
     } finally {
         delete this.setTimestep;
+        if (process.env.SURVIVAL_STEPPED === '1') delete this.onMessage;
     }
 };
 await import('../../apps/server/dist/main.js');
