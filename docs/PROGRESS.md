@@ -2,9 +2,13 @@
 
 Обновлено: 20 декабря 2026 года.
 
+- T151 «Указатели к пожарной вышке» — READY. T135 и T132 слиты.
+  Проверить оба подхода, ночное чтение с фонарём и карту при посещении.
+  После T151 очередь на паузе. Кооператив PAUSED.
+
 - T150 «Ночёвка, оборона и возвращение на базу» — [PR #169](https://github.com/qpeela/ZombiSurvive/pull/169).
-  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/169/checks) — CI_PENDING,
-  после успеха — IN_REVIEW, после слияния в main — DONE.
+  [Quality](https://github.com/qpeela/ZombiSurvive/actions/runs/50595327221) прошёл на 787e05a,
+  PR слит в main (1175dfa) — DONE.
   Версия остаётся 0.23.0. Изменились только тесты и документация.
   [Два прохода в Chromium](HOME_ACCEPTANCE.md) начинаются с обычным
   снаряжением в разных мирах. На каждый проход приходится один файл
