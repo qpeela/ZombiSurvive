@@ -1,8 +1,9 @@
 import { garden } from '@zombi-survive/content';
-import type { ItemLocation } from '@zombi-survive/domain';
+import type { CropGrowth, ItemLocation } from '@zombi-survive/domain';
 
 import { playerInventory } from './equipment.ts';
 import { findInventorySpace } from './inventory.ts';
+import { findRainBottle } from './water.ts';
 
 type PlotInput = {
     readonly locations: readonly ItemLocation[];
@@ -25,13 +26,13 @@ export const startTomatoRegrowth = (plantedAtWorldMs: number): Plot => ({
 });
 
 // Only completed wet intervals are stored. No chunk ticks or wall clock are needed.
-const growthMs = (plot: Plot, worldTimeMs: number): number => {
+export const growthMs = (plot: CropGrowth, worldTimeMs: number): number => {
     if (plot.wateredAtWorldMs === undefined) return 0;
     const elapsed = Math.max(0, worldTimeMs - plot.wateredAtWorldMs);
     return (plot.grownMs ?? 0) + Math.min(garden.moistureMs, elapsed);
 };
 
-const cropStatus = (plot: Plot, worldTimeMs: number): CropStatus => {
+export const cropStatus = (plot: CropGrowth, worldTimeMs: number): CropStatus => {
     if (growthMs(plot, worldTimeMs) >= garden.maturityMs) return 'ready';
 
     const isWet =
@@ -75,46 +76,50 @@ export const plantSeeds = ({
     );
 };
 
-export const waterGarden = ({
-    locations,
-    playerId,
-    itemId,
-    worldTimeMs,
-    revision,
-    cropId = garden.seeds.itemId,
-}: PlotInput & {
-    readonly revision: number;
-    readonly cropId?: string;
-}): readonly ItemLocation[] => {
+type Watering = PlotInput & { readonly revision: number };
+
+export const planWatering = (
+    input: Watering & { readonly crop: CropGrowth },
+): {
+    readonly crop: CropGrowth;
+    readonly bottle: ItemLocation;
+    readonly empty: ItemLocation;
+} | null => {
+    const { crop, worldTimeMs, itemId, revision } = input;
+    if (worldTimeMs < crop.plantedAtWorldMs || cropStatus(crop, worldTimeMs) !== 'dry') return null;
+
+    const bottle = findRainBottle(input);
+    if (bottle === null) return null;
+
+    const grownMs = growthMs(crop, worldTimeMs);
+
+    return {
+        crop: {
+            plantedAtWorldMs: crop.plantedAtWorldMs,
+            wateredAtWorldMs: worldTimeMs,
+            ...(grownMs === 0 ? {} : { grownMs }),
+        },
+        bottle,
+        empty: {
+            ...bottle,
+            item: { kind: 'waterBottle', itemId, revision: revision + 1, servings: 0 },
+        },
+    };
+};
+
+export const waterGarden = (
+    input: Watering & { readonly cropId?: string },
+): readonly ItemLocation[] => {
+    const { locations, cropId = garden.seeds.itemId } = input;
     const plot = plantedTomato(locations);
     if (plot?.item.itemId !== cropId) return locations;
 
-    const isDry = cropStatus(plot, worldTimeMs) === 'dry';
-    const isStarted = worldTimeMs >= plot.plantedAtWorldMs;
-    if (!isDry || !isStarted) return locations;
+    const plan = planWatering({ ...input, crop: plot });
+    if (plan === null) return locations;
 
-    const bottle = locations.find(location => location.item.itemId === itemId);
-    if (bottle?.type !== 'container' || bottle.playerId !== playerId) return locations;
-
-    const water = bottle.item;
-    if (water.kind !== 'waterBottle' || water.servings !== 1 || water.isRainwater !== true)
-        return locations;
-    if (water.revision !== revision || !Number.isSafeInteger(revision + 1)) return locations;
-
-    return locations.map((location): ItemLocation => {
-        if (location === plot) {
-            const grownMs = growthMs(plot, worldTimeMs);
-            return {
-                ...plot,
-                wateredAtWorldMs: worldTimeMs,
-                ...(grownMs === 0 ? {} : { grownMs }),
-            };
-        }
-        if (location === bottle)
-            return {
-                ...bottle,
-                item: { kind: 'waterBottle', itemId, revision: revision + 1, servings: 0 },
-            };
+    return locations.map(location => {
+        if (location === plot) return { ...plot, ...plan.crop };
+        if (location === plan.bottle) return plan.empty;
 
         return location;
     });

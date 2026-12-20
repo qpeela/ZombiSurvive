@@ -33,7 +33,9 @@ const stonesLocation = (location: ItemLocation): Yard['stones'] => {
 
 /** Project the durable building locations into the small snapshot used for movement. */
 export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | undefined => {
-    const deck = locations.filter(location => location.type === 'foundation');
+    const deck = locations.filter(
+        location => location.type === 'foundation' || location.type === 'potato-bed',
+    );
     const siteId = deck[0]?.siteId;
     if (siteId === undefined || deck.length !== foundation.planks) return undefined;
     if (deck.some(plank => plank.siteId !== siteId)) return undefined;
@@ -86,6 +88,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         gate,
         health,
         hasRoof,
+        potatoBed: deck.find(row => row.type === 'potato-bed')?.potatoBed ?? null,
         hasBed: bedPlanks === baseBed.planks,
         yard: { hearthUntilWorldMs, stones: hearthUntilWorldMs === null ? stones : 'hearth' },
         chest,

@@ -17,6 +17,7 @@ import {
     workshopHearth,
     workshopWater,
 } from '@zombi-survive/content';
+import type { ItemLocation } from '@zombi-survive/domain';
 import {
     firearmVersion,
     inventoryVersion,
@@ -26,6 +27,7 @@ import {
 } from '@zombi-survive/protocol';
 import {
     harvestPotato,
+    installedWalls,
     playerInventory,
     sawFirewood,
     springBottle,
@@ -90,6 +92,7 @@ const openRoom = (store: SoloWorldStore) => {
             firewood?: boolean;
             planks?: boolean;
             yardHearth?: boolean;
+            potatoBed?: boolean;
             chest?: boolean;
             potato?: boolean;
             potatoStew?: boolean;
@@ -97,6 +100,7 @@ const openRoom = (store: SoloWorldStore) => {
             firewood: true,
             planks: true,
             yardHearth: true,
+            potatoBed: true,
             chest: true,
             potato: true,
             potatoStew: true,
@@ -720,6 +724,7 @@ test.each(
                             siteId,
                             hasRoof: false,
                             hasBed: false,
+                            potatoBed: null,
                             yard: { hearthUntilWorldMs: null, stones: 'pile' },
                             chest: null,
                             sectionIds: isGate ? [] : ['north-1'],
@@ -1846,6 +1851,7 @@ test.each([false, true])(
                             siteId,
                             hasRoof: false,
                             hasBed: false,
+                            potatoBed: null,
                             yard: { hearthUntilWorldMs: null, stones: 'pile' },
                             chest: null,
                             sectionIds: ['south-0'],
@@ -2733,6 +2739,175 @@ test.each(
                     },
                 ]);
             if (type === 'dismantle-base') expect(pile).toEqual([]);
+        }
+    } finally {
+        room.onDispose();
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
+
+test.each(
+    ['plant', 'water', 'harvest'].flatMap(kind =>
+        ['success', 'SQLite failure', 'death'].map(outcome => ({ kind, outcome })),
+    ),
+)('potato bed $kind shares one committed result across tabs ($outcome)', ({ kind, outcome }) => {
+    vi.useFakeTimers();
+    const folder = directory();
+    const path = join(folder, 'bed.sqlite');
+    const seed = new SoloWorldStore(path);
+    const { playerId } = seed.initialWorld;
+    const site = baseSites[1];
+    const { equipment } = repairStock(seed);
+    const hour = 3_600_000;
+    const worldTimeMs = 48 * hour;
+    const plantedAtWorldMs = 0;
+    const mature = { plantedAtWorldMs, wateredAtWorldMs: 30 * hour, grownMs: 30 * hour };
+    const crop = kind === 'water' ? { plantedAtWorldMs } : mature;
+    const potatoBed = kind === 'plant' ? 'empty' : crop;
+    const deck = { type: 'foundation' as const, siteId: site.id };
+    const [north, south] = farmstead.rows;
+    const deadline = worldTimeMs + farmstead.maturityMs;
+    const tuberId = (id: string) => `${id}:restock:${String(deadline)}`;
+    const stock = farmstead.rows.map(({ id }, column) => ({
+        type: 'container' as const,
+        playerId,
+        cell: { column, row: 0 },
+        item: { kind: 'potato' as const, itemId: tuberId(id), harvestedAtWorldMs: worldTimeMs },
+    }));
+    const water = chunkLootForKey('-1,0').map(item =>
+        item.itemId === workshopWater.item.itemId
+            ? {
+                  type: 'container' as const,
+                  playerId,
+                  cell: { column: 2, row: 0 },
+                  item: {
+                      kind: 'waterBottle' as const,
+                      itemId: item.itemId,
+                      servings: 1 as const,
+                      isRainwater: true as const,
+                      revision: 2,
+                  },
+              }
+            : initialChunkLootLocation(item),
+    );
+    const dying = outcome === 'death';
+    const failed = outcome === 'SQLite failure';
+    const initial: readonly ItemLocation[] = [
+        ...equipment,
+        ...stock,
+        ...water,
+        { type: 'potato-bed', siteId: site.id, item: fencePlank(3000, 1), potatoBed },
+        { ...deck, item: fencePlank(3000, 2) },
+    ];
+    seed.saveCombat(
+        dying ? { health: 1, bleedingTicks: 1, cooldownTicks: 0 } : seed.initialCombat,
+        initial,
+        site.potatoBed.position,
+        undefined,
+        undefined,
+        undefined,
+        {
+            worldTimeMs,
+            restocks: new Map([
+                [deadwood.id, 3000],
+                [north.id, deadline],
+                [south.id, deadline],
+            ]),
+        },
+    );
+    seed.close();
+    if (failed) {
+        const db = new DatabaseSync(path);
+        db.exec(
+            "CREATE TRIGGER reject_bed BEFORE UPDATE OF item_location ON solo_world BEGIN SELECT RAISE(ABORT, 'bed failure'); END",
+        );
+        db.close();
+    }
+    const store = new SoloWorldStore(path);
+    const { room, step, handlers, tab, snapshot, send, onSaveError } = openRoom(store);
+    try {
+        const first = tab('first');
+        const second = tab('second');
+        const before = snapshot(first);
+        const request = handlers.get('potato-bed');
+        const confirmCropAtWorldMs = kind === 'plant' ? worldTimeMs + 3000 : 0;
+        const command = (id: string) => ({
+            type: 'potato-bed',
+            protocolVersion,
+            inventoryVersion,
+            siteId: site.id,
+            baseRevision: before.baseRevision,
+            action: {
+                kind,
+                itemId: kind === 'plant' ? tuberId(id) : workshopWater.item.itemId,
+                revision: 2,
+            },
+        });
+        request?.(first, command(north.id));
+        request?.(second, command(south.id));
+        step();
+        expect(send).not.toHaveBeenCalled();
+        expect(snapshot(second).items).toEqual(before.items);
+        vi.advanceTimersByTime(1);
+        if (failed) {
+            expect(onSaveError).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'bed failure' }),
+            );
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(first).items).toEqual(before.items);
+        } else if (!dying) {
+            expect(onSaveError).not.toHaveBeenCalled();
+            const after = snapshot(first);
+            expect(after.baseRevision).toBe(worldTimeMs + 3000);
+            expect(after.items).toEqual(snapshot(second).items);
+            request?.(first, command(north.id));
+            handlers.get('dismantle-base')?.(second, {
+                type: 'dismantle-base',
+                protocolVersion,
+                inventoryVersion,
+                siteId: site.id,
+                sectionId: 'potato-bed',
+                baseRevision: before.baseRevision,
+                ...(kind === 'harvest' ? {} : { confirmCropAtWorldMs }),
+            });
+            step();
+            vi.advanceTimersByTime(1);
+            expect(snapshot(first).items).toEqual(after.items);
+            expect(snapshot(second).baseRevision).toBe(after.baseRevision);
+        }
+        store.close();
+        const restored = new SoloWorldStore(path);
+        restored.close();
+        const locations = restored.initialItemLocations;
+        const bed = installedWalls(locations)?.potatoBed;
+        const potatoes = locations.filter(row => row.item.kind === 'potato');
+        const bottle = locations.find(row => row.item.kind === 'waterBottle');
+        expect(restored.initialLootRestocks.get(north.id)).toBe(deadline);
+        if (failed) {
+            expect(locations).toEqual(initial);
+        } else if (dying) {
+            expect(bed).toEqual(potatoBed);
+            expect(potatoes.map(row => row.type)).toEqual(['corpse', 'corpse']);
+            expect(bottle?.type).toBe('corpse');
+            vi.setSystemTime(Date.now() + corpseSettings.lifetimeMs);
+            const expired = new SoloWorldStore(path);
+            expired.close();
+            expect(expired.initialCorpses).toEqual([]);
+            expect(expired.initialWorldTimeMs).toBe(restored.initialWorldTimeMs);
+            expect(installedWalls(expired.initialItemLocations)?.potatoBed).toEqual(potatoBed);
+        } else if (kind === 'plant') {
+            expect(bed).toEqual({ plantedAtWorldMs: worldTimeMs + 3000 });
+            expect(potatoes.map(row => row.type)).toEqual(['consumed', 'container']);
+        } else if (kind === 'water') {
+            expect(bed).toMatchObject({ plantedAtWorldMs, wateredAtWorldMs: worldTimeMs + 3000 });
+            expect(bottle?.item).toMatchObject({ servings: 0, revision: 3 });
+        } else {
+            expect(bed).toBe('empty');
+            expect(potatoes).toHaveLength(4);
+            expect(
+                playerInventory(locations, playerId).filter(item => item.kind === 'potato'),
+            ).toHaveLength(4);
         }
     } finally {
         room.onDispose();

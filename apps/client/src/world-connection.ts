@@ -47,6 +47,7 @@ import {
     type MovementSnapshot,
     type MovementTargetCommand,
     type PickupSnapshot,
+    type PotatoBedCommand,
     type PrepareWaterCommand,
     type ProfileResult,
     type ProfileSnapshot,
@@ -147,6 +148,9 @@ export const createWorldConnection = (
         target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
     ) => void;
     buildRoof: (target: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    changePotatoBed: (
+        target: Omit<PotatoBedCommand, 'protocolVersion' | 'inventoryVersion'>,
+    ) => void;
     changeYardHearth: (
         target: Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>,
     ) => void;
@@ -257,6 +261,7 @@ export const createWorldConnection = (
                     firewood: true,
                     planks: true,
                     yardHearth: true,
+                    potatoBed: true,
                     chest: true,
                     potato: true,
                     potatoStew: true,
@@ -711,6 +716,7 @@ export const createWorldConnection = (
             | Omit<ChopFirewoodCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<PotatoBedCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -890,6 +896,7 @@ export const createWorldConnection = (
         repairFence: useInventoryItem,
         buildRoof: useInventoryItem,
         buildBed: useInventoryItem,
+        changePotatoBed: useInventoryItem,
         changeYardHearth: useInventoryItem,
         buildChest: useInventoryItem,
         transferChestItem: useInventoryItem,

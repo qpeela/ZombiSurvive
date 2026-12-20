@@ -1,3 +1,4 @@
+import type { PotatoBed } from './crop.ts';
 import type { ChestSlot } from './inventory.ts';
 
 export type BaseSleepThreat = 'roof' | 'perimeter' | 'gate';
@@ -9,6 +10,8 @@ export type BaseWalls = {
     readonly hasRoof?: boolean;
     /** Absent on older hosts. The bed stays on the deck even without a roof. */
     readonly hasBed?: boolean;
+    /** Absent on older hosts. Null before the plot is prepared. */
+    readonly potatoBed?: PotatoBed | null;
     /** Absent on older hosts. Null means an empty fire pit, zero an unlit installation. */
     readonly yard?: {
         readonly hearthUntilWorldMs: number | null;

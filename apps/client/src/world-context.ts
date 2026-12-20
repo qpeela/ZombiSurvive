@@ -17,10 +17,12 @@ import {
     roofCost,
 } from './base-site';
 import type { LootSource } from './loot-highlight';
+import type { PotatoBedTarget } from './potato-bed';
 import type { YardAction } from './yard-hearth';
 
 export type WorldContextSource =
     | (LootSource & { readonly dismantling?: Dismantling | undefined })
+    | Omit<PotatoBedTarget, 'position' | 'label'>
     | YardAction
     | (BedAction & { readonly id: string })
     | {
@@ -172,6 +174,7 @@ export const createWorldContext = ({
     secondary.after(roof, dismantle);
     let displayedRevision: number | undefined;
     let pressedRevision: number | undefined;
+    let isConfirmingLoss = false;
     let selected: WorldContextSource | null = null;
     const readSelected = (): Target | undefined =>
         getTargets().find(target => target.kind === selected?.kind && target.id === selected.id);
@@ -181,14 +184,18 @@ export const createWorldContext = ({
 
         const hadFocus = panel.contains(document.activeElement);
         selected = null;
+        isConfirmingLoss = false;
         panel.hidden = true;
         if (hadFocus) playfield.focus({ preventScroll: true });
 
         return true;
     };
     const render = (target: Target): void => {
-        if (title.textContent !== target.label) title.textContent = target.label;
-        let label = actionLabels[target.kind];
+        const heading = isConfirmingLoss ? 'Убрать грядку вместе с посадкой?' : target.label;
+        if (title.textContent !== heading) title.textContent = heading;
+
+        let label = target.kind === 'potato-bed' ? target.actionLabel : actionLabels[target.kind];
+        if (isConfirmingLoss) label = 'Подтвердить потерю посадки';
         if (target.kind === 'storage' && target.id === fridge.id) label = 'Открыть холодильник';
         if (target.kind === 'storage' && target.id === supplyChest.id) label = 'Открыть сундук';
         if (action.textContent !== label) action.textContent = label;
@@ -214,17 +221,20 @@ export const createWorldContext = ({
         displayedRevision = assembly?.command.baseRevision ?? removal?.command.baseRevision;
         dismantle.hidden = removal === undefined;
         dismantle.disabled = removal?.disabled ?? true;
-        if (removal !== undefined && dismantle.textContent !== removal.label)
-            dismantle.textContent = removal.label;
+        const removalLabel = isConfirmingLoss ? 'Отмена' : removal?.label;
+        if (removalLabel !== undefined && dismantle.textContent !== removalLabel)
+            dismantle.textContent = removalLabel;
 
         const repairReason = repair === null ? 'Для починки нужна 1 доска в рюкзаке.' : '';
-        const message = [primaryReason, repairReason, assembly?.reason, removal?.reason]
+        const details = [primaryReason, repairReason, assembly?.reason, removal?.reason]
             .filter(Boolean)
             .join(' ');
+        const message = isConfirmingLoss ? 'Клубень и урожай будут потеряны.' : details;
         if (reason.textContent !== message) reason.textContent = message;
         reason.hidden = message === '';
-        if (target.reason !== null && document.activeElement === action) panel.focus();
-        action.disabled = target.reason !== null;
+        const isDisabled = !isConfirmingLoss && target.reason !== null;
+        if (isDisabled && document.activeElement === action) panel.focus();
+        action.disabled = isDisabled;
         panel.hidden = false;
 
         const field = playfield.getBoundingClientRect();
@@ -235,7 +245,19 @@ export const createWorldContext = ({
     };
     const takeAction = (): void => {
         const target = readSelected();
-        if (target === undefined || target.reason !== null) return;
+        if (target === undefined) return;
+        if (isConfirmingLoss) {
+            if (target.kind !== 'potato-bed') return;
+
+            const command = target.dismantling?.command;
+            if (command?.confirmCropAtWorldMs === undefined) return;
+
+            close();
+            onDismantle(command);
+            return;
+        }
+
+        if (target.reason !== null) return;
 
         const waitsForConfirmation =
             target.kind === 'close-door' ||
@@ -290,6 +312,18 @@ export const createWorldContext = ({
         const { dismantling } = target;
         if (dismantling?.command.baseRevision !== expectedRevision || dismantling.disabled) return;
 
+        if (isConfirmingLoss) {
+            close();
+            return;
+        }
+
+        if (dismantling.command.confirmCropAtWorldMs !== undefined) {
+            isConfirmingLoss = true;
+            render(target);
+            dismantle.focus({ preventScroll: true });
+            return;
+        }
+
         onDismantle(dismantling.command);
     };
     roof.addEventListener('click', onBaseWork);
@@ -320,6 +354,7 @@ export const createWorldContext = ({
                 );
             if (target === undefined) return;
 
+            isConfirmingLoss = false;
             selected = target;
             render(target);
             (action.disabled ? panel : action).focus({ preventScroll: true });

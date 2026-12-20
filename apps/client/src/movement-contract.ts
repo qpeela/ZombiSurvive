@@ -58,6 +58,14 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
         return null;
     }
 
+    const bed = value.baseWalls?.potatoBed;
+    const hasCrop = bed !== undefined && bed !== null && bed !== 'empty';
+    if (hasCrop) {
+        const lastChange = bed.wateredAtWorldMs ?? bed.plantedAtWorldMs;
+        if (value.worldTimeMs === undefined || lastChange > value.worldTimeMs) return null;
+    }
+
+    const potatoBed = hasCrop ? { ...bed } : bed;
     const gate = value.baseWalls?.gate;
     const gateState = gate === null || gate === undefined ? gate : { ...gate };
     const health = value.baseWalls?.health;
@@ -87,6 +95,7 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                   baseWalls: {
                       siteId: value.baseWalls.siteId,
                       sectionIds: [...value.baseWalls.sectionIds],
+                      ...(potatoBed === undefined ? {} : { potatoBed }),
                       ...(value.baseWalls.yard === undefined
                           ? {}
                           : { yard: { ...value.baseWalls.yard } }),

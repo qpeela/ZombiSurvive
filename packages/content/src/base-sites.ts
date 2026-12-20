@@ -4,6 +4,7 @@ const span = 2;
 const thickness = 0.4;
 export const fenceSettings = Object.freeze({ maxHealth: 4, hitIntervalTicks: 20 });
 export const roofSettings = Object.freeze({ planks: 2 });
+export const potatoBedSources = Object.freeze(['potato-bed-1', 'potato-bed-2']);
 export const baseBed = Object.freeze({ planks: 2 });
 export const supplyChest = Object.freeze({
     id: 'supply-chest',
@@ -83,6 +84,10 @@ const planSite = ({
             id: `${id}:hearth`,
             name: 'Очаг во дворе',
             position: Object.freeze({ xMeters: xMeters + span, yMeters: yMeters + 3.5 }),
+        }),
+        potatoBed: Object.freeze({
+            id: `${id}:potato-bed`,
+            position: Object.freeze({ xMeters: xMeters + 3 * span, yMeters: yMeters + 2.5 }),
         }),
         bedPosition: Object.freeze({ xMeters, yMeters: top + heightMeters / 2 }),
         chestSlots: Object.freeze([chestSlot('west'), chestSlot('east')] as const),
