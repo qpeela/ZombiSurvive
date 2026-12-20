@@ -33,12 +33,14 @@ export type WorldContextSource =
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
     | {
           readonly kind: 'inspect-wall';
+          readonly noiseRadiusMeters: number | undefined;
           readonly id: string;
           readonly repair: FenceRepair | null | undefined;
           readonly dismantling: Dismantling | undefined;
       }
     | {
           readonly kind: 'build-gate' | 'open-gate' | 'close-gate';
+          readonly noiseRadiusMeters: number | undefined;
           readonly roof: RoofAssembly | undefined;
           readonly repair: FenceRepair | null | undefined;
           readonly dismantling: Dismantling | undefined;
@@ -50,6 +52,7 @@ export type WorldContextSource =
       }
     | {
           readonly kind: 'build-wall';
+          readonly noiseRadiusMeters: number | undefined;
           readonly id: string;
           readonly siteId: string;
           readonly sectionId: string;
@@ -171,7 +174,10 @@ export const createWorldContext = ({
     roof.type = 'button';
     roof.textContent = roofCost;
     roof.hidden = true;
-    secondary.after(roof, dismantle);
+    const warning = document.createElement('span');
+    warning.id = 'fence-noise-warning';
+    warning.hidden = true;
+    secondary.after(warning, roof, dismantle);
     let displayedRevision: number | undefined;
     let pressedRevision: number | undefined;
     let isConfirmingLoss = false;
@@ -224,6 +230,23 @@ export const createWorldContext = ({
         const removalLabel = isConfirmingLoss ? 'Отмена' : removal?.label;
         if (removalLabel !== undefined && dismantle.textContent !== removalLabel)
             dismantle.textContent = removalLabel;
+
+        const isBuildingFence = target.kind === 'build-wall' || target.kind === 'build-gate';
+        const isNoisy = isBuildingFence || repair !== undefined;
+        const radius = 'noiseRadiusMeters' in target ? target.noiseRadiusMeters : undefined;
+        const work = isBuildingFence ? 'стройки' : 'починки';
+        const warningText =
+            isNoisy && radius !== undefined
+                ? `Шум ${work} привлечёт зомби в радиусе ${String(radius)}\u00a0м.`
+                : '';
+        if (warning.textContent !== warningText) {
+            warning.textContent = warningText;
+            warning.hidden = warningText === '';
+            action.removeAttribute('aria-describedby');
+            secondary.removeAttribute('aria-describedby');
+            const button = isBuildingFence ? action : secondary;
+            if (!warning.hidden) button.setAttribute('aria-describedby', warning.id);
+        }
 
         const repairReason = repair === null ? 'Для починки нужна 1 доска в рюкзаке.' : '';
         const details = [primaryReason, repairReason, assembly?.reason, removal?.reason]
@@ -369,6 +392,8 @@ export const createWorldContext = ({
         },
         dispose: () => {
             close();
+            warning.remove();
+            action.removeAttribute('aria-describedby');
             climb.removeEventListener('click', onClimb);
             climb.remove();
             roof.removeEventListener('click', onBaseWork);

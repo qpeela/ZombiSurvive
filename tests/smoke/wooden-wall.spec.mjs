@@ -53,6 +53,10 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
     seed.close();
     const canvas = page.locator('canvas');
     const northernZombie = /slow:-1,1:0,-24/;
+    const listener = async () =>
+        JSON.parse(await canvas.getAttribute('data-zombies')).find(zombie =>
+            northernZombie.test(zombie.zombieId),
+        );
     const reason = page.locator('#world-context-reason');
     const mass = page.locator('#inventory-message');
     const road = [37, 29, 19, 9, -1, -11, -21, -30, -35].map(y => [-54, y]);
@@ -70,6 +74,9 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         await use(page, north(-61));
         await expect(build(page)).toBeDisabled();
         await expect(reason).toContainText('Нужна 1 доска');
+        await expect(build(page)).toHaveAccessibleDescription(
+            'Шум стройки привлечёт зомби в радиусе 12 м.',
+        );
         await page.keyboard.press('Escape');
         await walk(page, [-51, 43], [-52, 37], [-54, 29]);
         await host.until(9);
@@ -88,6 +95,13 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         await page.keyboard.press('Escape');
         await walk(page, [-61, 49]);
         await expect(canvas).toHaveAttribute('data-visible-zombies', northernZombie);
+        await use(page, north(-61));
+        await expect(build(page)).toBeEnabled();
+        await expect(
+            page.getByText('Шум стройки привлечёт зомби в радиусе 12 м.'),
+        ).toBeInViewport();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#world-context')).toBeHidden();
         const second = await context.newPage();
         await second.goto(page.url());
         await expect(second.locator('canvas')).toHaveAttribute(
@@ -103,6 +117,10 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         }
         await page.screenshot({ path: testInfo.outputPath('section.png') });
         await host.hold(true);
+        expect(await listener()).toMatchObject({
+            targetPlayerId: null,
+            position: { xMeters: -64, yMeters: 40 },
+        });
         await Promise.all([build(page).click(), build(second).click()]);
         await host.hold(false);
         for (const tab of [page, second]) {
@@ -115,6 +133,11 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
             await expect(tab.locator('#world-context')).toBeHidden();
         }
         await second.close();
+        // Let the listener reach the wall before exposing the next construction site.
+        await expect.poll(listener, { timeout: 15000 }).toMatchObject({
+            targetPlayerId: null,
+            position: { xMeters: -61, yMeters: expect.closeTo(47.45) },
+        });
         await openInventory(page);
         await expect(mass).toContainText('1350 / 2000 г');
         await page.locator('#toggle-inventory').click();
@@ -122,6 +145,10 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         await use(page, north(-63));
         await build(page).click();
         await expect(canvas).toHaveAttribute('data-obstacles', /"id":"north-0"/);
+        await expect.poll(listener).toMatchObject({
+            targetPlayerId: null,
+            position: { xMeters: -63, yMeters: expect.closeTo(47.45) },
+        });
         await host.stop('SIGKILL');
         const saved = new SoloWorldStore(path);
         saved.close();
@@ -163,14 +190,15 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
         await page.screenshot({ path: testInfo.outputPath('edge.png') });
         await walk(page, [-62, 49]);
         await host.until(13);
-        const zombie = { xMeters: -64, yMeters: 40 };
+        const zombie = { xMeters: -63, yMeters: 47.45 };
         await aimWorld({ page, position: zombie });
         await page.locator('#game').press('l');
         await expect(canvas).toHaveAttribute('data-flashlight-on', 'true');
         await expect(canvas).toHaveAttribute('data-daylight-phase', 'night');
         await expect(canvas).toHaveAttribute('data-zombies', northernZombie);
         await expect(canvas).not.toHaveAttribute('data-visible-zombies', northernZombie);
-        await walk(page, [-59, 49], [-59, 47], [-61, 47]);
+        // Look around the end of the wall from outside the listener's sight range.
+        await walk(page, [-56, 49], [-56, 47]);
         await aimWorld({ page, position: zombie });
         await expect(canvas).toHaveAttribute('data-visible-zombies', northernZombie);
         await aimWorld({ page, position: mill.position });
@@ -187,8 +215,8 @@ test('saw two batches, wall the northern edge and walk around it after a crash',
             page,
             ...road.toReversed().slice(1),
             [-54, 44],
-            [-59, 47],
-            [-59, 50],
+            [-56, 47],
+            [-56, 50],
             [-61, 50],
             [-61, 53],
         );
@@ -266,6 +294,9 @@ test('build one gate, use both faces and come home through the open entrance aft
             );
             await use(tab, mill.position);
             await expect(install(tab)).toBeEnabled();
+            await expect(install(tab)).toHaveAccessibleDescription(
+                'Шум стройки привлечёт зомби в радиусе 12 м.',
+            );
         }
         await host.hold(true);
         await Promise.all([install(page).click(), install(second).click()]);

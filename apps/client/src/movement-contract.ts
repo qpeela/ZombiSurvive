@@ -69,6 +69,7 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
     const gate = value.baseWalls?.gate;
     const gateState = gate === null || gate === undefined ? gate : { ...gate };
     const health = value.baseWalls?.health;
+    const constructionNoiseRadiusMeters = value.baseWalls?.constructionNoiseRadiusMeters;
     const chest = value.baseWalls?.chest;
     if (chest && chest.count > supplyChest.capacity) return null;
     const chestState = chest === undefined || chest === null ? chest : { ...chest };
@@ -107,6 +108,9 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                           ? {}
                           : { hasRoof: value.baseWalls.hasRoof }),
                       ...(health === undefined ? {} : { health: { ...health } }),
+                      ...(constructionNoiseRadiusMeters === undefined
+                          ? {}
+                          : { constructionNoiseRadiusMeters }),
                       ...(damagedPlanks === undefined
                           ? {}
                           : { damagedPlanks: { ...damagedPlanks } }),

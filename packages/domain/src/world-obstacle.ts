@@ -21,6 +21,8 @@ export type BaseWalls = {
     readonly chest?: { readonly slot: ChestSlot; readonly count: number } | null;
     /** Installed section IDs and 'gate'. Absent on hosts without fence damage. */
     readonly health?: Readonly<Record<string, number>>;
+    /** Absent on hosts where installing and repairing the fence is silent. */
+    readonly constructionNoiseRadiusMeters?: number;
     /** Installed plank IDs by health key. Only damaged parts on repair-aware hosts. */
     readonly damagedPlanks?: Readonly<Record<string, string>>;
     /** Absent on legacy hosts, null on a deck with an empty entrance. */

@@ -1,18 +1,32 @@
-import { pistolSettings, workshopDoor } from '@zombi-survive/content';
+import { type BaseSite, fenceSettings, pistolSettings, workshopDoor } from '@zombi-survive/content';
 import type { WorldObstacle, WorldPosition, ZombieState } from '@zombi-survive/domain';
 
 import { doorFace } from './door-attack.ts';
+import { fenceApproach } from './fence-attack.ts';
 import { movementStepSeconds } from './movement.ts';
 import { moveZombieToward } from './zombie-movement.ts';
 import { distanceBetween } from './zombie-navigation.ts';
 
+type Section = BaseSite['sections'][number];
+
 export type NoiseSource =
-    { readonly kind: 'gunshot'; readonly origin: WorldPosition } | { readonly kind: 'door' };
+    | { readonly kind: 'gunshot'; readonly origin: WorldPosition }
+    | { readonly kind: 'door' }
+    | { readonly kind: 'construction'; readonly section: Section };
+
+const noiseSettings = { gunshot: pistolSettings, door: workshopDoor, construction: fenceSettings };
+
+const noiseOrigin = (source: NoiseSource): WorldPosition => {
+    if (source.kind === 'door') return workshopDoor.position;
+
+    return source.kind === 'construction' ? source.section.position : source.origin;
+};
 
 export type HeardNoise = {
     readonly position: WorldPosition;
     readonly expiresAtTick: number;
     readonly atDoor?: true;
+    readonly fenceSection?: Section;
 };
 
 type Hearing = {
@@ -29,8 +43,8 @@ export const hearNoise = ({
     readonly source: NoiseSource;
     readonly noiseTick: number;
 }): HeardNoise | null => {
-    const settings = source.kind === 'door' ? workshopDoor : pistolSettings;
-    const origin = source.kind === 'door' ? workshopDoor.position : source.origin;
+    const settings = noiseSettings[source.kind];
+    const origin = noiseOrigin(source);
     const expiresAtTick = noiseTick + settings.noiseInterestTicks;
     const current = noiseTick <= tick && expiresAtTick > tick;
     const inRange = distanceBetween(position, origin) <= settings.noiseRadiusMeters;
@@ -40,6 +54,7 @@ export const hearNoise = ({
         position: { ...origin },
         expiresAtTick,
         ...(source.kind === 'door' ? { atDoor: true } : {}),
+        ...(source.kind === 'construction' ? { fenceSection: source.section } : {}),
     };
 };
 
@@ -77,18 +92,33 @@ export const stepNoiseInvestigation = ({
 }): ZombieState => {
     if (stepSeconds !== movementStepSeconds)
         throw new RangeError('Zombie requires the fixed movement step.');
-    if (tick >= heard.expiresAtTick) return { ...zombie, targetPlayerId: null };
 
-    const atDoor = heard.atDoor === true;
-    return {
-        ...zombie,
-        targetPlayerId: null,
-        position: moveZombieToward({
-            position: zombie.position,
-            target: atDoor ? doorApproach(zombie.position) : heard.position,
-            ...(atDoor ? { stopRangeMeters: 0 } : {}),
-            obstacles,
-            stepSeconds,
-        }),
+    const { position, zombieId } = zombie;
+    const listener = { zombieId, targetPlayerId: null, position };
+    if (tick >= heard.expiresAtTick) return listener;
+
+    const movement = { position, obstacles, stepSeconds };
+    const approach = (target: WorldPosition) =>
+        moveZombieToward({ ...movement, target, stopRangeMeters: 0 });
+    if (heard.atDoor === true) return { ...listener, position: approach(doorApproach(position)) };
+
+    const section = heard.fenceSection;
+    const isStanding =
+        section !== undefined && obstacles.some(wall => wall.fenceSection?.id === section.id);
+    if (!isStanding)
+        return { ...listener, position: moveZombieToward({ ...movement, target: heard.position }) };
+
+    const face = fenceApproach(position, section);
+    const next = approach(face);
+    const isAtFace = distanceBetween(position, face) <= 1e-8;
+    const isMoving = distanceBetween(position, next) > 0;
+    if (isAtFace || isMoving) return { ...listener, position: next };
+
+    // The nearer face can be inside a sealed perimeter. Try the other side.
+    const opposite = {
+        xMeters: 2 * heard.position.xMeters - face.xMeters,
+        yMeters: 2 * heard.position.yMeters - face.yMeters,
     };
+
+    return { ...listener, position: approach(opposite) };
 };

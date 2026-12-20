@@ -39,6 +39,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { LocalWorldLootTimers } from '../../apps/server/src/local-world-loot-timers.ts';
 import { LocalWorldPickup } from '../../apps/server/src/local-world-pickup.ts';
 import { LocalWorldRoom } from '../../apps/server/src/local-world-room.ts';
+import { LocalWorldZombie } from '../../apps/server/src/local-world-zombie.ts';
 import {
     chunkLootForKey,
     initialChunkLootLocation,
@@ -677,6 +678,8 @@ test.each(
 
         let store = new SoloWorldStore(path);
         const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
+        const noise = vi.spyOn(LocalWorldZombie.prototype, 'hearConstruction');
+        const shot = vi.spyOn(LocalWorldZombie.prototype, 'hearShot');
         try {
             const client = tab('builder');
             const other = tab('other');
@@ -708,7 +711,16 @@ test.each(
             step();
             expect(send).not.toHaveBeenCalled();
             expect(snapshot(other).items).toContainEqual(first);
+            expect(noise).not.toHaveBeenCalled();
             vi.advanceTimersByTime(1);
+            expect(noise).toHaveBeenCalledTimes(failed ? 0 : 1);
+            if (!failed) {
+                expect(noise).toHaveBeenCalledWith(
+                    expect.objectContaining({ position: { xMeters: -48, yMeters: y } }),
+                );
+                expect(noise).toHaveBeenCalledBefore(shot);
+            }
+
             if (failed) {
                 expect(onSaveError).toHaveBeenCalledWith(
                     expect.objectContaining({ message: 'build failure' }),
@@ -728,6 +740,7 @@ test.each(
                             yard: { hearthUntilWorldMs: null, stones: 'pile' },
                             chest: null,
                             sectionIds: isGate ? [] : ['north-1'],
+                            constructionNoiseRadiusMeters: 12,
                             health: isGate ? { gate: 4 } : { 'north-1': 4 },
                             gate: isGate
                                 ? { itemId: first.itemId, isOpen: false, revision: 0 }
@@ -1501,6 +1514,7 @@ test.each(['success', 'SQLite failure', 'death'])(
 
         let store = new SoloWorldStore(path);
         const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
+        const noise = vi.spyOn(LocalWorldZombie.prototype, 'hearConstruction');
         const reload = () => {
             store.close();
             store = new SoloWorldStore(path);
@@ -1529,6 +1543,7 @@ test.each(['success', 'SQLite failure', 'death'])(
             expect(send).not.toHaveBeenCalled();
             expect(pack()).toEqual([first.item.itemId, second.item.itemId]);
             repair(other, second.item.itemId);
+            expect(noise).not.toHaveBeenCalled();
             vi.advanceTimersByTime(1);
             if (failed) {
                 expect(onSaveError).toHaveBeenCalledWith(
@@ -1549,6 +1564,10 @@ test.each(['success', 'SQLite failure', 'death'])(
                 expect(pack()).toEqual(isDying ? [] : [second.item.itemId]);
             }
 
+            expect(noise).toHaveBeenCalledTimes(outcome === 'success' ? 1 : 0);
+            if (outcome === 'success')
+                expect(noise).toHaveBeenCalledWith(expect.objectContaining({ id: wall.sectionId }));
+
             reload();
             expect(store.initialLootRestocks.get(deadwood.id)).toBe(deadline);
             const saved = () => store.initialItemLocations;
@@ -1568,7 +1587,15 @@ test.each(['success', 'SQLite failure', 'death'])(
                 return;
             }
 
-            expect(store.initialWorldTimeMs).toBe(failed ? startMs : startMs + 3000);
+            // The listener's first step toward the repair commits its position and the clock.
+            const listener = store.initialZombiePositions.get('slow:-1,2:24,0');
+            if (failed) expect(listener).toBeUndefined();
+            else {
+                expect(listener?.xMeters).toBeLessThan(-40);
+                expect(listener?.yMeters).toBeGreaterThan(128);
+            }
+
+            expect(store.initialWorldTimeMs).toBe(failed ? startMs : startMs + 6000);
             expect(saved()).toContainEqual(second);
             expect(saved()).toContainEqual(failed ? wall : { ...wall, item: first.item });
             expect(saved()).toContainEqual(failed ? first : { type: 'consumed', item });
@@ -1637,6 +1664,7 @@ test.each([
 
         let store = new SoloWorldStore(path);
         const { room, step, handlers, tab, send, snapshot, onSaveError } = openRoom(store);
+        const noise = vi.spyOn(LocalWorldZombie.prototype, 'hearConstruction');
         const movements = () =>
             send.mock.calls
                 .filter(([type]) => type === 'movement-snapshot')
@@ -1719,6 +1747,7 @@ test.each([
             step();
             expect(send).not.toHaveBeenCalled();
             vi.advanceTimersByTime(1);
+            expect(noise).not.toHaveBeenCalled();
             if (failure) {
                 expect(onSaveError).toHaveBeenCalledWith(
                     expect.objectContaining({ message: 'strike failure' }),
@@ -1855,6 +1884,7 @@ test.each([false, true])(
                             yard: { hearthUntilWorldMs: null, stones: 'pile' },
                             chest: null,
                             sectionIds: ['south-0'],
+                            constructionNoiseRadiusMeters: 12,
                             health: { 'south-0': 4, gate: 4 },
                             gate: { itemId: command.itemId, isOpen: false, revision: 2 },
                         },
@@ -2185,6 +2215,7 @@ test('reject old gate actions and stale dismantling even when the exact board is
     seed.close();
     const store = new SoloWorldStore(path);
     const { room, step, handlers, tab, snapshot, onSaveError } = openRoom(store);
+    const noise = vi.spyOn(LocalWorldZombie.prototype, 'hearConstruction');
     try {
         const builder = tab('builder');
         const legacy = tab('legacy', {});
@@ -2210,6 +2241,7 @@ test('reject old gate actions and stale dismantling even when the exact board is
         const before = revision();
         command('build-gate', before);
         const installed = revision();
+        command('build-gate', before);
         expect(installed).not.toBe(before);
         command('dismantle-base', installed, legacy);
         expect(revision()).toBe(installed);
@@ -2218,12 +2250,14 @@ test('reject old gate actions and stale dismantling even when the exact board is
         expect(removed).not.toBe(installed);
         command('build-gate', before);
         command('discard-plank', before);
+        expect(noise).toHaveBeenCalledTimes(1);
         expect(snapshot(builder).items.filter(item => item.kind === 'plank')).toHaveLength(2);
         command('build-gate', removed);
         const rebuilt = revision();
         expect(rebuilt).not.toBe(removed);
         command('open-gate', installed);
         command('dismantle-base', installed);
+        expect(noise).toHaveBeenCalledTimes(2);
         expect(revision()).toBe(rebuilt);
         expect(snapshot(builder).items.filter(item => item.kind === 'plank')).toHaveLength(1);
         expect(onSaveError).not.toHaveBeenCalled();

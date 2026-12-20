@@ -1,4 +1,9 @@
-import { combatSettings, initialZombie, zombieSettings } from '@zombi-survive/content';
+import {
+    type BaseSite,
+    combatSettings,
+    initialZombie,
+    zombieSettings,
+} from '@zombi-survive/content';
 import type { WorldChunk, WorldObstacle, WorldPosition, ZombieState } from '@zombi-survive/domain';
 import {
     type MovementSnapshot,
@@ -121,10 +126,16 @@ export class LocalWorldZombie {
         this.investigateNoise({ kind: 'door' }, this.tick);
     }
 
+    hearConstruction(section: BaseSite['sections'][number]): void {
+        this.investigateNoise({ kind: 'construction', section }, this.tick);
+    }
+
     private investigateNoise(source: NoiseSource, noiseTick: number): void {
         for (const zombie of this.zombies.values()) {
             if (!this.isLoaded(zombie.position)) continue;
-            if (source.kind === 'door' && zombie.targetPlayerId !== null) continue;
+
+            const isPursuing = zombie.targetPlayerId !== null;
+            if (isPursuing && source.kind !== 'gunshot') continue;
 
             const heard = hearNoise({
                 position: zombie.position,

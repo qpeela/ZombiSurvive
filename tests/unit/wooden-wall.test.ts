@@ -135,6 +135,7 @@ test('both faces are usable, but the host requires the exact plank, deck and ope
         potatoBed: null,
         yard: { hearthUntilWorldMs: null, stones: 'pile' },
         chest: null,
+        constructionNoiseRadiusMeters: 12,
         health: { 'north-1': 4 },
     });
     expect(buildWall({ ...options, player: snapshot(outside).player })).toEqual(placed);
@@ -463,6 +464,7 @@ test('one gate per deck costs the exact carried board, opening and closing need 
         potatoBed: null,
         yard: { hearthUntilWorldMs: null, stones: 'pile' },
         chest: null,
+        constructionNoiseRadiusMeters: 12,
         health: { gate: 4 },
     });
     expect(changeGate({ ...input, ...install, locations: placed, itemId: spare.item.itemId })).toBe(
