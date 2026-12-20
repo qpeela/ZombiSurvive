@@ -47,6 +47,7 @@ export const isPositionVisible = ({
     phase,
     weather,
     flashlight,
+    requiresFlashlight = false,
     obstacles = [],
 }: {
     readonly observer: WorldPosition | null;
@@ -55,6 +56,7 @@ export const isPositionVisible = ({
     readonly weather?: WorldWeather | null;
     readonly obstacles?: readonly WorldObstacle[];
     readonly flashlight?: { readonly angleRadians: number };
+    readonly requiresFlashlight?: boolean;
 }): boolean => {
     if (observer === null) return false;
 
@@ -68,14 +70,14 @@ export const isPositionVisible = ({
     const distance = Math.hypot(deltaX, deltaY);
     if (!Number.isFinite(distance)) return false;
 
-    if (distance > ambientMeters) {
+    if (requiresFlashlight || distance > ambientMeters) {
         if (flashlight === undefined || distance > flashlightMeters) return false;
 
         const isInBeam = isWithinFlashlightAngle({
             angleRadians: Math.atan2(deltaY, deltaX),
             facingAngleRadians: flashlight.angleRadians,
         });
-        if (!isInBeam) return false;
+        if (distance > 0 && !isInBeam) return false;
     }
 
     const direction =

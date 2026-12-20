@@ -2,6 +2,7 @@ import {
     baseSites,
     deadwood,
     farmstead,
+    fireTower,
     forestSpring,
     groceryStore,
     medicalOutpost,
@@ -40,23 +41,29 @@ const yards = baseSites.flatMap(({ id, stonePile, yardHearth, potatoBed }) => {
         { ...potatoBed, name: `Место для грядки ${where}` },
     ];
 });
-const pointSites = [deadwood, sawmill, workshopHearth, forestSpring, ...baseSites, ...yards].map(
-    site => ({
-        id: site.id,
-        name: site.name,
-        chunkX: chunkCoordinate(site.position.xMeters),
-        chunkY: chunkCoordinate(site.position.yMeters),
-        floor:
-            'floor' in site
-                ? site.floor
-                : {
-                      minXMeters: site.position.xMeters - pickupSettings.rangeMeters,
-                      minYMeters: site.position.yMeters - pickupSettings.rangeMeters,
-                      widthMeters: 2 * pickupSettings.rangeMeters,
-                      heightMeters: 2 * pickupSettings.rangeMeters,
-                  },
-    }),
-);
+const pointSites = [
+    deadwood,
+    sawmill,
+    workshopHearth,
+    forestSpring,
+    fireTower,
+    ...baseSites,
+    ...yards,
+].map(site => ({
+    id: site.id,
+    name: site.name,
+    chunkX: chunkCoordinate(site.position.xMeters),
+    chunkY: chunkCoordinate(site.position.yMeters),
+    floor:
+        'floor' in site
+            ? site.floor
+            : {
+                  minXMeters: site.position.xMeters - pickupSettings.rangeMeters,
+                  minYMeters: site.position.yMeters - pickupSettings.rangeMeters,
+                  widthMeters: 2 * pickupSettings.rangeMeters,
+                  heightMeters: 2 * pickupSettings.rangeMeters,
+              },
+}));
 const entrySites = [groceryStore, farmstead, ...residentialStreet, ...pointSites];
 const mapLandmarks = [...worldLandmarks, ...pointSites];
 const isInside = (
@@ -252,8 +259,8 @@ export const createVisitedMap = ({
                         continue;
                     }
 
+                    const right = x + floor.widthMeters * pixelsPerMeter + 4;
                     if (baseSites.some(site => site.id === landmark.id)) {
-                        const right = x + floor.widthMeters * pixelsPerMeter + 4;
                         const centerY = y + (floor.heightMeters * pixelsPerMeter) / 2;
                         context.strokeText('Участок', right, centerY + 3);
                         context.fillText('Участок', right, centerY + 3);
@@ -264,8 +271,13 @@ export const createVisitedMap = ({
                         landmark.id === 'east-home'
                             ? y + floor.heightMeters * pixelsPerMeter + 13
                             : labelTop;
-                    context.strokeText(landmark.name, x, labelY);
-                    context.fillText(landmark.name, x, labelY);
+                    // The next chunk is painted to the east, close to the lookout.
+                    const labelX =
+                        landmark.id === fireTower.id
+                            ? right - context.measureText(landmark.name).width
+                            : x;
+                    context.strokeText(landmark.name, labelX, labelY);
+                    context.fillText(landmark.name, labelX, labelY);
                 }
 
                 if (chunkX === medicalOutpost.chunkX && chunkY === medicalOutpost.chunkY) {

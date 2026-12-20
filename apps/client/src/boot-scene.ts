@@ -4,6 +4,7 @@ import {
     type DaylightPhase,
     deadwood,
     farmstead,
+    fireTower,
     forestSpring,
     garden,
     itemDisplayName,
@@ -41,6 +42,7 @@ import { GameObjects, type Input, Scene } from 'phaser';
 import { createBaseSiteMarker, inspectSections, nearestDeckPoint } from './base-site';
 import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
+import { createFireTowerMarkers } from './fire-tower';
 import { createSpringMarker } from './forest-spring';
 import { createHearthMarker, createStoneMarker } from './hearth-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
@@ -100,6 +102,7 @@ export class BootScene extends Scene {
     private readonly potatoMarkers = new Map<string, ReturnType<typeof createPotatoMarker>>();
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
+    private towerMarkers: ReturnType<typeof createFireTowerMarkers> | null = null;
     hasSawmill = false;
     foundationSiteId: PickupSnapshot['foundationSiteId'];
     baseWalls: BaseWalls | undefined;
@@ -138,6 +141,7 @@ export class BootScene extends Scene {
 
     create(): void {
         this.terrain = new WorldTerrain(this);
+        this.towerMarkers = createFireTowerMarkers(this, pixelsPerMeter);
         this.siteMarker = createBaseSiteMarker(this, pixelsPerMeter);
         this.tomatoMarker = createTomatoMarker(this);
         this.tomatoMarker.root.setPosition(
@@ -285,6 +289,9 @@ export class BootScene extends Scene {
             delete this.game.canvas.dataset['tomato'];
             this.deadwoodMarker = null;
             this.sawmillMarker = null;
+            this.towerMarkers = null;
+            delete this.game.canvas.dataset['towerSign'];
+            delete this.game.canvas.dataset['fireTowerVisible'];
             this.siteMarker = null;
             this.previewSite = undefined;
             delete this.game.canvas.dataset['baseSite'];
@@ -350,12 +357,13 @@ export class BootScene extends Scene {
         this.isFlashlightOn = isEnabled;
     }
 
-    canSee(position: WorldPosition): boolean {
+    canSee(position: WorldPosition, { requiresFlashlight = false } = {}): boolean {
         return isPositionVisible({
             observer: this.player?.position ?? null,
             target: position,
             phase: this.daylightPhase,
             weather: this.weather,
+            requiresFlashlight,
             obstacles: this.terrain?.obstacles ?? [],
             ...(this.isFlashlightOn && this.isAlive
                 ? { flashlight: { angleRadians: this.facingAngle } }
@@ -686,7 +694,32 @@ export class BootScene extends Scene {
         this.previewStatus = this.siteMarker.showPlan(site, slots);
     }
 
+    private updateFireTower(): void {
+        if (this.towerMarkers === null) return;
+
+        const { tower, signs } = this.towerMarkers;
+        const { dataset } = this.game.canvas;
+        tower.setVisible(this.canSee(fireTower.position));
+        const visibility = String(tower.visible);
+        if (dataset['fireTowerVisible'] !== visibility) dataset['fireTowerVisible'] = visibility;
+
+        const isNight = this.daylightPhase === 'night';
+        let arrow = '';
+        for (const { position, root, lettering } of signs) {
+            const isVisible = this.canSee(position);
+            root.setVisible(isVisible);
+            if (!isVisible) continue;
+
+            const canRead = !isNight || this.canSee(position, { requiresFlashlight: true });
+            lettering.setVisible(canRead);
+            if (canRead) arrow = position.arrow;
+        }
+
+        if (dataset['towerSign'] !== arrow) dataset['towerSign'] = arrow;
+    }
+
     private updateVisibility(): void {
+        this.updateFireTower();
         this.updateHearth();
         this.updatePotatoRows();
         this.updatePotatoBed();
