@@ -4,6 +4,20 @@ import { LocalWorldRoom } from '../../apps/server/dist/local-world-room.js';
 // During long stationary waits only the last tick needs to reach the renderer.
 const onCreate = LocalWorldRoom.prototype.onCreate;
 LocalWorldRoom.prototype.onCreate = function (options) {
+    // IPC and the browser socket can arrive in either order. For step-by-step routes
+    // wait for the real command to reach its normal handler before advancing the clock.
+    const received = new Map();
+    let resume;
+    if (process.env.SURVIVAL_STEPPED === '1') {
+        const register = this.onMessage.bind(this);
+        this.onMessage = (type, handle) =>
+            register(type, (client, value) => {
+                const result = handle(client, value);
+                received.set(type, value);
+                resume?.();
+                return result;
+            });
+    }
     const setTimestep = this.setTimestep;
     this.setTimestep = (update, interval) => {
         let held = process.env.SURVIVAL_HELD === '1';
@@ -35,8 +49,21 @@ LocalWorldRoom.prototype.onCreate = function (options) {
                 this.clients.length !== 1
             )
                 throw new Error('Invalid survival wait');
-            untilMs = message.worldTimeMs;
-            fastForward();
+            const { after, target } = message;
+            resume = () => {
+                if (after && !received.has(after)) return;
+                if (target) {
+                    const { xMeters, yMeters } = received.get(after).target;
+                    if (Math.hypot(xMeters - target.xMeters, yMeters - target.yMeters) > 0.1)
+                        return;
+                }
+
+                resume = undefined;
+                received.clear();
+                untilMs = message.worldTimeMs;
+                fastForward();
+            };
+            resume();
         });
         const onJoin = this.onJoin.bind(this);
         this.onJoin = (client, ...args) => {
@@ -62,6 +89,7 @@ LocalWorldRoom.prototype.onCreate = function (options) {
         return result;
     } finally {
         delete this.setTimestep;
+        if (process.env.SURVIVAL_STEPPED === '1') delete this.onMessage;
     }
 };
 await import('../../apps/server/dist/main.js');
