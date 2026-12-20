@@ -2,7 +2,9 @@
 
 Обновлено: 20 декабря 2026 года.
 
-- T149 «Шум стройки» — IN_PROGRESS, ветка `codex/t149-construction-noise`.
+- T149 «Шум стройки» — [PR #168](https://github.com/qpeela/ZombiSurvive/pull/168).
+  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/168/checks) — CI_PENDING,
+  после успеха — IN_REVIEW, после слияния в main — DONE.
   Версия 0.22.0 → 0.23.0 (minor). Новая механика совместима со старыми
   мирами и клиентом. В настройках собранной игры указана 0.23.0.
   Навести курсор на стену или калитку и нажать E. Под кнопкой установки
