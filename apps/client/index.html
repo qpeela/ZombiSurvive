@@ -187,6 +187,8 @@
                                 <kbd>M</kbd> открывает карту. Двигайте её мышью или стрелками,
                                 меняйте масштаб колесом или кнопками. Наведите перекрестие на
                                 посещённый участок, введите название и нажмите «Поставить метку».
+                                После укладки основания нажмите значок дома или кнопку «Дом», чтобы
+                                узнать направление и расстояние по прямой до входа.
                             </dd>
                         </dl>
                         <p class="caption"><kbd>Esc</kbd> закрывает справку.</p>
@@ -291,7 +293,26 @@
                             role="group"
                             aria-label="Рельеф посещённых участков"
                             aria-describedby="map-help"
-                        ></div>
+                        >
+                            <button
+                                id="map-home-pin"
+                                type="button"
+                                aria-label="Показать вход в дом"
+                                hidden
+                            >
+                                <svg
+                                    viewBox="0 0 12 12"
+                                    aria-hidden="true"
+                                    shape-rendering="crispEdges"
+                                >
+                                    <path fill="#0b100e" d="M0 5h2V3h2V1h4v2h2v2h2v3h-1v3H1V8H0z" />
+                                    <path
+                                        fill="currentColor"
+                                        d="M1 6h2V4h2V2h2v2h2v2h2v1h-1v3H7V7H5v3H2V7H1z"
+                                    />
+                                </svg>
+                            </button>
+                        </div>
                         <div class="map-actions">
                             <button id="map-zoom-in" type="button" aria-label="Увеличить карту">
                                 +
@@ -300,7 +321,9 @@
                                 −
                             </button>
                             <button id="map-center" type="button" disabled>К игроку</button>
+                            <button id="map-home" type="button" hidden>Дом</button>
                         </div>
+                        <p id="map-home-guide" aria-live="polite" hidden></p>
                         <p id="map-help" class="caption">
                             Перетащите карту или используйте стрелки. Колесо меняет масштаб. Жёлтая
                             точка — игрок.

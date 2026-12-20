@@ -685,8 +685,9 @@ button:focus-visible {
 }
 
 #map-viewport {
+    position: relative;
     height: 12rem;
-    overflow: hidden;
+    overflow: clip;
     background: #0b100e;
     cursor: grab;
     touch-action: none;
@@ -698,6 +699,36 @@ button:focus-visible {
 
 #map-viewport canvas {
     display: block;
+}
+
+#map-home-pin,
+#map-home,
+#map-home-guide {
+    color: #85efd2;
+}
+
+#map-home-pin {
+    position: absolute;
+    left: clamp(12px, var(--entrance-x), 100% - 12px);
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    transform: translate(-50%, calc(-100% - 6px));
+}
+
+#map-home-pin.below-entrance {
+    transform: translate(-50%, 6px);
+}
+
+#map-home-pin:hover,
+#map-home-pin:focus-visible {
+    color: #fff;
+}
+
+#map-home {
+    border-color: currentColor;
 }
 
 .map-actions {
