@@ -1,5 +1,7 @@
 import { LocalWorldRoom } from '../../apps/server/dist/local-world-room.js';
 
+const distance = (a, b) => Math.hypot(a.xMeters - b.xMeters, a.yMeters - b.yMeters);
+
 // Run the real fixed steps, including combat, weather and deferred SQLite commits.
 // During long stationary waits only the last tick needs to reach the renderer.
 const onCreate = LocalWorldRoom.prototype.onCreate;
@@ -22,16 +24,17 @@ LocalWorldRoom.prototype.onCreate = function (options) {
     this.setTimestep = (update, interval) => {
         let held = process.env.SURVIVAL_HELD === '1';
         let untilMs = null;
-        const fastForward = () => {
+        const fastForward = done => {
             if (this.isStopping || untilMs === null) return;
             for (let count = 0; count < 120 && this.pendingStep === null; count++) {
                 if (this.worldTimeMs >= untilMs) {
                     untilMs = null;
+                    done();
                     return;
                 }
                 update(interval);
             }
-            setImmediate(fastForward);
+            setImmediate(fastForward, done);
         };
         process.on('message', message => {
             if (message?.type === 'hold') {
@@ -49,20 +52,26 @@ LocalWorldRoom.prototype.onCreate = function (options) {
                 this.clients.length !== 1
             )
                 throw new Error('Invalid survival wait');
-            const { after, target } = message;
-            resume = () => {
+            const { after, target, worldTimeMs } = message;
+            const advance = () => {
                 if (after && !received.has(after)) return;
-                if (target) {
-                    const { xMeters, yMeters } = received.get(after).target;
-                    if (Math.hypot(xMeters - target.xMeters, yMeters - target.yMeters) > 0.1)
-                        return;
-                }
+                if (target && distance(received.get(after).target, target) >= 1e-6) return;
 
                 resume = undefined;
                 received.clear();
-                untilMs = message.worldTimeMs;
-                fastForward();
+                // One browser target lasts ten ticks. Wait for a real renewal over
+                // the socket instead of polling the DOM after each batch.
+                untilMs = target
+                    ? Math.min(this.worldTimeMs + 10 * 3000, worldTimeMs)
+                    : worldTimeMs;
+                fastForward(() => {
+                    if (!target || this.worldTimeMs >= worldTimeMs) return;
+                    if (distance(this.movement.soloPosition(), target) < 1e-6) return;
+                    resume = advance;
+                    resume();
+                });
             };
+            resume = advance;
             resume();
         });
         const onJoin = this.onJoin.bind(this);

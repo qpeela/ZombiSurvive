@@ -9,11 +9,11 @@ import {
 } from '@zombi-survive/content';
 
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
-import { baseControls, zombieStep } from '../fixtures/base-controls.mjs';
-import { openInventory } from '../fixtures/game-panels.mjs';
-import { hour, startSurvival } from '../fixtures/survival-route.mjs';
+import { baseControls } from './base-controls.mjs';
+import { openInventory } from './game-panels.mjs';
+import { hour, startSurvival } from './survival-route.mjs';
 
-const [mill, farm] = baseSites;
+export const [mill, farm] = baseSites;
 const wood = [-54, 29];
 const saw = [-51, 43];
 const lane = [52, 62, 72, 82, 92, 102, 112, 122, 132, 140].map(y => [-54, y]);
@@ -25,7 +25,7 @@ const workshop = [
     [-54, -10],
 ];
 const fromWorkshop = [0, 10, 20, 29].map(y => [-54, y]);
-const point = (site, dx, dy) => [site.position.xMeters + dx, site.position.yMeters + dy];
+export const point = (site, dx, dy) => [site.position.xMeters + dx, site.position.yMeters + dy];
 
 const start = async route => {
     const { page, host, button, walk, use } = route;
@@ -58,7 +58,7 @@ const chop = async route => {
 };
 
 const harvestIntervalHours = 8.25;
-const sawFourBoards = async (route, firstHour) => {
+export const sawFourBoards = async (route, firstHour) => {
     const { host, walk, act } = route;
 
     for (const time of [firstHour, firstHour + harvestIntervalHours]) {
@@ -107,10 +107,10 @@ const foundationAndChest = async (route, site) => {
 };
 
 const road = site => (site === mill ? [lane[0]] : lane);
-const toWood = (route, site) => route.walk(...road(site).toReversed(), saw, [-52, 37], wood);
-const toHome = (route, site) => route.walk(...road(site), point(site, 0, 1));
+export const toWood = (route, site) => route.walk(...road(site).toReversed(), saw, [-52, 37], wood);
+export const toHome = (route, site) => route.walk(...road(site), point(site, 0, 1));
 
-const fence = [
+export const fence = [
     'north-0',
     'north-1',
     'north-2',
@@ -121,7 +121,7 @@ const fence = [
     'south-0',
     'south-2',
 ];
-const atWall = async (route, site, id) => {
+export const atWall = async (route, site, id) => {
     const { position, side } = site.sections.find(section => section.id === id);
     const dx = { west: 1, east: -1 }[side] ?? 0;
     const dy = { north: 1, south: -1 }[side] ?? 0;
@@ -130,14 +130,14 @@ const atWall = async (route, site, id) => {
     return position;
 };
 
-const gate = (route, site, isOpen) =>
+export const gate = (route, site, isOpen) =>
     route.act({
         position: site.position,
         name: isOpen ? 'Открыть калитку' : 'Закрыть калитку',
         after: isOpen ? 'open-gate' : 'close-gate',
     });
 
-const installGate = async (route, site) => {
+export const installGate = async (route, site) => {
     await route.act({ position: site.position, name: /Поставить калитку/, after: 'build-gate' });
     await expect(route.canvas).toHaveAttribute('data-obstacles', /"id":"south-1"/);
 };
@@ -168,13 +168,13 @@ const enclose = async (route, site, firstHour) => {
     await expect(canvas).toHaveAttribute('data-base-roof', 'dry');
 };
 
-const leave = async (route, site) => {
+export const leave = async (route, site) => {
     await route.walk(point(site, 0, -1));
     await gate(route, site, true);
     await route.walk(point(site, 0, 1));
     await gate(route, site, false);
 };
-const enter = async (route, site) => {
+export const enter = async (route, site) => {
     await route.walk(point(site, 0, 1));
     await gate(route, site, true);
     await route.walk(point(site, 0, -1));
@@ -242,11 +242,12 @@ const growPotatoes = async (route, site) => {
     await route.page.locator('#toggle-inventory').click();
 };
 
-const chestItems = page =>
+export const chestItems = page =>
     page.locator('[data-storage-id="' + supplyChest.id + '"] button[data-item-id]');
-const ids = items => items.evaluateAll(nodes => nodes.map(node => node.dataset.itemId).sort());
+export const ids = items =>
+    items.evaluateAll(nodes => nodes.map(node => node.dataset.itemId).sort());
 
-const checkMap = async (route, guide) => {
+export const checkMap = async (route, guide) => {
     const { page, button } = route;
     await page.locator('#game').press('m');
     await button('Дом').click();
@@ -300,180 +301,17 @@ const woodTrip = async (route, site) => {
     return supplies;
 };
 
-const sleepInRain = async route => {
-    const { host, walk, act, page, canvas } = route;
-    await leave(route, mill);
-    await toWood(route, mill);
-    await sawFourBoards(route, 124);
-    await toHome(route, mill);
-    await enter(route, mill);
-    await walk([-61, 50]);
-    await act({ position: mill.bedPosition, name: /Собрать лежанку/, after: 'build-bed' });
-    await host.until(136.25);
-    await expect(canvas).toHaveAttribute('data-daylight-phase', 'night');
-    await expect(canvas).toHaveAttribute('data-weather', 'rain');
-    await act({ position: mill.bedPosition, name: 'Спать', after: 'sleep' });
-    await expect(page.getByRole('progressbar', { name: 'Сон' })).toBeVisible();
-    await host.advance({ ticks: 320 });
-    await expect(page.locator('#rest-status')).toHaveText('Вы выспались.');
-    const { needs } = await host.hold(true);
-    expect(needs.fatigueMs).toBe(4 * hour);
-    expect(needs.wetnessMs).toBe(0);
+export const walkFromSpawn = async (route, site) => {
+    await route.walk(...workshop, ...fromWorkshop, [-52, 37], saw);
+    await toHome(route, site);
 };
 
-const defend = async route => {
-    const { walk, host, canvas, inspect, page, zombies, fight } = route;
-    const id = 'slow:-1,1:0,0';
-    await walk([-61, 51]);
-    await gate(route, mill, true);
-    await walk([-61, 55], [-70, 57], [-70, 59]);
-    await host.advance({ ticks: 34 });
-    await walk([-70, 57], [-65, 56], [-61, 55]);
-    const chaser = (await zombies()).find(row => row.zombieId === id);
-    expect(chaser.targetPlayerId).toBeTruthy();
-    const distance = Math.hypot(chaser.position.xMeters + 61, chaser.position.yMeters - 55);
-    if (distance > 2.5) await host.advance({ ticks: Math.ceil((distance - 2.5) / zombieStep) });
-    await walk([-61, 50.7]);
-    await gate(route, mill, false);
-    await inspect(mill.position);
-    await host.advance({ ticks: 70 });
-    await expect(page.locator('#world-context-target')).toHaveText(
-        /Калитка · закрыта · Прочность [1-3]\/4/,
-    );
-    await expect(canvas).toHaveAttribute('data-base-roof', 'dry');
-    for (let i = 0; i < 18; i++) {
-        await host.advance({ ticks: 5 });
-        if ((await canvas.getAttribute('data-base-roof')) === 'breached') break;
-    }
-    await expect(canvas).toHaveAttribute('data-base-roof', 'breached');
-    await expect(canvas).toHaveAttribute('data-weather', 'rain');
-    const before = await host.hold(true);
-    await host.advance({ ticks: 4 });
-    await fight({ id, retreat: [-61, 49.5] });
-    await walk([-61, 51]);
-    const wet = await host.hold(true);
-    expect(wet.needs.wetnessMs - before.needs.wetnessMs).toBe(wet.worldTimeMs - before.worldTimeMs);
-    await installGate(route, mill);
-    await expect(canvas).toHaveAttribute('data-base-roof', 'dry');
-    const repaired = await host.hold(true);
-    await host.advance({ ticks: 40 });
-    expect((await host.hold(true)).needs.wetnessMs).toBe(repaired.needs.wetnessMs - 40 * 6000);
-    await host.advance({ ticks: 80 });
-    await expect(canvas).toHaveAttribute('data-weather', 'rain');
-    expect((await host.hold(true)).needs.wetnessMs).toBe(0);
-    await inspect(mill.position);
-    await expect(page.locator('#world-context-target')).toHaveText(
-        'Калитка · закрыта · Прочность 4/4',
-    );
-    await page.keyboard.press('Escape');
-    await host.until(144);
-};
-
-const returnToFarm = async (route, supplies) => {
-    const { page, host, walk, use, button, canvas } = route;
-    const playerId = await page.getByRole('status').getAttribute('data-player-id');
-
-    await route.equip('Экипировать нож');
-    await use({ item: 'Топор', action: 'Положить в сундук', after: 'store-in-chest' });
-    const reserve = [...supplies, playerId + ':axe'].sort();
-    await expect.poll(() => ids(chestItems(page))).toEqual(reserve);
-    await leave(route, farm);
-    await walk([-40, 142], [-40, 150]);
-    // Stay in reach for the ten lethal hits. The wound roll doesn't affect ownership.
-    await host.advance({ ticks: 240 });
-    await expect(page.locator('#death-screen')).toBeVisible();
-    await button('Возродиться').click();
-    await host.advance({ after: 'respawn-player', ticks: 2 });
-    await expect(page.locator('#health')).toHaveAttribute('data-life-revision', '1');
-    await expect(page.locator('#inventory')).toHaveText('Контейнер: предметов 0');
-    await expect(page.locator('#held-item')).toHaveText('В руках: пусто');
-    await checkMap(route, /^↓ Юг · 147,1 м$/);
-    await walk(...workshop, ...fromWorkshop, [-52, 37], saw);
-    await toHome(route, farm);
-    await enter(route, farm);
-    await walk(point(farm, -1, -2));
-    await expect.poll(() => ids(chestItems(page))).toEqual(reserve);
-    await openInventory(page);
-    for (const name of ['Топор', 'Дубинка', 'Картофель', 'Картофель']) {
-        await page
-            .locator('[data-storage-id="' + supplyChest.id + '"]')
-            .getByRole('button', { name: 'Взять: ' + name, exact: true })
-            .first()
-            .click();
-        await host.advance({ after: 'take-from-chest' });
-        if (name === 'Топор') {
-            await page.locator('#toggle-inventory').click();
-            await route.equip('Экипировать топор');
-            await openInventory(page);
-        }
-    }
-    await expect(chestItems(page)).toHaveCount(0);
-    await page.locator('#toggle-inventory').click();
-    await leave(route, farm);
-    await walk([-40, 142], [-40, 146]);
-    await route.fight({ id: 'slow:-1,2:24,24', retreat: [-40, 144.8] });
-    await walk([-40, 150]);
-    await openInventory(page);
-    const body = page.locator('#corpse-items button[data-item-id]');
-    await expect
-        .poll(() => ids(body))
-        .toEqual([playerId + ':knife', workshopWater.item.itemId].sort());
-    await page.locator('#toggle-inventory').click();
-    await walk([-40, 142], point(farm, 0, 1));
-    await host.until(119);
-    await expect(canvas).toHaveAttribute('data-yard-hearth', 'out');
-};
-
-const dismantle = async route => {
-    const { walk, act, canvas, pack, page, use } = route;
-    const remove = (position, name) => act({ position, name, after: 'dismantle-base' });
-    await walk(point(farm, 6, 2.5));
-    await remove(farm.potatoBed.position, 'Убрать грядку');
-    await expect(canvas).toHaveAttribute('data-potato-bed', 'slot');
-    await walk(point(farm, 2, 2.5));
-    await remove(farm.yardHearth.position, /Разобрать очаг/);
-    await expect(canvas).toHaveAttribute('data-yard-hearth', 'slot');
-    await enter(route, farm);
-    await walk(point(farm, -1, -2));
-    await remove(farm.chestSlots[0].position, /Разобрать сундук/);
-    await walk(point(farm, 0, -1));
-    await remove(farm.position, /Снять крышу/);
-    await remove(farm.position, /Разобрать калитку/);
-
-    // Four spaces for boards. Keep one free until the foundation is gone.
-    for (const id of fence) {
-        const position = await atWall(route, farm, id);
-        await remove(position, /Разобрать стену/);
-        await use({
-            item: 'Доска',
-            action: 'Выбросить доску',
-            confirm: 'Выбросить 1 доску безвозвратно',
-            after: 'discard-plank',
-        });
-    }
-    await walk(point(farm, 0, -1));
-    await remove(farm.position, /Разобрать основание/);
-    await expect(canvas).toHaveAttribute('data-base-site', farm.id + ':stake');
-    await openInventory(page);
-    await expect(pack('Доска')).toHaveCount(4);
-    const boards = await ids(pack('Доска'));
-    await page.locator('#toggle-inventory').click();
-    await page.locator('#game').press('m');
-    await expect(route.button('Дом')).toBeHidden();
-    await page.keyboard.press('Escape');
-    return boards;
-};
-
-const moveHouse = async route => {
-    const boards = await dismantle(route);
+export const rebuildAtMill = async route => {
     await route.walk(...lane.toReversed(), saw);
     await clearSite(route, mill);
     await foundationAndChest(route, mill);
     await storeHarvest(route);
     await enclose(route, mill, 124);
-    await route.host.until(166);
-
-    return boards;
 };
 
 const verifySave = ({ path, worldId, clock, supplies, boards }) => {
@@ -564,54 +402,36 @@ const checkRestored = async ({ route, clock, supplies, site }) => {
     await walk([-48, 134], [-48, 137], [-52, 137], [-44, 137]);
 };
 
-for (const site of [mill, farm]) {
-    const outcome =
-        site === mill
-            ? 'sleep in rain and restore a breached gate'
-            : 'return after death and move the house';
-    test(site.id + ': ' + outcome, async ({ page }, testInfo) => {
-        // Hundreds of waypoints and up to 200,000 fixed steps on one SQLite world.
-        test.setTimeout(540_000);
-        page.setDefaultTimeout(10_000);
-        const path = testInfo.outputPath('world.sqlite');
-        let host = await startSurvival(page, path, { stepped: true });
-        try {
-            const worldId = await page.getByRole('status').getAttribute('data-world-id');
-            const route = baseControls(page, host);
-            await test.step('Build from the starting equipment and eight bundles', async () => {
-                await start(route);
-                await sawFourBoards(route, 1);
-                await clearSite(route, site);
-                await foundationAndChest(route, site);
-                await enclose(route, site, 17.5);
-            });
-            await test.step('Prepare the yard and harvest the crop after two waterings', async () => {
-                await prepareYard(route, site);
-                await growPotatoes(route, site);
-            });
-            const supplies =
-                await test.step('Store the harvest and follow the map back with firewood', () =>
-                    woodTrip(route, site));
+export const playAtBase = async ({ page, testInfo, site }, play) => {
+    page.setDefaultTimeout(10_000);
+    const path = testInfo.outputPath('world.sqlite');
+    let host = await startSurvival(page, path, { stepped: true });
+    try {
+        const worldId = await page.getByRole('status').getAttribute('data-world-id');
+        const route = baseControls(page, host);
+        await test.step('Build from the starting equipment and eight bundles', async () => {
+            await start(route);
+            await sawFourBoards(route, 1);
+            await clearSite(route, site);
+            await foundationAndChest(route, site);
+            await enclose(route, site, 17.5);
+        });
+        await test.step('Prepare the yard and harvest the crop after two waterings', async () => {
+            await prepareYard(route, site);
+            await growPotatoes(route, site);
+        });
+        const supplies =
+            await test.step('Store the harvest and follow the map back with firewood', () =>
+                woodTrip(route, site));
 
-            let boards;
-            if (site === mill) {
-                await test.step('Sleep through sixteen minutes of rain', () => sleepInRain(route));
-                await test.step('Defend the house and replace the gate', () => defend(route));
-            } else {
-                await test.step('Find the stock and the body in the next life', () =>
-                    returnToFarm(route, supplies));
-                boards = await test.step('Carry four boards to the mill and rebuild', () =>
-                    moveHouse(route));
-            }
-
-            const clock = await host.hold(true);
-            await host.stop();
-            verifySave({ path, worldId, clock, supplies, boards });
-            host = await startSurvival(page, path, { stepped: true });
-            await test.step('Check the restored house and terrain', () =>
-                checkRestored({ route: baseControls(page, host), clock, supplies, site }));
-        } finally {
-            await host.stop();
-        }
-    });
-}
+        const boards = await play(route, supplies);
+        const clock = await host.hold(true);
+        await host.stop();
+        verifySave({ path, worldId, clock, supplies, boards });
+        host = await startSurvival(page, path, { stepped: true });
+        await test.step('Check the restored house and terrain', () =>
+            checkRestored({ route: baseControls(page, host), clock, supplies, site }));
+    } finally {
+        await host.stop();
+    }
+};

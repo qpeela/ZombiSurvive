@@ -75,6 +75,14 @@ export const startSurvival = async (
         const before = Number(await page.locator('#world-time').getAttribute('data-world-ms'));
         const worldTimeMs = before + ticks * 3000;
         child.send({ type: 'until', worldTimeMs, after, target });
+        if (target) {
+            // The tick budget is a ceiling. Finish when the browser confirms arrival.
+            await page.waitForFunction(({ xMeters, yMeters }) => {
+                const status = globalThis.document.querySelector('#connection-status').dataset;
+                return Math.hypot(status.xMeters - xMeters, status.yMeters - yMeters) < 1e-6;
+            }, target);
+            return;
+        }
         await page.waitForFunction(
             time =>
                 globalThis.document.querySelector('#world-time').dataset.worldMs === String(time),

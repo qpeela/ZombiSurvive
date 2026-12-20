@@ -8,7 +8,7 @@ export const zombieStep = zombieSettings.speedMetersPerSecond / movementSettings
 
 export const baseControls = (page, host) => {
     const canvas = page.locator('#game canvas');
-    const status = page.getByRole('status');
+    const status = page.locator('#connection-status');
     const button = name => page.getByRole('button', { name, exact: true });
     const pack = name => page.getByRole('button', { name: new RegExp('^Переместить: ' + name) });
     const position = async () =>
@@ -35,25 +35,14 @@ export const baseControls = (page, host) => {
                 0.1,
             );
 
-            // The client renews its target at 10 Hz. Each input lasts at most ten steps.
-            let end;
-            for (let batch = 0; batch < 12; batch++) {
-                await host.advance({ ticks: 10, after: 'movement-target', target });
-                end = await position();
-                if (Math.hypot(end.x - target.xMeters, end.y - target.yMeters) < 1e-6) break;
-            }
-            expect(
-                Math.hypot(end.x - target.xMeters, end.y - target.yMeters),
-                JSON.stringify({ target, end }),
-            ).toBeLessThan(1e-6);
-
-            await page.waitForFunction(({ x, y }) => {
+            await host.advance({ ticks: 120, after: 'movement-target', target });
+            await page.waitForFunction(({ xMeters, yMeters }) => {
                 const { cameraX, cameraY, targetVisible } =
                     globalThis.document.querySelector('#game canvas').dataset;
-                const settled = Math.hypot(cameraX - x * 24, cameraY - y * 24) < 1;
+                const settled = Math.hypot(cameraX - xMeters * 24, cameraY - yMeters * 24) < 1;
 
                 return targetVisible === 'false' && settled;
-            }, end);
+            }, target);
         }
     };
 
