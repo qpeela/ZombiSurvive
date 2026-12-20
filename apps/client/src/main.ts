@@ -6,6 +6,7 @@ import {
     clubDurability,
     clubMaxDurability,
     deadwood,
+    fireTower,
     forestSpring,
     foundation,
     fridge,
@@ -458,6 +459,7 @@ const visitedPoint = (position: WorldPosition): string | null => {
     if (isAtDeadwood(position)) return deadwood.id;
     if (isAtSawmill(position)) return sawmill.id;
     if (isAtSpring(position)) return forestSpring.id;
+    if (isWithinPickupRange(position, fireTower.position)) return fireTower.id;
 
     if (scene.baseWalls?.yard !== undefined) {
         const yard = baseSites.find(site => site.id === scene.baseWalls?.siteId);

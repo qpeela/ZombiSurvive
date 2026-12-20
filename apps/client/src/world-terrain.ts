@@ -1,6 +1,7 @@
 import {
     burner,
     farmstead,
+    fireTower,
     forestSpring,
     fridge,
     garden,
@@ -34,7 +35,13 @@ import { drawForestTrail } from './forest-spring.js';
 import { drawLandmarkFloor } from './landmark-floor.js';
 
 const pixelsPerMeter = 24;
-const forestTrails = [[...forestSpring.trail, ...farmstead.trail], sawmill.trail];
+const forestTrails = [
+    [...forestSpring.trail, ...farmstead.trail],
+    sawmill.trail,
+    fireTower.fromSawmill,
+    fireTower.fromFarmstead,
+    fireTower.approach,
+];
 const chunkId = (chunk: WorldChunk): string => `${String(chunk.chunkX)},${String(chunk.chunkY)}`;
 const chunkMetadata = (chunk: WorldChunk) => ({
     seed: chunk.seed,

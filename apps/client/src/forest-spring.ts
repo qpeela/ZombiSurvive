@@ -2,7 +2,25 @@ import { forestSpring } from '@zombi-survive/content';
 import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import type { GameObjects, Scene } from 'phaser';
 
-// The trail bends at the chunk seam, so each section is drawn and released with its terrain.
+// Trails split at seams. The midpoint owns the section even when it starts on
+// the eastern or southern edge, which belongs to the neighbouring chunk.
+export const isTrailSectionInChunk = ({
+    from,
+    to,
+    chunk,
+}: {
+    readonly from: WorldPosition;
+    readonly to: WorldPosition;
+    readonly chunk: WorldChunk;
+}): boolean => {
+    const midX = (from.xMeters + to.xMeters) / 2;
+    const midY = (from.yMeters + to.yMeters) / 2;
+    const isColumn = midX >= chunk.minXMeters && midX < chunk.minXMeters + chunk.sizeMeters;
+    const isRow = midY >= chunk.minYMeters && midY < chunk.minYMeters + chunk.sizeMeters;
+
+    return isColumn && isRow;
+};
+
 export const drawForestTrail = ({
     graphics,
     chunk,
@@ -18,16 +36,13 @@ export const drawForestTrail = ({
         const to = trail[index + 1];
         if (to === undefined) break;
 
-        const isColumn =
-            from.xMeters >= chunk.minXMeters && from.xMeters < chunk.minXMeters + chunk.sizeMeters;
-        const isRow =
-            from.yMeters >= chunk.minYMeters && from.yMeters < chunk.minYMeters + chunk.sizeMeters;
-        if (!isColumn || !isRow) continue;
+        if (!isTrailSectionInChunk({ from, to, chunk })) continue;
 
         const startX = 480 + from.xMeters * pixelsPerMeter;
         const startY = 270 + from.yMeters * pixelsPerMeter;
         const width = (to.xMeters - from.xMeters) * pixelsPerMeter;
         const height = (to.yMeters - from.yMeters) * pixelsPerMeter;
+        const isHorizontal = Math.abs(width) > Math.abs(height);
         graphics
             .lineStyle(36, 0x49432c)
             .lineBetween(startX, startY, startX + width, startY + height)
@@ -40,28 +55,32 @@ export const drawForestTrail = ({
             const x = Math.round(startX + (width * step) / 12);
             const y = Math.round(startY + (height * step) / 12);
             const side = step % 2 === 0 ? 1 : -1;
+            const acrossX = isHorizontal ? 0 : side;
+            const acrossY = isHorizontal ? side : 0;
             graphics
                 .fillStyle(0x9b8052)
-                .fillRect(x + side * 4, y, 5, 3)
+                .fillRect(x + acrossX * 4, y + acrossY * 4, 5, 3)
                 .fillStyle(0x493b29)
-                .fillRect(x - side * 9, y + 6, 4, 3)
+                .fillRect(x - acrossX * 9, y - acrossY * 9 + 6, 4, 3)
                 .fillStyle(0x718147)
-                .fillRect(x + side * 20, y, 4, 5);
+                .fillRect(x + acrossX * 20, y + acrossY * 20, 4, 5);
 
             if (step % 3 !== 2) continue;
 
-            const treeX = x + side * (52 + ((index + step) % 4) * 13);
+            const offset = 52 + ((index + step) % 4) * 13;
+            const treeX = x + acrossX * offset;
+            const treeY = y + acrossY * offset + (isHorizontal ? 24 : 0);
             graphics
                 .fillStyle(0x101f17, 0.7)
-                .fillEllipse(treeX, y + 5, 42, 14)
+                .fillEllipse(treeX, treeY + 5, 42, 14)
                 .fillStyle(0x75513a)
-                .fillRect(treeX - 3, y - 6, 6, 13)
+                .fillRect(treeX - 3, treeY - 6, 6, 13)
                 .fillStyle(0x132d26)
-                .fillTriangle(treeX, y - 37, treeX - 22, y, treeX + 22, y)
+                .fillTriangle(treeX, treeY - 37, treeX - 22, treeY, treeX + 22, treeY)
                 .fillStyle(0x285039)
-                .fillTriangle(treeX, y - 46, treeX - 18, y - 12, treeX + 18, y - 12)
+                .fillTriangle(treeX, treeY - 46, treeX - 18, treeY - 12, treeX + 18, treeY - 12)
                 .fillStyle(0x558052)
-                .fillTriangle(treeX, y - 50, treeX - 12, y - 25, treeX + 7, y - 25);
+                .fillTriangle(treeX, treeY - 50, treeX - 12, treeY - 25, treeX + 7, treeY - 25);
         }
     }
 };
