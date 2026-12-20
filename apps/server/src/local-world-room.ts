@@ -39,6 +39,7 @@ import {
     buildChest,
     buildRoof,
     changeDoor,
+    changePotatoBed,
     changeYardHearth,
     dismantleBase,
     drinkWater,
@@ -88,6 +89,7 @@ export class LocalWorldRoom extends Room {
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
     private readonly firewoodClients = new WeakSet<Client>();
+    private readonly potatoBedClients = new WeakSet<Client>();
     private readonly yardClients = new WeakSet<Client>();
     private readonly plankClients = new WeakSet<Client>();
     private readonly chestClients = new WeakSet<Client>();
@@ -432,6 +434,7 @@ export class LocalWorldRoom extends Room {
             'gather-stones',
             'build-hearth',
             'light-yard-hearth',
+            'potato-bed',
             'lay-foundation',
             'build-roof',
             'build-bed',
@@ -459,6 +462,13 @@ export class LocalWorldRoom extends Room {
                 )
                     return;
 
+                const usesPotatoBed =
+                    command === 'potato-bed' ||
+                    (command === 'dismantle-base' &&
+                        'sectionId' in value &&
+                        value.sectionId === 'potato-bed');
+                if (usesPotatoBed && !this.potatoBedClients.has(client)) return;
+
                 const usesYard =
                     command === 'gather-stones' ||
                     command === 'build-hearth' ||
@@ -480,6 +490,7 @@ export class LocalWorldRoom extends Room {
                 const needsPlanks =
                     usesChest ||
                     usesYard ||
+                    usesPotatoBed ||
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
                     command === 'build-roof' ||
@@ -849,6 +860,14 @@ export class LocalWorldRoom extends Room {
                         case 'build-roof':
                             locations = buildRoof({ ...command, player, locations });
                             break;
+                        case 'potato-bed':
+                            locations = changePotatoBed({
+                                ...command,
+                                player,
+                                locations,
+                                worldTimeMs: this.worldTimeMs,
+                            });
+                            break;
                         case 'gather-stones':
                         case 'build-hearth':
                         case 'light-yard-hearth':
@@ -1215,6 +1234,8 @@ export class LocalWorldRoom extends Room {
             if ('firewood' in options && options.firewood === true)
                 this.firewoodClients.add(client);
 
+            if ('potatoBed' in options && options.potatoBed === true)
+                this.potatoBedClients.add(client);
             if ('yardHearth' in options && options.yardHearth === true)
                 this.yardClients.add(client);
             if ('planks' in options && options.planks === true) this.plankClients.add(client);

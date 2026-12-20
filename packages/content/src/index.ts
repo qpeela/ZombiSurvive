@@ -4,6 +4,7 @@ export {
     baseSites,
     fenceSettings,
     foundation,
+    potatoBedSources,
     roofSettings,
     supplyChest,
 } from './base-sites.ts';

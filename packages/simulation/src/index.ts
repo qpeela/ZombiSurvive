@@ -41,8 +41,10 @@ export {
     repairFence,
 } from './foundation.ts';
 export {
+    cropStatus,
     gardenCrop,
     gardenStatus,
+    growthMs,
     harvestTomato,
     plantSeeds,
     startTomatoRegrowth,
@@ -91,6 +93,7 @@ export { obstacleRayDistance } from './obstacle-ray.ts';
 export { canReachPickupPosition, pickUpItem } from './pickup.ts';
 export { spendPistolRound, tracePistolShot } from './pistol.ts';
 export { harvestPotato } from './potato.ts';
+export { changePotatoBed, planPotatoHarvest } from './potato-bed.ts';
 export { reloadPistol } from './reload.ts';
 export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';

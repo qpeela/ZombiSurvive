@@ -13,6 +13,7 @@ import {
     initialGroundItem,
     isGroceryStock,
     pistolSettings,
+    potatoBedSources,
     roofSettings,
     sawmill,
     supplyChest,
@@ -21,9 +22,11 @@ import {
 import {
     type ChestSlot,
     copyItem,
+    type CropGrowth,
     type GroundItem,
     type InventoryItem,
     isChestSlot,
+    isCropGrowth,
     isMeleeWeaponId,
     isPotatoProduct,
     isWeaponId,
@@ -121,6 +124,15 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
 
+    if (location.type === 'potato-bed') {
+        const { potatoBed } = location;
+
+        return {
+            ...location,
+            item: { ...location.item },
+            potatoBed: potatoBed === 'empty' ? potatoBed : { ...potatoBed },
+        };
+    }
     if (location.type === 'yard-hearth') return { ...location, item: { ...location.item } };
     if (
         location.type === 'foundation' ||
@@ -144,6 +156,23 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
     }
 
     return { ...location, item: { ...location.item }, cell: { ...location.cell } };
+};
+
+const isPotatoSource = (source: string | null): boolean =>
+    source !== null &&
+    (potatoBedSources.includes(source) || farmstead.rows.some(row => row.id === source));
+
+const readGrowth = (value: unknown): CropGrowth => {
+    if (!isCropGrowth(value)) return invalidItem();
+
+    const { plantedAtWorldMs, wateredAtWorldMs, grownMs } = value;
+    if (grownMs !== undefined && grownMs >= garden.maturityMs) return invalidItem();
+
+    return {
+        plantedAtWorldMs,
+        ...(wateredAtWorldMs === undefined ? {} : { wateredAtWorldMs }),
+        ...(grownMs === undefined ? {} : { grownMs }),
+    };
 };
 
 const readKnownItem = (
@@ -173,14 +202,19 @@ const readKnownItem = (
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
         const source = worldLoot.get(itemId)?.kind;
         const expectedSource = kind === 'tomato' ? 'seeds' : 'apple';
-        const isKnown = isPotatoProduct(kind)
-            ? farmstead.rows.some(row => row.id === restockPointId(itemId))
-            : source === expectedSource;
+        const pointId = restockPointId(itemId);
+        const isKnown = isPotatoProduct(kind) ? isPotatoSource(pointId) : source === expectedSource;
         const isTime =
             typeof harvestedAtWorldMs === 'number' &&
             Number.isSafeInteger(harvestedAtWorldMs) &&
             harvestedAtWorldMs >= 0;
         if (!isKnown || !isTime) return invalidItem();
+
+        if (pointId !== null && potatoBedSources.includes(pointId)) {
+            // Cooling or cooking can advance the effective harvest time, never move it back.
+            const pickedAt = Number(itemId.split(':').at(-1));
+            if (pickedAt === 0 || pickedAt > harvestedAtWorldMs) return invalidItem();
+        }
 
         const chilledAtWorldMs = item['chilledAtWorldMs'];
         if (chilledAtWorldMs === undefined) return { itemId, kind, harvestedAtWorldMs };
@@ -360,7 +394,7 @@ export const readSavedItems = (
         const pointId = restockPointId(itemId);
         if (pointId === null) continue;
 
-        const isPotatoRow = farmstead.rows.some(row => row.id === pointId);
+        const isPotatoRow = isPotatoSource(pointId);
         if (pointId === deadwood.id || isPotatoRow) {
             const kind = entry['item']['kind'];
             const isExpected = isPotatoRow ? isPotatoProduct(kind) : kind === 'firewood';
@@ -400,6 +434,7 @@ export const readSavedItems = (
     const wallIds = new Set<string>();
     let hasGate = false;
     let hasHearth = false;
+    let hasPotatoBed = false;
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const rawItem = entry['item'];
@@ -416,6 +451,9 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
+        const isPotatoBed = entry['type'] === 'potato-bed';
+        if (isPotatoBed !== 'potatoBed' in entry) return invalidItem();
+
         const isChest = entry['type'] === 'chest';
         const isBed = entry['type'] === 'bed';
         if (entry['type'] === 'yard-hearth') {
@@ -436,6 +474,7 @@ export const readSavedItems = (
             location = { type: 'yard-hearth', siteId: site.id, item, hearthUntilWorldMs: deadline };
         } else if (
             entry['type'] === 'foundation' ||
+            isPotatoBed ||
             entry['type'] === 'roof' ||
             isBed ||
             isChest ||
@@ -507,7 +546,17 @@ export const readSavedItems = (
             } else {
                 if ('sectionId' in entry) return invalidItem();
                 installedPlanks++;
-                location = { type: 'foundation', siteId: site.id, item };
+                if (isPotatoBed) {
+                    if (hasPotatoBed) return invalidItem();
+
+                    const bed = entry['potatoBed'];
+                    const potatoBed = bed === 'empty' ? bed : readGrowth(bed);
+                    if (potatoBed !== 'empty' && (potatoBed.grownMs ?? 0) % garden.moistureMs !== 0)
+                        return invalidItem();
+
+                    hasPotatoBed = true;
+                    location = { type: 'potato-bed', siteId: site.id, item, potatoBed };
+                } else location = { type: 'foundation', siteId: site.id, item };
             }
         } else if (entry['type'] === 'planted') {
             if (
@@ -519,41 +568,7 @@ export const readSavedItems = (
                 'storageId' in entry
             )
                 return invalidItem();
-            const plantedAtWorldMs = entry['plantedAtWorldMs'];
-            const wateredAtWorldMs = entry['wateredAtWorldMs'];
-            if (
-                typeof plantedAtWorldMs !== 'number' ||
-                !Number.isSafeInteger(plantedAtWorldMs) ||
-                plantedAtWorldMs < 0
-            )
-                return invalidItem();
-            if (
-                wateredAtWorldMs !== undefined &&
-                (typeof wateredAtWorldMs !== 'number' ||
-                    !Number.isSafeInteger(wateredAtWorldMs) ||
-                    wateredAtWorldMs < plantedAtWorldMs)
-            )
-                return invalidItem();
-
-            const grownMs = entry['grownMs'];
-            if (
-                grownMs !== undefined &&
-                (typeof grownMs !== 'number' ||
-                    !Number.isSafeInteger(grownMs) ||
-                    grownMs < 0 ||
-                    grownMs >= garden.maturityMs ||
-                    wateredAtWorldMs === undefined ||
-                    grownMs > wateredAtWorldMs - plantedAtWorldMs)
-            )
-                return invalidItem();
-
-            location = {
-                type: 'planted',
-                ...(grownMs === undefined ? {} : { grownMs }),
-                item,
-                plantedAtWorldMs,
-                ...(wateredAtWorldMs === undefined ? {} : { wateredAtWorldMs }),
-            };
+            location = { type: 'planted', item, ...readGrowth(entry) };
         } else if (entry['type'] === 'consumed') {
             if (
                 !(

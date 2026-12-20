@@ -47,6 +47,7 @@ import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
 import { MeleeAnimation } from './melee-animation';
 import { meleeEffectDurationMs, MeleeFeedback } from './melee-feedback';
+import { createPotatoBedMarker } from './potato-bed';
 import { createPotatoMarker, type PotatoRow } from './potato-field';
 import { createSawmillMarker } from './sawmill-marker';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
@@ -95,6 +96,7 @@ export class BootScene extends Scene {
     private tomatoMarker: ReturnType<typeof createTomatoMarker> | null = null;
     gardenCrop: PickupSnapshot['gardenCrop'];
     potatoRows: readonly PotatoRow[] = [];
+    private bedMarker: ReturnType<typeof createPotatoBedMarker> | null = null;
     private readonly potatoMarkers = new Map<string, ReturnType<typeof createPotatoMarker>>();
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
@@ -154,6 +156,7 @@ export class BootScene extends Scene {
             );
             this.potatoMarkers.set(id, marker);
         }
+        this.bedMarker = createPotatoBedMarker(this);
         this.deadwoodMarker = createDeadwoodMarker(this);
         this.deadwoodMarker.root.setPosition(
             480 + deadwood.position.xMeters * pixelsPerMeter,
@@ -287,6 +290,8 @@ export class BootScene extends Scene {
             delete this.game.canvas.dataset['baseSite'];
             delete this.game.canvas.dataset['sawmillVisible'];
             this.springMarker = null;
+            this.bedMarker = null;
+            delete this.game.canvas.dataset['potatoBed'];
             this.potatoMarkers.clear();
             delete this.game.canvas.dataset['potatoRows'];
             delete this.game.canvas.dataset['springVisible'];
@@ -532,6 +537,29 @@ export class BootScene extends Scene {
         if (dataset['yardHearth'] !== yardState) dataset['yardHearth'] = yardState;
     }
 
+    private updatePotatoBed(): void {
+        const { baseWalls, bedMarker, player } = this;
+        if (bedMarker === null) return;
+
+        const site = baseSites.find(candidate => candidate.id === baseWalls?.siteId);
+        const bed = baseWalls?.potatoBed;
+        const isActive = this.isAlive && site !== undefined && site.id === this.foundationSiteId;
+        const isVisible = isActive && bed !== undefined && this.canSee(site.potatoBed.position);
+        bedMarker.root.setVisible(isVisible);
+        let state = 'hidden';
+        if (isVisible && player !== null) {
+            const { xMeters, yMeters } = site.potatoBed.position;
+            bedMarker.root.setPosition(
+                480 + xMeters * pixelsPerMeter,
+                270 + yMeters * pixelsPerMeter,
+            );
+            state = bedMarker.update(bed, this.worldTimeMs, player.position.yMeters <= yMeters);
+        }
+
+        const { dataset } = this.game.canvas;
+        if (dataset['potatoBed'] !== state) dataset['potatoBed'] = state;
+    }
+
     private updatePotatoRows(): void {
         const visible: string[] = [];
         for (const [id, marker] of this.potatoMarkers) {
@@ -661,6 +689,7 @@ export class BootScene extends Scene {
     private updateVisibility(): void {
         this.updateHearth();
         this.updatePotatoRows();
+        this.updatePotatoBed();
         const isInspecting = this.previewSite !== undefined;
         const occupants = isInspecting && this.player !== null ? [this.player.position] : undefined;
         const visibleZombies: string[] = [];

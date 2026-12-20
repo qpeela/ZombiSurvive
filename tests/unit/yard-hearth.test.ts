@@ -79,7 +79,7 @@ test.each(baseSites)(
         const loot = chunks.flatMap(chunk => generateChunkLoot(chunk));
         const { stonePile, yardHearth } = site;
         const entrance = { ...site.position, yMeters: site.position.yMeters + 1 };
-        for (const { position } of [stonePile, yardHearth]) {
+        for (const { position } of [stonePile, yardHearth, site.potatoBed]) {
             expect(resolveMovement(entrance, position, obstacles)).toEqual(position);
             for (const item of loot) {
                 expect(

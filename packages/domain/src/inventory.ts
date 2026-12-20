@@ -1,3 +1,4 @@
+import type { CropGrowth, PotatoBed } from './crop.ts';
 import type {
     AmmoStack,
     AppleItem,
@@ -73,12 +74,13 @@ export type ItemLocation =
           readonly item: Plank;
       }
     | {
-          readonly type: 'planted';
-          readonly item: SeedsItem;
-          readonly plantedAtWorldMs: number;
-          readonly wateredAtWorldMs?: number;
-          readonly grownMs?: number;
+          /** Still a foundation plank. A distinct type keeps older hosts from dropping the plot. */
+          readonly type: 'potato-bed';
+          readonly siteId: string;
+          readonly potatoBed: PotatoBed;
+          readonly item: Plank;
       }
+    | (CropGrowth & { readonly type: 'planted'; readonly item: SeedsItem })
     | {
           readonly type: 'consumed';
           readonly item:

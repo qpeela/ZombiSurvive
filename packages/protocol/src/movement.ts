@@ -7,7 +7,7 @@ import type {
     WorldId,
     WorldPosition,
 } from '@zombi-survive/domain';
-import { isChestSlot, isWorkshopState } from '@zombi-survive/domain';
+import { isChestSlot, isCropGrowth, isWorkshopState } from '@zombi-survive/domain';
 
 export const protocolVersion = 5;
 export const maxWorldPlayers = 8;
@@ -229,6 +229,10 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
         if (!isRecord(walls) || !isId(walls['siteId'])) return false;
         if ('hasRoof' in walls && typeof walls['hasRoof'] !== 'boolean') return false;
         if ('hasBed' in walls && typeof walls['hasBed'] !== 'boolean') return false;
+        const bed = walls['potatoBed'];
+        if (bed !== undefined && bed !== null && bed !== 'empty' && !isCropGrowth(bed))
+            return false;
+
         const yard = walls['yard'];
         if (yard !== undefined) {
             if (!isRecord(yard)) return false;

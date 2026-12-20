@@ -1,4 +1,5 @@
 export type { Corpse } from './corpse.ts';
+export { type CropGrowth, isCropGrowth, type PotatoBed, type PotatoBedAction } from './crop.ts';
 export {
     type BleedingState,
     type PlayerHealth,

@@ -100,6 +100,7 @@ import {
 } from './nearby-loot';
 import { createOutingJournal } from './outing-journal';
 import { createPlayerProfileControls } from './player-profile';
+import { potatoBedTarget } from './potato-bed';
 import { potatoHarvestReason, readPotatoRows } from './potato-field';
 import { createRestHud } from './rest-hud';
 import { createVisitedMap } from './visited-map';
@@ -455,6 +456,11 @@ const visitedPoint = (position: WorldPosition): string | null => {
     if (scene.baseWalls?.yard !== undefined) {
         const yard = baseSites.find(site => site.id === scene.baseWalls?.siteId);
         if (yard !== undefined) {
+            if (
+                scene.baseWalls.potatoBed !== undefined &&
+                isWithinPickupRange(position, yard.potatoBed.position)
+            )
+                return yard.potatoBed.id;
             if (isWithinPickupRange(position, yard.yardHearth.position)) return yard.yardHearth.id;
             if (isWithinPickupRange(position, yard.stonePile.position))
                 return yard.stonePile.item.itemId;
@@ -650,6 +656,41 @@ const cookingAction = ({
     };
 };
 
+const plantingAction = (itemId: string): InventoryContextAction | undefined => {
+    const walls = scene.baseWalls;
+    if (walls?.potatoBed !== 'empty' || baseRevision === undefined) return;
+
+    const { siteId } = walls;
+    const site = baseSites.find(candidate => candidate.id === siteId);
+    if (site === undefined || scene.foundationSiteId !== siteId || confirmedPosition === null)
+        return;
+
+    const { position } = site.potatoBed;
+    if (
+        !isWithinPickupRange(confirmedPosition, position) ||
+        !canReachLoot(confirmedPosition, position)
+    )
+        return;
+
+    const revision = baseRevision;
+
+    return {
+        id: `plant-potato-${siteId}-${String(revision)}`,
+        label: 'Посадить картофель',
+        confirmation: 'Потратить клубень на посадку',
+        unavailable: cookingItem?.itemId === itemId ? 'Уже идёт готовка.' : null,
+        run: () => {
+            if (lifeState === 'alive')
+                connection.changePotatoBed({
+                    type: 'potato-bed',
+                    siteId,
+                    baseRevision: revision,
+                    action: { kind: 'plant', itemId },
+                });
+        },
+    };
+};
+
 const boilingAction = (itemId: string, revision: number): InventoryContextAction => {
     const hearth = localHearth(confirmedPosition);
     const { hearthUntilWorldMs, hearthSiteId } = hearth;
@@ -836,7 +877,14 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 if (lifeState === 'alive') connection.useApple(itemId, `discard-${item.kind}`);
             },
         };
-        if (item.kind === 'potato') return isSpoiled ? [discard] : [cookingAction(item)];
+        if (item.kind === 'potato') {
+            if (isSpoiled) return [discard];
+
+            const plant = plantingAction(itemId);
+            const cook = cookingAction(item);
+
+            return plant === undefined ? [cook] : [plant, cook];
+        }
 
         const eat: InventoryContextAction = {
             id: 'eat',
@@ -1329,6 +1377,14 @@ const worldContext = createWorldContext({
                         ignitionReason: hearthReason(walls.yard?.hearthUntilWorldMs ?? 0),
                     }),
                 );
+                const plotTarget = potatoBedTarget({
+                    walls,
+                    baseRevision,
+                    items: inventoryItems,
+                    worldTimeMs: confirmedWorldTimeMs,
+                });
+                if (plotTarget !== undefined) targets.push({ ...plotTarget, item: null });
+
                 const bed = bedAction({
                     walls,
                     boards,
@@ -1542,6 +1598,7 @@ const worldContext = createWorldContext({
             } else if (source.kind === 'saw-firewood') {
                 reason = sawingReason(source.itemId);
             } else if (
+                source.kind === 'potato-bed' ||
                 source.kind === 'build-bed' ||
                 source.kind === 'gather-stones' ||
                 source.kind === 'build-hearth' ||
@@ -1616,7 +1673,11 @@ const worldContext = createWorldContext({
             kind === 'light-yard-hearth'
         )
             connection.changeYardHearth(source.command);
-        else if (kind === 'build-bed') connection.buildBed(source.command);
+        else if (kind === 'potato-bed') {
+            if (source.command !== null) connection.changePotatoBed(source.command);
+            else if (inventoryPanel.hidden !== false) inventoryToggle.click();
+            else inventoryPanel.focus();
+        } else if (kind === 'build-bed') connection.buildBed(source.command);
         else if (kind === 'bed') connection.sendRest('sleep', source.base);
         else if (kind === 'bench') connection.sendRest('rest-at-bench');
         else if (kind === 'cancel-chopping') connection.sendRest('cancel-chopping');

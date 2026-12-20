@@ -496,10 +496,12 @@ export class SoloWorldStore {
                 )
                     throw new Error('Invalid yard hearth clock.');
 
+                const bed = location.type === 'potato-bed' ? location.potatoBed : undefined;
+                const crop = location.type === 'planted' ? location : bed;
                 if (
-                    location.type === 'planted' &&
-                    (location.wateredAtWorldMs ?? location.plantedAtWorldMs) >
-                        this.initialWorldTimeMs
+                    crop !== undefined &&
+                    crop !== 'empty' &&
+                    (crop.wateredAtWorldMs ?? crop.plantedAtWorldMs) > this.initialWorldTimeMs
                 )
                     throw new Error('Invalid garden clock.');
 

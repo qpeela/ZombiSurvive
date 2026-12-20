@@ -8,6 +8,7 @@ import {
     isPotatoProduct,
     isWeaponId,
     type Item,
+    type PotatoBedAction,
     type WorldPosition,
 } from '@zombi-survive/domain';
 
@@ -32,6 +33,7 @@ export type DiscardPlankCommand = Omit<UseBandageCommand, 'type'> & {
 };
 export type DismantleBaseCommand = Omit<DiscardPlankCommand, 'type' | 'itemId'> & {
     readonly type: 'dismantle-base';
+    readonly confirmCropAtWorldMs?: number;
     readonly siteId: string;
     readonly sectionId: string;
 };
@@ -76,6 +78,11 @@ export type TransferChestCommand = Omit<DiscardPlankCommand, 'type'> & {
     readonly type: 'store-in-chest' | 'take-from-chest';
     readonly siteId: string;
     readonly slot: ChestSlot;
+};
+export type PotatoBedCommand = Omit<DiscardPlankCommand, 'type' | 'itemId'> & {
+    readonly type: 'potato-bed';
+    readonly siteId: string;
+    readonly action: PotatoBedAction;
 };
 export type YardHearthCommand = Omit<DiscardPlankCommand, 'type'> & {
     readonly type: 'gather-stones' | 'build-hearth' | 'light-yard-hearth';
@@ -351,6 +358,8 @@ export const isDiscardPlankCommand = (value: unknown): value is DiscardPlankComm
 export const isDismantleBaseCommand = (value: unknown): value is DismantleBaseCommand =>
     isRecord(value) &&
     value['type'] === 'dismantle-base' &&
+    (value['confirmCropAtWorldMs'] === undefined ||
+        isNonNegativeInteger(value['confirmCropAtWorldMs'])) &&
     hasBaseCommandVersion(value) &&
     value['baseRevision'] !== undefined &&
     isId(value['siteId']) &&
@@ -433,6 +442,20 @@ export const isTransferChestCommand = (value: unknown): value is TransferChestCo
     isChestSlot(value['slot']) &&
     isId(value['siteId']) &&
     isId(value['itemId']);
+
+export const isPotatoBedCommand = (value: unknown): value is PotatoBedCommand => {
+    if (!isRecord(value) || value['type'] !== 'potato-bed') return false;
+    if (!hasBaseCommandVersion(value) || value['baseRevision'] === undefined) return false;
+
+    const action = value['action'];
+    if (!isId(value['siteId']) || !isRecord(action)) return false;
+
+    const kind = action['kind'];
+    if (kind === 'prepare' || kind === 'harvest') return true;
+    if (!isId(action['itemId'])) return false;
+
+    return kind === 'plant' || (kind === 'water' && isNonNegativeInteger(action['revision']));
+};
 
 export const isYardHearthCommand = (value: unknown): value is YardHearthCommand =>
     isRecord(value) &&

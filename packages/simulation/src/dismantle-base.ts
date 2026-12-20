@@ -25,6 +25,7 @@ type DismantlingPlan =
     | {
           readonly refund: 1;
           readonly blocked:
+              | 'potato-bed'
               | 'hearth'
               | 'walls'
               | 'gate'
@@ -51,6 +52,12 @@ export const planDismantling = ({
     readonly sectionId: string;
     readonly items: readonly InventoryItem[];
 }): DismantlingPlan | null => {
+    if (sectionId === 'potato-bed') {
+        if (walls.potatoBed === undefined || walls.potatoBed === null) return null;
+
+        return { refund: 0, blocked: null };
+    }
+
     if (sectionId === 'hearth') {
         const deadline = walls.yard?.hearthUntilWorldMs;
         if (deadline === undefined || deadline === null || worldTimeMs === undefined) return null;
@@ -74,6 +81,8 @@ export const planDismantling = ({
         if (walls.chest) return { refund: 1, blocked: 'chest' };
         if (walls.hasBed === true) return { refund: 1, blocked: 'bed' };
         if (walls.yard?.stones === 'hearth') return { refund: 1, blocked: 'hearth' };
+        if (walls.potatoBed !== undefined && walls.potatoBed !== null)
+            return { refund: 1, blocked: 'potato-bed' };
     } else {
         const health = walls.health?.[sectionId];
         if (health === undefined) return null;
@@ -92,6 +101,7 @@ export const planDismantling = ({
 };
 
 export const dismantleBase = ({
+    confirmCropAtWorldMs,
     player,
     siteId,
     sectionId,
@@ -101,6 +111,7 @@ export const dismantleBase = ({
 }: {
     readonly worldTimeMs?: number | undefined;
     readonly isBedOccupied?: boolean;
+    readonly confirmCropAtWorldMs?: number;
     readonly player: PlayerMovementState;
     readonly siteId: string;
     readonly sectionId: string;
@@ -110,12 +121,12 @@ export const dismantleBase = ({
     if (walls?.siteId !== siteId) return locations;
 
     const isEntrance = sectionId === 'gate' || sectionId === 'foundation' || sectionId === 'roof';
-    if (sectionId === 'hearth') {
+    if (sectionId === 'hearth' || sectionId === 'potato-bed') {
         const site = baseSites.find(candidate => candidate.id === siteId);
-        if (
-            site === undefined ||
-            distanceBetween(player.position, site.yardHearth.position) > pickupSettings.rangeMeters
-        )
+        if (site === undefined) return locations;
+
+        const target = sectionId === 'hearth' ? site.yardHearth : site.potatoBed;
+        if (distanceBetween(player.position, target.position) > pickupSettings.rangeMeters)
             return locations;
     } else if (sectionId === 'bed') {
         if (!canReachBed(walls, player.position)) return locations;
@@ -139,6 +150,20 @@ export const dismantleBase = ({
         items: playerInventory(locations, playerId),
     });
     if (plan === null || plan.blocked !== null) return locations;
+
+    if (sectionId === 'potato-bed') {
+        const bed = walls.potatoBed;
+        if (bed === null || bed === undefined) return locations;
+
+        const expected = bed === 'empty' ? undefined : bed.plantedAtWorldMs;
+        if (confirmCropAtWorldMs !== expected) return locations;
+
+        return locations.map(location => {
+            if (location.type !== 'potato-bed') return location;
+
+            return { type: 'foundation', siteId, item: location.item };
+        });
+    }
 
     // Removing the unique installation makes its stones available at their source again.
     if (sectionId === 'hearth')
