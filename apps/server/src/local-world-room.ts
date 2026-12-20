@@ -38,6 +38,7 @@ import {
     buildBed,
     buildChest,
     buildRoof,
+    builtOrRepairedSections,
     changeDoor,
     changePotatoBed,
     changeYardHearth,
@@ -1082,6 +1083,15 @@ export class LocalWorldRoom extends Room {
                 // Only a committed transition creates sound. A simultaneous shot takes priority.
                 if (workshop?.doorOpen === true && nextWorkshop?.doorOpen === false)
                     this.zombie.hearDoor(nextWorkshop.doorRevision);
+
+                if (didChangeBarrier) {
+                    const sections = builtOrRepairedSections({
+                        previous: previousWalls,
+                        current: this.pickup.baseWalls,
+                    });
+                    for (const section of sections) this.zombie.hearConstruction(section);
+                }
+
                 workshop = nextWorkshop;
                 if (didDrawRain)
                     collector = {

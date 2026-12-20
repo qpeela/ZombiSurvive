@@ -8,7 +8,7 @@ import { isSegmentClear } from './zombie-navigation.ts';
 type Section = NonNullable<WorldObstacle['fenceSection']>;
 
 // Aim at the middle of the blocking face, leaving room for the body at corners.
-const approach = (start: WorldPosition, section: Section): WorldPosition => {
+export const fenceApproach = (start: WorldPosition, section: Section): WorldPosition => {
     const { minXMeters, maxXMeters, minYMeters, maxYMeters } = section;
     const half = collisionSettings.playerHalfSizeMeters;
     const x = (minXMeters + maxXMeters) / 2;
@@ -52,7 +52,10 @@ export const fenceContact = ({
 
     if (nearest === undefined) return null;
 
-    return { id: nearest.isEntrance ? 'gate' : nearest.id, position: approach(start, nearest) };
+    return {
+        id: nearest.isEntrance ? 'gate' : nearest.id,
+        position: fenceApproach(start, nearest),
+    };
 };
 
 export type FenceWindups = ReadonlyMap<string, { readonly itemId: string; readonly ticks: number }>;

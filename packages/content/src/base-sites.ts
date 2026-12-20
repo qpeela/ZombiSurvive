@@ -2,7 +2,12 @@ import type { WorldPosition } from '@zombi-survive/domain';
 
 const span = 2;
 const thickness = 0.4;
-export const fenceSettings = Object.freeze({ maxHealth: 4, hitIntervalTicks: 20 });
+export const fenceSettings = Object.freeze({
+    maxHealth: 4,
+    hitIntervalTicks: 20,
+    noiseRadiusMeters: 12,
+    noiseInterestTicks: 160,
+});
 export const roofSettings = Object.freeze({ planks: 2 });
 export const potatoBedSources = Object.freeze(['potato-bed-1', 'potato-bed-2']);
 export const baseBed = Object.freeze({ planks: 2 });

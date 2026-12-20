@@ -87,6 +87,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         sectionIds,
         gate,
         health,
+        constructionNoiseRadiusMeters: fenceSettings.noiseRadiusMeters,
         hasRoof,
         potatoBed: deck.find(row => row.type === 'potato-bed')?.potatoBed ?? null,
         hasBed: bedPlanks === baseBed.planks,
@@ -131,6 +132,29 @@ export const canReachBed = (walls: BaseWalls, player: WorldPosition): boolean =>
 };
 
 type Section = BaseSite['sections'][number];
+
+/** Only installation and repair raise a part's health between committed snapshots. */
+export const builtOrRepairedSections = ({
+    previous,
+    current,
+}: {
+    readonly previous: BaseWalls | undefined;
+    readonly current: BaseWalls | undefined;
+}): readonly Section[] => {
+    if (current?.health === undefined) return [];
+
+    const site = baseSites.find(candidate => candidate.id === current.siteId);
+    if (site === undefined) return [];
+
+    const before = previous?.siteId === current.siteId ? previous.health : undefined;
+    const { health } = current;
+
+    return site.sections.filter(section => {
+        const key = section.isEntrance ? 'gate' : section.id;
+
+        return (health[key] ?? 0) > (before?.[key] ?? 0);
+    });
+};
 
 export const nearbyWallSections = (
     walls: BaseWalls,

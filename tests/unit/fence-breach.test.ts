@@ -16,9 +16,11 @@ import {
     buildBed,
     buildRoof,
     buildWall,
+    builtOrRepairedSections,
     changeGate,
     discardPlank,
     dismantleBase,
+    hearNoise,
     installedWalls,
     isPositionVisible,
     movementStepSeconds,
@@ -29,6 +31,7 @@ import {
     repairFence,
     resolveMovement,
     stepFenceAttacks,
+    stepNoiseInvestigation,
     stepZombie,
     tracePistolShot,
     wallObstacles,
@@ -664,6 +667,128 @@ test('unloading mid-swing erases pursuit and the timer, a hidden player does not
     expect(state.windups.size).toBe(0);
 });
 
+test.each(baseSites)('work on either face of every part at $id attracts without damage', site => {
+    const walls = wallsOf(fence(site));
+    const obstacles = wallObstacles(walls);
+    for (const section of site.sections) {
+        const key = section.isEntrance ? 'gate' : section.id;
+        const damaged = { ...walls, health: { ...walls.health, [key]: 2 } };
+        expect(builtOrRepairedSections({ previous: walls, current: damaged })).toEqual([]);
+        expect(builtOrRepairedSections({ previous: damaged, current: walls })).toEqual([section]);
+
+        const source = { kind: 'construction' as const, section };
+        const { xMeters, yMeters } = section.position;
+        const isVertical = section.side === 'west' || section.side === 'east';
+        const offset = (meters: number) => ({
+            xMeters: isVertical ? xMeters + meters : xMeters,
+            yMeters: isVertical ? yMeters : yMeters + meters,
+        });
+        for (const sign of [-1, 1]) {
+            const position = offset(sign * 1.5);
+            const heard = hearNoise({ source, position, noiseTick: 0, tick: 0 });
+            if (heard === null) throw new Error('Missing construction noise');
+
+            let zombie: Pursuer = { zombieId, position, targetPlayerId: null };
+            for (let tick = 1; tick <= 40; tick++) {
+                zombie = stepNoiseInvestigation({
+                    zombie,
+                    heard,
+                    tick,
+                    obstacles,
+                    stepSeconds: movementStepSeconds,
+                });
+            }
+
+            const face = offset(sign * 0.55);
+            expect(zombie.position.xMeters).toBeCloseTo(face.xMeters);
+            expect(zombie.position.yMeters).toBeCloseTo(face.yMeters);
+            expect(zombie.targetPlayerId).toBeNull();
+            expect(zombie.fenceContact).toBeUndefined();
+        }
+    }
+});
+
+test('construction reaches 12 m from the gate, expires at 160 ticks and leaves farther routes alone', () => {
+    const section = mill.sections.find(slot => slot.isEntrance);
+    if (section === undefined) throw new Error('Missing gate');
+    const source = { kind: 'construction' as const, section };
+    const onEdge = { xMeters: -61, yMeters: 64 };
+    const outside = { ...onEdge, yMeters: 64.001 };
+    const input = { source, position: onEdge, noiseTick: 5, tick: 164 };
+    expect(hearNoise(input)).toMatchObject({ position: mill.position, expiresAtTick: 165 });
+    expect(hearNoise({ ...input, tick: 165 })).toBeNull();
+    expect(hearNoise({ ...input, position: outside })).toBeNull();
+
+    const host = new LocalWorldZombie(
+        new Map(),
+        new Map([
+            ['near', onEdge],
+            ['far', outside],
+        ]),
+    );
+    const walls = wallsOf(fence(mill));
+    const step = (player: WorldPosition) =>
+        host.step(new Map([['tab', snapshot(player)]]), undefined, undefined, walls);
+    const hidden = { xMeters: -61, yMeters: 51 };
+    step(hidden);
+    host.hearShot({
+        type: 'shot-action',
+        protocolVersion,
+        firearmVersion,
+        worldId: 'world',
+        playerId,
+        itemId: 'pistol',
+        weaponRevision: 1,
+        tick: 1,
+        origin: { xMeters: -61, yMeters: 70 },
+        impact: { outcome: 'miss', position: mill.position },
+    });
+    host.hearConstruction(section);
+    const { zombies } = step(hidden);
+    const near = zombies.find(zombie => zombie.zombieId === 'near');
+    expect(near?.position.yMeters).toBeLessThan(onEdge.yMeters);
+    expect(zombies.find(zombie => zombie.zombieId === 'far')?.position.yMeters).toBeGreaterThan(
+        outside.yMeters,
+    );
+
+    const visible = { xMeters: -63, yMeters: 65 };
+    const chasing = step(visible).zombies.find(zombie => zombie.zombieId === 'near');
+    expect(chasing?.targetPlayerId).toBe(playerId);
+    expect(chasing?.position.xMeters).toBeLessThan(onEdge.xMeters);
+    host.hearConstruction(section);
+    const searching = step(hidden).zombies.find(zombie => zombie.zombieId === 'near');
+    expect(searching?.lastSeen?.position).toEqual(visible);
+    host.step(new Map());
+    step(hidden);
+    const returned = host.shotTargets().find(zombie => zombie.zombieId === 'near');
+    expect(returned?.position).toEqual(searching?.position);
+});
+
+test('a listener goes around a sealed house to reach the gate without starting a swing', () => {
+    const section = mill.sections.find(slot => slot.isEntrance);
+    if (section === undefined) throw new Error('Missing gate');
+    const start = { xMeters: -63, yMeters: 47 };
+    const host = new LocalWorldZombie(new Map(), new Map([[zombieId, start]]));
+    const locations = fence(mill);
+    const walls = wallsOf(locations);
+    const sessions = new Map([['tab', snapshot(mill.bedPosition)]]);
+    const step = () => host.step(sessions, undefined, undefined, walls);
+    step();
+    host.hearConstruction(section);
+    let state: FenceState = { locations, windups: new Map() };
+    for (let tick = 0; tick < 200; tick++) {
+        const { zombies } = step();
+        state = stepFenceAttacks({ ...state, zombies });
+        expect(state.windups.size).toBe(0);
+    }
+
+    expect(state.locations).toBe(locations);
+    const listener = host.shotTargets().find(zombie => zombie.zombieId === zombieId);
+    expect(listener?.targetPlayerId).toBeNull();
+    expect(listener?.position.xMeters).toBeCloseTo(-61);
+    expect(listener?.position.yMeters).toBeCloseTo(52.55);
+});
+
 test('a gunshot beyond a standing wall does not give a hidden player away as a pursuit target', () => {
     const start = { xMeters: -61, yMeters: 53 };
     const host = new LocalWorldZombie(new Map(), new Map([[zombieId, start]]));
@@ -702,6 +827,15 @@ test('the client validates, copies and inspects health by part while accepting l
     const read = (input: unknown) =>
         readMovementSnapshot({ ...movement, baseWalls: { ...walls, health: input } });
     expect(read(undefined)?.baseWalls).toEqual(walls);
+    const withRadius = (constructionNoiseRadiusMeters: unknown) =>
+        readMovementSnapshot({
+            ...movement,
+            baseWalls: { ...walls, constructionNoiseRadiusMeters },
+        });
+    expect(withRadius(14)?.baseWalls?.constructionNoiseRadiusMeters).toBe(14);
+    for (const invalid of [null, 0, -1, 0.1, '12', Infinity])
+        expect(withRadius(invalid)).toBeNull();
+
     expect(nearbyWallSections(walls, movement.player.position, 'inspect')).toEqual([]);
     const copy = read(health)?.baseWalls;
     if (copy === undefined) throw new Error('Invalid walls');

@@ -1,6 +1,7 @@
 export { craftBandage, firstAidLevel, useBandage } from './bandage.ts';
 export {
     baseSleepThreat,
+    builtOrRepairedSections,
     canReachBed,
     hasRoofSupports,
     installedWalls,

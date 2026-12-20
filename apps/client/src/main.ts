@@ -1424,6 +1424,7 @@ const worldContext = createWorldContext({
                 }
 
                 for (const section of nearbyWallSections(walls, position, 'inspect')) {
+                    const noiseRadiusMeters = walls.constructionNoiseRadiusMeters;
                     const repair = fenceRepair({ walls, section, plankId });
                     const dismantling = dismantlingAction({
                         walls,
@@ -1441,6 +1442,7 @@ const worldContext = createWorldContext({
 
                         targets.push({
                             kind: gate === null ? 'build-gate' : toggle,
+                            noiseRadiusMeters,
                             repair,
                             dismantling,
                             roof: roofAssembly({ walls, baseRevision, boards }),
@@ -1463,6 +1465,7 @@ const worldContext = createWorldContext({
                     if (health !== undefined) {
                         targets.push({
                             kind: 'inspect-wall',
+                            noiseRadiusMeters,
                             repair,
                             dismantling,
                             id: `${walls.siteId}:${section.id}`,
@@ -1475,6 +1478,7 @@ const worldContext = createWorldContext({
 
                     targets.push({
                         kind: 'build-wall',
+                        noiseRadiusMeters,
                         id: `${walls.siteId}:${section.id}:${plankId ?? ''}`,
                         siteId: walls.siteId,
                         sectionId: section.id,
