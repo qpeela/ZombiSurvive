@@ -150,6 +150,9 @@ const mapLandmarks = document.querySelector<HTMLElement>('#map-landmarks');
 const mapZoomIn = document.querySelector<HTMLButtonElement>('#map-zoom-in');
 const mapZoomOut = document.querySelector<HTMLButtonElement>('#map-zoom-out');
 const mapCenter = document.querySelector<HTMLButtonElement>('#map-center');
+const mapHome = document.querySelector<HTMLButtonElement>('#map-home');
+const mapHomePin = document.querySelector<HTMLButtonElement>('#map-home-pin');
+const mapHomeGuide = document.querySelector<HTMLElement>('#map-home-guide');
 const mapMarkers = document.querySelector<HTMLFormElement>('#map-markers');
 const settingsPanel = document.querySelector<HTMLElement>('#settings-panel');
 const settingsToggle = document.querySelector<HTMLButtonElement>('#toggle-settings');
@@ -276,6 +279,9 @@ if (
     !mapZoomIn ||
     !mapZoomOut ||
     !mapCenter ||
+    !mapHome ||
+    !mapHomePin ||
+    !mapHomeGuide ||
     !mapMarkers ||
     !settingsPanel ||
     !settingsToggle ||
@@ -1778,6 +1784,9 @@ const visitedMap = createVisitedMap({
     zoomIn: mapZoomIn,
     zoomOut: mapZoomOut,
     centerPlayer: mapCenter,
+    centerHome: mapHome,
+    homePin: mapHomePin,
+    homeGuide: mapHomeGuide,
     markerForm: mapMarkers,
     host: window.location.origin,
 });
@@ -1859,7 +1868,7 @@ const connection = createWorldConnection(
             updateWorldTime(snapshot.worldTimeMs);
             prediction.accept(snapshot, performance.now());
             confirmedPosition = snapshot.player.position;
-            visitedMap.accept(snapshot.worldId, confirmedPosition, visitedPoint(confirmedPosition));
+            visitedMap.accept(snapshot, visitedPoint(confirmedPosition));
             updateFlashlight();
             updatePickup();
             otherPlayers = snapshot.otherPlayers;

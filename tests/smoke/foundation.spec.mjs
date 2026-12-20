@@ -28,6 +28,7 @@ const deck = async page => {
 test('two tabs lay one walkable deck, which survives a crash and leaving the area', async ({
     page,
     context,
+    browser,
 }, testInfo) => {
     test.setTimeout(120_000);
     const directory = mkdtempSync(join(tmpdir(), 'zombi-foundation-'));
@@ -134,6 +135,45 @@ test('two tabs lay one walkable deck, which survives a crash and leaving the are
         await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
         for (const site of baseSites)
             await expect(page.locator('#map-landmarks')).toContainText(site.name);
+        // A fresh browser knows only the player's current chunk and the distant home.
+        const fresh = await browser.newPage();
+        try {
+            await fresh.goto(page.url());
+            await expect(fresh.getByRole('status')).toHaveAttribute('data-status', 'connected');
+            await fresh.locator('#game').press('m');
+            const map = fresh.getByRole('region', { name: 'Карта посещений' });
+            const pin = map.getByRole('button', { name: 'Показать вход в дом' });
+            const terrain = map.locator('canvas');
+            await expect(terrain).toHaveAttribute('data-visible-chunks', '-1,3');
+            await expect(pin).toBeHidden();
+            await map.getByRole('button', { name: 'Дом', exact: true }).press('Enter');
+            await expect(pin).toBeVisible();
+            await expect(map.locator('#map-home-guide')).toHaveText(/^↑ Север · 111,[23] м$/);
+            await expect(terrain).toHaveAttribute('data-visible-chunks', '');
+            await expect(map.getByRole('button', { name: 'Поставить метку' })).toBeDisabled();
+            await expect(map.locator('#map-landmarks')).toBeHidden();
+            await expect(map.getByLabel('Личные метки').locator('option')).toHaveText([
+                'Новая метка',
+            ]);
+            await fresh.screenshot({ path: testInfo.outputPath('home.png') });
+            await map.getByRole('button', { name: 'Уменьшить карту' }).click();
+            await expect(terrain).toHaveAttribute('data-pixels-per-meter', '1');
+            const viewport = map.getByRole('group', { name: 'Рельеф посещённых участков' });
+            await viewport.press('ArrowDown');
+            await viewport.press('ArrowDown');
+            // Both the home and the player fit, but the intervening chunk is still unexplored.
+            await expect(terrain).toHaveAttribute('data-visible-chunks', '-1,3');
+            await expect(pin).toBeInViewport({ ratio: 1 });
+            await expect(map.getByRole('button', { name: 'Поставить метку' })).toBeDisabled();
+            await pin.click();
+            await expect(terrain).toHaveAttribute('data-visible-chunks', '');
+            await map.getByRole('button', { name: 'К игроку' }).click();
+            await expect(terrain).toHaveAttribute('data-visible-chunks', '-1,3');
+            await expect(map.locator('#map-home-guide')).toBeHidden();
+        } finally {
+            await fresh.close();
+        }
+
         await walk(
             page,
             [-54, 154],

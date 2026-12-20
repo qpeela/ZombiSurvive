@@ -13,8 +13,10 @@ import {
     worldLandmarks,
 } from '@zombi-survive/content';
 import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
+import type { MovementSnapshot } from '@zombi-survive/protocol';
 import { generateWorldChunk } from '@zombi-survive/worldgen';
 
+import { describeHomeDirection } from './home-direction';
 import { createMapMarkerControls } from './map-markers';
 import { createMapStorage, type MapMarker } from './map-storage';
 
@@ -82,6 +84,9 @@ export const createVisitedMap = ({
     zoomIn,
     zoomOut,
     centerPlayer,
+    centerHome,
+    homePin,
+    homeGuide,
     markerForm,
     host,
 }: {
@@ -91,10 +96,13 @@ export const createVisitedMap = ({
     readonly zoomIn: HTMLButtonElement;
     readonly zoomOut: HTMLButtonElement;
     readonly centerPlayer: HTMLButtonElement;
+    readonly centerHome: HTMLButtonElement;
+    readonly homePin: HTMLButtonElement;
+    readonly homeGuide: HTMLElement;
     readonly markerForm: HTMLFormElement;
     readonly host: string;
 }): {
-    accept: (worldId: string, position: WorldPosition, nearbyPointId: string | null) => void;
+    accept: (snapshot: MovementSnapshot, nearbyPointId: string | null) => void;
     disconnect: () => void;
     setOpen: (isOpen: boolean) => void;
     dispose: () => void;
@@ -116,10 +124,37 @@ export const createVisitedMap = ({
     let chunks = new Map<string, WorldChunk>();
     let position: WorldPosition | null = null;
     let center: WorldPosition | null = null;
+    let entrance: WorldPosition | undefined;
+    let isHomeSelected = false;
     let pixelsPerMeter = 2;
     let frame = 0;
     let drag: { id: number; x: number; y: number } | null = null;
 
+    const drawHome = (left: number, top: number): void => {
+        centerHome.hidden = entrance === undefined;
+        const selectedEntrance = isHomeSelected ? entrance : undefined;
+        const guide =
+            selectedEntrance !== undefined && position !== null
+                ? describeHomeDirection({ player: position, entrance: selectedEntrance })
+                : '';
+        if (homeGuide.textContent !== guide) homeGuide.textContent = guide;
+        homeGuide.hidden = guide === '';
+        if (entrance === undefined) {
+            homePin.hidden = true;
+
+            return;
+        }
+
+        const x = (entrance.xMeters - left) * pixelsPerMeter;
+        const y = (entrance.yMeters - top) * pixelsPerMeter;
+        const isInsideX = x >= 0 && x < canvas.width;
+        const isInsideY = y >= 0 && y < canvas.height;
+        homePin.hidden = !isInsideX || !isInsideY;
+        // Keep the 24 px icon and its 6 px gap clear of the entrance at the top edge.
+        homePin.classList.toggle('below-entrance', y < 30);
+        homePin.style.setProperty('--entrance-x', `${String(x)}px`);
+        homePin.style.top = `${String(y)}px`;
+    };
     const draw = (): void => {
         frame = 0;
         if (context === null || !canvas.isConnected) return;
@@ -135,6 +170,7 @@ export const createVisitedMap = ({
 
         const left = center.xMeters - width / (2 * pixelsPerMeter);
         const top = center.yMeters - height / (2 * pixelsPerMeter);
+        drawHome(left, top);
         const nextChunks = new Map<string, WorldChunk>();
         for (
             let chunkY = chunkCoordinate(top);
@@ -287,8 +323,9 @@ export const createVisitedMap = ({
     const listeners = new AbortController();
     const { signal } = listeners;
     const canMark = (): boolean => center !== null && visited.has(mapChunkId(center));
-    const locate = (location: WorldPosition): void => {
+    const locate = (location: WorldPosition, selectHome = false): void => {
         center = location;
+        isHomeSelected = selectHome;
         markerControls.updateTarget();
         scheduleDraw();
     };
@@ -346,6 +383,9 @@ export const createVisitedMap = ({
 
         locate(position);
     };
+    const onHome = (): void => {
+        if (entrance !== undefined) locate(entrance, true);
+    };
     const onWheel = (event: WheelEvent): void => {
         event.preventDefault();
         if (event.deltaY !== 0) zoom(event.deltaY < 0 ? 2 : 0.5);
@@ -359,6 +399,7 @@ export const createVisitedMap = ({
         pan(x * 32, y * 32);
     };
     const onPointerDown = (event: PointerEvent): void => {
+        if (event.target !== canvas) return;
         if (event.button !== 0 || drag !== null) return;
 
         viewport.focus({ preventScroll: true });
@@ -377,6 +418,8 @@ export const createVisitedMap = ({
     zoomIn.addEventListener('click', onZoomIn, { signal });
     zoomOut.addEventListener('click', onZoomOut, { signal });
     centerPlayer.addEventListener('click', onCenter, { signal });
+    centerHome.addEventListener('click', onHome, { signal });
+    homePin.addEventListener('click', onHome, { signal });
     viewport.addEventListener('wheel', onWheel, { passive: false, signal });
     viewport.addEventListener('keydown', onKey, { signal });
     viewport.addEventListener('pointerdown', onPointerDown, { signal });
@@ -418,13 +461,24 @@ export const createVisitedMap = ({
             viewport.releasePointerCapture(drag.id);
         }
         drag = null;
+        isHomeSelected = false;
+        homePin.hidden = true;
+        homeGuide.hidden = true;
         canvas.remove();
         chunks.clear();
     };
 
     return {
-        accept: (nextWorldId, nextPosition, nearbyPointId) => {
+        accept: ({ worldId: nextWorldId, player, baseWalls }, nearbyPointId) => {
+            const nextPosition = player.position;
+            const nextEntrance = baseSites.find(site => site.id === baseWalls?.siteId)?.position;
+            const hasHomeChanged = entrance !== nextEntrance;
             const isNewWorld = nextWorldId !== worldId;
+            if (isNewWorld || hasHomeChanged) {
+                entrance = nextEntrance;
+                isHomeSelected = false;
+            }
+
             if (isNewWorld) {
                 worldId = nextWorldId;
                 const records = storage.load(nextWorldId);
@@ -468,7 +522,8 @@ export const createVisitedMap = ({
             center ??= position;
             centerPlayer.disabled = false;
             if (isNewWorld || isNewVisit || isFirstEntry) updateLandmarks();
-            if (canvas.isConnected && (isNewWorld || hasPositionChanged || isFirstEntry)) {
+            const shouldRedraw = isNewWorld || hasPositionChanged || isFirstEntry || hasHomeChanged;
+            if (canvas.isConnected && shouldRedraw) {
                 markerControls.updateTarget();
                 updatePositionLabel();
                 scheduleDraw();
@@ -476,6 +531,8 @@ export const createVisitedMap = ({
         },
         disconnect: () => {
             position = null;
+            entrance = undefined;
+            isHomeSelected = false;
             centerPlayer.disabled = true;
             updatePositionLabel();
             scheduleDraw();

@@ -55,6 +55,12 @@ const inspect = async (page, position) => {
 };
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const refund = (page, part) => button(page, `Разобрать ${part} · +1 доска`);
+const personalMarkers = page =>
+    page.evaluate(() =>
+        Object.entries(localStorage)
+            .filter(([key]) => key.startsWith('zombi-map-v1:') && key.includes(':marker:'))
+            .map(([key, value]) => ({ key, ...JSON.parse(value) })),
+    );
 
 test('dismantle in two tabs, make room for the deck and carry the boards to the farm', async ({
     page,
@@ -91,12 +97,22 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
                 /"id":"south-1"/,
             );
         }
-        await other.close();
+        await other.locator('#game').press('m');
+        const homePin = button(other, 'Показать вход в дом');
+        const guide = other.locator('#map-home-guide');
+        await homePin.click();
+        await expect(guide).toHaveText('↑ Север · 1 м');
+        await other.getByLabel('Название метки').fill('Дом');
+        await button(other, 'Поставить метку').click();
+        const markers = await personalMarkers(other);
+        expect(markers).toMatchObject([{ label: 'Дом', ...mill.position }]);
+
         await inspect(page, mill.position);
         await expect(refund(page, 'основание')).toBeDisabled();
         await expect(reason).toContainText('разберите все стены');
         await page.keyboard.press('Escape');
         await walk(page, [-63, 53]);
+        await expect(guide).toHaveText(/^↗ Северо-восток · 2,[23] м$/);
         await inspect(page, { xMeters: -63, yMeters: 52 });
         await refund(page, 'стену').click();
         await expect(canvas).not.toHaveAttribute('data-obstacles', /"id":"south-0"/);
@@ -132,6 +148,11 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
         await refund(page, 'основание').click();
         await expect(menu).toBeHidden();
         await expect(canvas).toHaveAttribute('data-base-site', 'sawmill-site:stake');
+        await expect(homePin).toBeHidden();
+        await expect(button(other, 'Дом')).toBeHidden();
+        await expect(guide).toBeHidden();
+        await expect(other.getByLabel('Название метки')).toHaveValue('Дом');
+        await other.close();
         await host.stop('SIGKILL');
 
         const saved = new SoloWorldStore(path);
@@ -149,6 +170,16 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
         await button(page, 'Осмотреть площадку').click();
         await button(page, 'Уложить основание').click();
         await expect(canvas).toHaveAttribute('data-base-site', 'farmstead-site:foundation');
+        await page.locator('#game').press('m');
+        const pin = button(page, 'Показать вход в дом');
+        await expect(pin).toBeVisible();
+        await page.getByLabel('Личные метки').selectOption({ label: 'Дом' });
+        await expect(pin).toBeHidden();
+        await button(page, 'Дом').click();
+        await expect(pin).toBeVisible();
+        await expect(page.locator('#map-home-guide')).toHaveText('↑ Север · 1 м');
+        expect(await personalMarkers(page)).toEqual(markers);
+        await page.keyboard.press('Escape');
         await inspect(page, farm.position);
         await button(page, 'Поставить калитку · 1 доска').click();
         await expect(canvas).toHaveAttribute('data-obstacles', /"id":"south-1"/);
