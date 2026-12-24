@@ -170,6 +170,7 @@ const helpToggle = document.querySelector<HTMLButtonElement>('#toggle-help');
 const fullscreenButton = document.querySelector<HTMLButtonElement>('#fullscreen');
 const fullscreenMessage = document.querySelector<HTMLElement>('#fullscreen-message');
 const container = document.querySelector<HTMLElement>('#game');
+const stationCans = document.querySelector<HTMLAudioElement>('#station-cans');
 const status = document.querySelector<HTMLElement>('#connection-status');
 const connectionDetails = document.querySelector<HTMLElement>('#connection-details');
 const weaponOptions = document.querySelector<HTMLElement>('#weapon-options');
@@ -317,6 +318,7 @@ if (
     !heldItem ||
     !heldAmmo ||
     !container ||
+    !stationCans ||
     !status ||
     !connectionDetails ||
     !reconnect ||
@@ -1996,6 +1998,8 @@ const connection = createWorldConnection(
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
         scene.stationGutterId = undefined;
+        scene.setStationAlarm(undefined);
+        stationCans.pause();
         scene.hasSawmill = false;
         scene.foundationSiteId = undefined;
         blockedSiteId = undefined;
@@ -2062,6 +2066,17 @@ const connection = createWorldConnection(
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
         scene.stationGutterId = snapshot.stationGutterId;
+        scene.setStationAlarm(snapshot.stationAlarm);
+        if (snapshot.stationAlarm === 'armed' && stationCans.preload === 'none')
+            stationCans.preload = 'auto';
+
+        if (snapshot.stationAlarm === 'ringing') {
+            stationCans.currentTime = 0;
+            stationCans.play().catch(() => {
+                // Browsers can block playback in a background tab. The scene also captions the ring.
+            });
+        }
+
         scene.hasSawmill = snapshot.hasSawmill === true;
         scene.foundationSiteId = snapshot.foundationSiteId;
         blockedSiteId = snapshot.blockedSiteId;
@@ -2429,6 +2444,7 @@ if (import.meta.hot) {
         nearbyUi.dispose();
         nearbyAnchor.remove();
         connection.dispose();
+        stationCans.pause();
         for (const { button, onEquip } of equipmentButtons) {
             button.removeEventListener('click', onEquip);
             button.remove();

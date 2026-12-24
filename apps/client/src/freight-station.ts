@@ -126,14 +126,69 @@ export const drawFreightStation = (
     graphics.restore();
 };
 
+const createAlarm = (scene: Scene, pixelsPerMeter: number) => {
+    const { alarm, floor } = freightStation;
+    const halfWidth = (floor.widthMeters * pixelsPerMeter) / 2;
+    const cord = scene.add.graphics();
+    const fallen = scene.add.graphics();
+    for (const edge of [-halfWidth, halfWidth]) {
+        cord.fillStyle(0x211c19)
+            .fillRect(edge - 4, -7, 8, 13)
+            .fillStyle(0xd0995a)
+            .fillRect(edge - 2, -6, 4, 10)
+            .fillStyle(0xffda8c)
+            .fillRect(edge - 2, -6, 4, 3);
+    }
+
+    cord.fillStyle(0x241e1a)
+        .fillRect(-halfWidth, -3, 2 * halfWidth, 5)
+        .fillStyle(0xffda8c)
+        .fillRect(-halfWidth, -2, 2 * halfWidth, 2);
+    const cans = [
+        { x: -18, y: 3, stripe: 0xc04931 },
+        { x: 0, y: 6, stripe: 0x407f79 },
+        { x: 18, y: 3, stripe: 0xc04931 },
+    ];
+    for (const { x, y, stripe } of cans) {
+        cord.fillStyle(0xffda8c).fillRect(x - 1, 0, 2, y);
+        for (const graphic of [cord, fallen]) {
+            graphic.save();
+            if (graphic === cord) graphic.translateCanvas(x, y);
+            else graphic.translateCanvas(x - 4, 13 - y).rotateCanvas(x === 0 ? 1.8 : -1.3);
+
+            graphic
+                .fillStyle(0x1e1d1b)
+                .fillRect(-6, -1, 12, 15)
+                .fillStyle(0x868a80)
+                .fillRect(-5, 0, 10, 12)
+                .fillStyle(stripe)
+                .fillRect(-5, 3, 10, 6)
+                .fillStyle(0xfff0cc)
+                .fillRect(-5, 0, 10, 2)
+                .fillRect(-5, 10, 10, 2)
+                .fillRect(-3, 1, 2, 8)
+                .restore();
+        }
+    }
+
+    const root = scene.add
+        .container(
+            480 + alarm.position.xMeters * pixelsPerMeter,
+            270 + alarm.position.yMeters * pixelsPerMeter,
+            [cord, fallen],
+        )
+        .setVisible(false);
+
+    return { root, cord, fallen };
+};
+
 export const createStationMarkers = (
     scene: Scene,
     pixelsPerMeter: number,
 ): {
-    readonly signs: readonly {
-        readonly position: WorldPosition;
-        readonly label: GameObjects.Text;
-    }[];
+    readonly yardSign: GameObjects.Text;
+    readonly tracksSign: GameObjects.Text;
+    readonly alarm: ReturnType<typeof createAlarm>;
     readonly bracket: GameObjects.Container;
     readonly pipe: GameObjects.Graphics;
     readonly label: GameObjects.Text;
@@ -156,10 +211,9 @@ export const createStationMarkers = (
             .setDepth(0.5)
             .setVisible(false);
     const { yardEntrance, tracksEntrance, gutter } = freightStation;
-    const signs = [
-        { position: yardEntrance, label: text(yardEntrance, 'Грузовой сарай · двор', -54) },
-        { position: tracksEntrance, label: text(tracksEntrance, 'Вход с путей', 35) },
-    ];
+    const yardSign = text(yardEntrance, 'Грузовой сарай · двор', -54);
+    // The light test uses the cord, but the caption below it can fall outside the beam.
+    const tracksSign = text(tracksEntrance, 'Вход с путей', 35).setDepth(12);
     const clips = scene.add
         .graphics()
         .fillStyle(0x231e1a)
@@ -188,5 +242,12 @@ export const createStationMarkers = (
         ])
         .setVisible(false);
 
-    return { signs, bracket, pipe, label: text(gutter, '', -34) };
+    return {
+        yardSign,
+        tracksSign,
+        alarm: createAlarm(scene, pixelsPerMeter),
+        bracket,
+        pipe,
+        label: text(gutter, '', -34),
+    };
 };

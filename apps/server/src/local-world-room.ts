@@ -6,6 +6,7 @@ import {
     corpseSettings,
     daylightPhases,
     deadwood,
+    freightStation,
     movementSettings,
     pickupSettings,
     rainBarrel,
@@ -42,6 +43,7 @@ import {
     changeDoor,
     changePotatoBed,
     changeYardHearth,
+    crossesStationAlarm,
     dismantleBase,
     drinkWater,
     eatRation,
@@ -249,12 +251,17 @@ export class LocalWorldRoom extends Room {
                     return false;
                 }
             };
-            this.saveTimer = setInterval(this.save, 1000);
+            this.saveTimer = setInterval(() => {
+                // Never checkpoint a crossing position ahead of its deferred world commit.
+                this.pendingStep?.();
+                if (!this.isStopping) this.save?.();
+            }, 1000);
         }
 
         let doorWindups: ReadonlyMap<string, number> = new Map();
         let fenceWindups: FenceWindups = new Map();
         let workshop = options.soloStore?.initialWorkshop;
+        let isAlarmTripped = options.soloStore?.initialStationAlarmTripped;
         const approach = (state: WorkshopState, player: WorldPosition) => {
             return {
                 workshop: state,
@@ -305,16 +312,21 @@ export class LocalWorldRoom extends Room {
             if (isCurrentLifeCommand(value, lifeRevision) && isWorkshopCommand(value))
                 this.workshopInput = { sessionId: client.sessionId, command: value };
         });
-        const pickupSnapshot = (client: Client, snapshot: MovementSnapshot): PickupSnapshot => {
+        const pickupSnapshot = (
+            client: Client,
+            snapshot: MovementSnapshot,
+            didRing = false,
+        ): PickupSnapshot => {
             const supportsFirewood = this.firewoodClients.has(client);
             const supportsPlanks = this.plankClients.has(client);
             const supportsPotato = this.potatoClients.has(client);
             const { xMeters, yMeters } = snapshot.player.position;
-            const isNearPile =
-                Math.hypot(
-                    xMeters - deadwood.position.xMeters,
-                    yMeters - deadwood.position.yMeters,
-                ) <= daylightPhases.day.visibilityMeters;
+            const isNear = (point: WorldPosition) =>
+                Math.hypot(xMeters - point.xMeters, yMeters - point.yMeters) <=
+                daylightPhases.day.visibilityMeters;
+            const hasAlarm = isAlarmTripped !== undefined && isNear(freightStation.alarm.position);
+            const alarmState = isAlarmTripped === true ? 'tripped' : 'armed';
+            const stationAlarm = didRing ? 'ringing' : alarmState;
 
             return {
                 ...this.pickup.snapshot(snapshot, {
@@ -333,7 +345,8 @@ export class LocalWorldRoom extends Room {
                 ...(supportsPotato && options.soloStore !== undefined
                     ? this.lootTimers.potatoRowsNear(snapshot.player.position)
                     : {}),
-                ...(supportsFirewood && isNearPile && options.soloStore !== undefined
+                ...(hasAlarm ? { stationAlarm } : {}),
+                ...(supportsFirewood && isNear(deadwood.position) && options.soloStore !== undefined
                     ? {
                           deadwood: {
                               readyAtWorldMs: this.lootTimers.deadwoodReadyAt(),
@@ -635,19 +648,19 @@ export class LocalWorldRoom extends Room {
                 movement.isPlayerConnected(soloPlayerId) ||
                 (this.offlineVulnerabilityTicks > 0 &&
                     movement.disconnectedSoloSnapshot() !== null);
-            if (
+            const isLivingSolo =
                 options.soloStore !== undefined &&
                 isSoloPresent &&
-                this.combat.health(soloPlayerId) > 0
-            ) {
+                this.combat.health(soloPlayerId) > 0;
+            const beforeStep = isLivingSolo ? movement.soloPosition() : undefined;
+            if (beforeStep !== undefined) {
                 const elapsedWorldMs = this.worldTimeMs - previousWorldTimeMs;
-                const position = movement.soloPosition();
                 this.combat.advanceInfection(soloPlayerId, elapsedWorldMs);
                 const wetnessMs = advanceWetness({
                     wetnessMs: this.needs.wetnessMs,
                     baseWalls: this.pickup.baseWalls,
                     elapsedWorldMs,
-                    position,
+                    position: beforeStep,
                     weather: getWorldWeather(this.worldTimeMs),
                 });
                 const coldMs = advanceCold({
@@ -659,7 +672,7 @@ export class LocalWorldRoom extends Room {
                     isByFire: isWarmedByHearth({
                         workshop,
                         walls: this.pickup.baseWalls,
-                        position,
+                        position: beforeStep,
                         worldTimeMs: previousWorldTimeMs,
                     }),
                 });
@@ -690,6 +703,10 @@ export class LocalWorldRoom extends Room {
                 nextWorkshop,
                 this.pickup.baseWalls,
             );
+            const didTripAlarm =
+                isAlarmTripped === false &&
+                beforeStep !== undefined &&
+                crossesStationAlarm({ from: beforeStep, to: movement.soloPosition() });
 
             if (workshop !== undefined && command !== undefined && !isDoor) {
                 const result = useWindow({
@@ -1064,6 +1081,7 @@ export class LocalWorldRoom extends Room {
             this.lootTimers.stage(this.pickup.stagedLocations(), this.worldTimeMs);
             const timerSave = this.lootTimers.pendingSave();
             const worldProgress = {
+                ...(didTripAlarm ? { stationAlarmTripped: true as const } : {}),
                 ...(didChangeWorkshop && nextWorkshop !== undefined
                     ? { workshop: nextWorkshop }
                     : {}),
@@ -1086,6 +1104,11 @@ export class LocalWorldRoom extends Room {
             }
             const publish = (): void => {
                 // Only a committed transition creates sound. A simultaneous shot takes priority.
+                if (didTripAlarm) {
+                    isAlarmTripped = true;
+                    this.zombie.hearStationAlarm();
+                }
+
                 if (workshop?.doorOpen === true && nextWorkshop?.doorOpen === false)
                     this.zombie.hearDoor(nextWorkshop.doorRevision);
 
@@ -1113,7 +1136,10 @@ export class LocalWorldRoom extends Room {
                     if (snapshot !== undefined && meleeState !== undefined) {
                         const confirmed = worldSnapshot(snapshot);
                         client.send('movement-snapshot', confirmed);
-                        client.send('pickup-state', pickupSnapshot(client, confirmed));
+                        client.send(
+                            'pickup-state',
+                            pickupSnapshot(client, confirmed, didTripAlarm),
+                        );
                         client.send('zombie-state', this.zombie.snapshot(snapshot));
                         client.send('health-state', {
                             ...this.combat.snapshot(snapshot),
@@ -1151,6 +1177,7 @@ export class LocalWorldRoom extends Room {
             if (
                 store === undefined ||
                 (!didChangeWorkshop &&
+                    !didTripAlarm &&
                     !didRest &&
                     !didShutOff &&
                     !didDrawRain &&
@@ -1171,6 +1198,7 @@ export class LocalWorldRoom extends Room {
                 try {
                     if (
                         didChangeWorkshop ||
+                        didTripAlarm ||
                         didChangeBarrier ||
                         didRest ||
                         didShutOff ||
@@ -1185,7 +1213,7 @@ export class LocalWorldRoom extends Room {
                         store.saveCombat(
                             nextCombat,
                             itemSave ?? undefined,
-                            didChangeWorkshop || didChangeBarrier
+                            didChangeWorkshop || didChangeBarrier || didTripAlarm
                                 ? movement.soloPosition()
                                 : deathPosition,
                             isDying || expiredCorpses !== null ? nextCorpses : undefined,

@@ -96,6 +96,8 @@ test.each([
     'PRAGMA user_version = 0',
     "UPDATE solo_world SET display_name = '<script>'",
     'UPDATE solo_world SET name_revision = -1',
+    'PRAGMA ignore_check_constraints = ON; UPDATE solo_world SET station_alarm_tripped = 2',
+    'ALTER TABLE solo_world DROP COLUMN station_alarm_tripped',
 ])('incompatible or invalid data fails closed without replacing the save: %s', sql => {
     const path = createPath();
     open(path).close();
@@ -165,7 +167,7 @@ test('schema v1 migrates atomically and keeps character, world and position', ()
     expect(migrated.currentProfile()).toEqual({ displayName: 'Выживший', nameRevision: 0 });
     migrated.close();
     const restored = new DatabaseSync(path);
-    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(40);
+    expect(restored.prepare('PRAGMA user_version').get()?.['user_version']).toBe(41);
     restored.close();
 });
 
@@ -476,7 +478,7 @@ test('v4 migration adds the finite overlay once, preserving hands, profile, cell
             )
             .get(),
     ).toEqual(before);
-    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(40);
+    expect(saved.prepare('PRAGMA user_version').get()?.['user_version']).toBe(41);
     saved.close();
 });
 

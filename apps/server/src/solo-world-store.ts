@@ -100,7 +100,8 @@ const powerSaveVersion = 37;
 const gardenSaveVersion = 38;
 const balanceSaveVersion = 39;
 const regrowthSaveVersion = 40;
-const currentSaveVersion = regrowthSaveVersion;
+const stationAlarmSaveVersion = 41;
+const currentSaveVersion = stationAlarmSaveVersion;
 
 export type SavedSoloWorld = {
     readonly worldId: string;
@@ -137,6 +138,7 @@ const validatePosition = (position: WorldPosition): void => {
 /** One host owns this connection. Transactions run outside the simulation step. */
 export class SoloWorldStore {
     readonly initialWorkshop: WorkshopState;
+    readonly initialStationAlarmTripped: boolean;
     readonly initialWorld: SavedSoloWorld;
     readonly initialWorldTimeMs: number;
     readonly powerCutoffMs: number;
@@ -243,6 +245,7 @@ export class SoloWorldStore {
                 version !== powerSaveVersion &&
                 version !== gardenSaveVersion &&
                 version !== balanceSaveVersion &&
+                version !== regrowthSaveVersion &&
                 version !== currentSaveVersion
             ) {
                 throw new Error('Unsupported solo save schema version.');
@@ -767,6 +770,24 @@ export class SoloWorldStore {
                 throw new Error('Invalid saved workshop.');
             this.initialWorkshop = workshop;
 
+            if (typeof version === 'number' && version < stationAlarmSaveVersion) {
+                const hasAlarm = this.database
+                    .prepare('PRAGMA table_info(solo_world)')
+                    .all()
+                    .some(column => column['name'] === 'station_alarm_tripped');
+                if (!hasAlarm)
+                    this.database.exec(
+                        'ALTER TABLE solo_world ADD COLUMN station_alarm_tripped INTEGER NOT NULL DEFAULT 0 CHECK (station_alarm_tripped IN (0, 1))',
+                    );
+            }
+
+            const alarm = this.database
+                .prepare('SELECT station_alarm_tripped FROM solo_world WHERE id = 1')
+                .get()?.['station_alarm_tripped'];
+            if (alarm !== 0 && alarm !== 1) throw new Error('Invalid saved station alarm.');
+
+            this.initialStationAlarmTripped = alarm === 1;
+
             const walls = installedWalls(this.initialItemLocations);
             if (walls !== undefined) {
                 const zombies = [...this.initialZombiePositions]
@@ -878,6 +899,7 @@ export class SoloWorldStore {
         zombiePositions?: ReadonlyMap<string, WorldPosition>,
         progress?: SavedWorldProgress & {
             readonly workshop?: WorkshopState;
+            readonly stationAlarmTripped?: true;
             readonly rainStockMs?: number;
         },
     ): void {
@@ -919,6 +941,9 @@ export class SoloWorldStore {
         if (progress !== undefined) {
             assignments.push('world_time_ms = ?');
             values.push(readSavedWorldTime(progress.worldTimeMs));
+            if (progress.stationAlarmTripped === true)
+                assignments.push('station_alarm_tripped = 1');
+
             if (progress.workshop !== undefined) {
                 if (
                     !isWorkshopState(progress.workshop) ||

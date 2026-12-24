@@ -130,6 +130,10 @@ export class LocalWorldZombie {
         this.investigateNoise({ kind: 'construction', section }, this.tick);
     }
 
+    hearStationAlarm(): void {
+        this.investigateNoise({ kind: 'station-alarm' }, this.tick);
+    }
+
     private investigateNoise(source: NoiseSource, noiseTick: number): void {
         for (const zombie of this.zombies.values()) {
             if (!this.isLoaded(zombie.position)) continue;

@@ -41,7 +41,7 @@ export {
     layFoundation,
     repairFence,
 } from './foundation.ts';
-export { removeGutter, stationGutterId } from './freight-station.ts';
+export { crossesStationAlarm, removeGutter, stationGutterId } from './freight-station.ts';
 export {
     cropStatus,
     gardenCrop,

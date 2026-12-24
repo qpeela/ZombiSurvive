@@ -106,6 +106,8 @@ export class BootScene extends Scene {
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
     private towerMarkers: ReturnType<typeof createFireTowerMarkers> | null = null;
     private stationMarkers: ReturnType<typeof createStationMarkers> | null = null;
+    private stationAlarm: PickupSnapshot['stationAlarm'];
+    private ringCaptionUntilMs = 0;
     stationGutterId: PickupSnapshot['stationGutterId'];
     hasSawmill = false;
     foundationSiteId: PickupSnapshot['foundationSiteId'];
@@ -297,6 +299,7 @@ export class BootScene extends Scene {
             this.towerMarkers = null;
             this.stationMarkers = null;
             delete this.game.canvas.dataset['stationGutter'];
+            delete this.game.canvas.dataset['stationAlarm'];
             delete this.game.canvas.dataset['towerSign'];
             delete this.game.canvas.dataset['fireTowerVisible'];
             this.siteMarker = null;
@@ -736,13 +739,41 @@ export class BootScene extends Scene {
         if (dataset['towerSign'] !== arrow) dataset['towerSign'] = arrow;
     }
 
+    setStationAlarm(state: PickupSnapshot['stationAlarm']): void {
+        this.stationAlarm = state;
+        if (state === undefined) this.ringCaptionUntilMs = 0;
+
+        if (state === 'ringing' && this.stationMarkers !== null)
+            this.ringCaptionUntilMs = this.time.now + 1500;
+    }
+
     private updateStation(): void {
         if (this.stationMarkers === null) return;
 
-        const { signs, bracket, pipe, label } = this.stationMarkers;
+        const { yardSign, tracksSign, alarm, bracket, pipe, label } = this.stationMarkers;
+        const { dataset } = this.game.canvas;
         const requiresFlashlight = this.daylightPhase === 'night';
-        for (const sign of signs) {
-            sign.label.setVisible(this.canSee(sign.position, { requiresFlashlight }));
+        yardSign.setVisible(this.canSee(freightStation.yardEntrance, { requiresFlashlight }));
+        const isLit =
+            this.stationAlarm !== undefined &&
+            this.canSee(freightStation.alarm.position, { requiresFlashlight });
+        const isArmed = this.stationAlarm === 'armed';
+        alarm.root.setVisible(isLit);
+        alarm.cord.setVisible(isArmed);
+        alarm.fallen.setVisible(!isArmed);
+        const alarmState = isArmed ? 'armed' : 'tripped';
+        const visibleAlarm = isLit ? alarmState : '';
+        if (dataset['stationAlarm'] !== visibleAlarm) dataset['stationAlarm'] = visibleAlarm;
+
+        const isRinging = this.time.now < this.ringCaptionUntilMs;
+        const canRead = this.canSee(freightStation.tracksEntrance, { requiresFlashlight });
+        tracksSign.setVisible(canRead || isLit || isRinging);
+        if (isRinging) {
+            tracksSign.setText('Звон банок!');
+        } else if (isLit) {
+            tracksSign.setText(isArmed ? 'Растяжка · обход со двора' : 'Банки сорваны');
+        } else if (canRead) {
+            tracksSign.setText('Вход с путей');
         }
 
         const isVisible = this.stationGutterId !== undefined && this.canSee(freightStation.gutter);
@@ -752,12 +783,11 @@ export class BootScene extends Scene {
         label.setVisible(isVisible);
         if (isVisible && this.player !== null) {
             const isNorth = this.player.position.yMeters < freightStation.gutter.yMeters;
-            label.setY(bracket.y + (isNorth ? 34 : -56));
+            label.setY(bracket.y + (isNorth && !isLit ? 34 : -56));
             label.setText(isMounted ? 'Водосток · E' : 'Снято');
         }
 
         const state = isMounted ? 'mounted' : 'empty';
-        const { dataset } = this.game.canvas;
         const visibleState = isVisible ? state : '';
         if (dataset['stationGutter'] !== visibleState) dataset['stationGutter'] = visibleState;
     }

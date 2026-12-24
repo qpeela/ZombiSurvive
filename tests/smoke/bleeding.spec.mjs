@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@colyseus/sdk';
 import { expect, test } from '@playwright/test';
 import { localWorldRoomId } from '@zombi-survive/protocol';
+import { movementStepSeconds, stepWorldClock } from '@zombi-survive/simulation';
 
 import { SoloWorldStore } from '../../apps/server/dist/solo-world-store.js';
 
@@ -100,10 +101,22 @@ test('wound survives tabs, reload, retry and SIGKILL after periodic damage; stop
         observer = undefined;
         const stored = new SoloWorldStore(path);
         const saved = stored.initialCombat;
-        expect(saved).toEqual({ health: confirmed.health, cooldownTicks: 0, bleedingTicks: 100 });
+        const savedTimeMs = stored.initialWorldTimeMs;
         stored.close();
+        // This fresh world starts at tick zero. The host can commit more steps
+        // while the damage snapshot travels to the observer that sends SIGKILL.
+        const savedTick = savedTimeMs / stepWorldClock(0, movementStepSeconds);
+        const elapsedTicks = savedTick - confirmed.tick;
+        expect(elapsedTicks).toBeGreaterThanOrEqual(0);
+        expect(elapsedTicks).toBeLessThan(confirmed.bleedingTicks);
+        expect(saved).toEqual({
+            health: confirmed.health,
+            cooldownTicks: 0,
+            bleedingTicks: confirmed.bleedingTicks - elapsedTicks,
+        });
         // Reopening a stopped host's file never advances simulation time.
         const stopped = new SoloWorldStore(path);
+        expect(stopped.initialWorldTimeMs).toBe(savedTimeMs);
         expect(stopped.initialCombat).toEqual(saved);
         stopped.close();
         running = start(path);
