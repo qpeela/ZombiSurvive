@@ -149,6 +149,9 @@ const mapViewport = document.querySelector<HTMLElement>('#map-viewport');
 const mapPosition = document.querySelector<HTMLElement>('#map-position');
 const mapLandmarks = document.querySelector<HTMLElement>('#map-landmarks');
 const mapTower = document.querySelector<HTMLElement>('#map-tower');
+const mapBearing = document.querySelector<HTMLSelectElement>('#map-bearing');
+const mapBearingHelp = document.querySelector<HTMLElement>('#map-bearing-help');
+const hikeArrow = document.querySelector<HTMLElement>('#hike-arrow');
 const mapZoomIn = document.querySelector<HTMLButtonElement>('#map-zoom-in');
 const mapZoomOut = document.querySelector<HTMLButtonElement>('#map-zoom-out');
 const mapCenter = document.querySelector<HTMLButtonElement>('#map-center');
@@ -279,6 +282,9 @@ if (
     !mapPosition ||
     !mapLandmarks ||
     !mapTower ||
+    !mapBearing ||
+    !mapBearingHelp ||
+    !hikeArrow ||
     !mapZoomIn ||
     !mapZoomOut ||
     !mapCenter ||
@@ -1812,6 +1818,9 @@ const visitedMap = createVisitedMap({
     coordinates: mapPosition,
     landmarks: mapLandmarks,
     towerMap: mapTower,
+    bearingSelect: mapBearing,
+    bearingHelp: mapBearingHelp,
+    hikeArrow,
     zoomIn: mapZoomIn,
     zoomOut: mapZoomOut,
     centerPlayer: mapCenter,

@@ -1,4 +1,4 @@
-import { fireTower } from '@zombi-survive/content';
+import { fireTower, pickupSettings } from '@zombi-survive/content';
 import type { WorldPosition } from '@zombi-survive/domain';
 
 // World Y increases southwards. atan2 counts clockwise from east on this map.
@@ -13,15 +13,42 @@ const directions = [
     '↗ Северо-восток',
 ];
 const meters = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const sectorRadians = (2 * Math.PI) / directions.length;
 
 const measureDirection = ({ from, to }: { from: WorldPosition; to: WorldPosition }) => {
     const east = to.xMeters - from.xMeters;
     const south = to.yMeters - from.yMeters;
-    const sector = Math.round(Math.atan2(south, east) / (Math.PI / 4));
+    const angleRadians = Math.atan2(south, east);
+    const sector = Math.round(angleRadians / sectorRadians);
     const direction = directions.at(sector);
     if (direction === undefined) throw new RangeError('Invalid map direction.');
 
-    return { direction, distanceMeters: Math.hypot(east, south) };
+    return { direction, angleRadians, sector, distanceMeters: Math.hypot(east, south) };
+};
+
+export type HikeTarget = {
+    readonly kind: 'hint' | 'home' | 'marker';
+    readonly position: WorldPosition;
+};
+
+export const getHikeBearing = ({
+    player,
+    target,
+}: {
+    readonly player: WorldPosition;
+    readonly target: HikeTarget;
+}): { readonly direction: string; readonly angleRadians: number } | null => {
+    const isHint = target.kind === 'hint';
+    const { direction, angleRadians, sector, distanceMeters } = measureDirection({
+        from: isHint ? fireTower.position : player,
+        to: target.position,
+    });
+
+    // A hint only gives the printed compass sector. Finding its sign retires the hint.
+    if (isHint) return { direction, angleRadians: sector * sectorRadians };
+    if (distanceMeters <= pickupSettings.rangeMeters) return null;
+
+    return { direction, angleRadians };
 };
 
 export const describeTowerDirection = (destination: WorldPosition): string => {

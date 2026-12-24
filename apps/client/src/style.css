@@ -179,6 +179,30 @@ h1 {
     cursor: none;
 }
 
+#hike-arrow {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    translate: -50% 0;
+    width: calc(32px * var(--ui-scale));
+    padding: 2px;
+    color: #e3cb91;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: #0b100ef2;
+    box-shadow: 0 0 0 2px #0b100e99;
+    pointer-events: none;
+}
+
+#hike-arrow svg {
+    display: block;
+    rotate: var(--bearing);
+}
+
+#hike-arrow[data-kind='marker'] {
+    color: #df9ced;
+}
+
 .world-context:not([hidden]) {
     position: fixed;
     z-index: 5;
@@ -263,6 +287,18 @@ h1 {
 @media (max-width: 600px) {
     .stamina-hud {
         max-width: calc(50vw - 16px);
+    }
+}
+
+@media (max-width: 768px) {
+    /* Leave room for the compass between the two HUD panels. */
+    #hike-arrow {
+        left: calc(50% - 8px);
+        width: calc(24px * var(--ui-scale));
+    }
+
+    #hike-arrow:not([hidden]) ~ .playfield-hud .stamina-hud {
+        max-width: calc(50vw - 40px);
     }
 }
 
@@ -685,6 +721,16 @@ button:focus-visible {
     justify-self: start;
 }
 
+.map-bearing {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+
+.map-bearing .caption:empty {
+    display: none;
+}
+
 #map-tower {
     margin-bottom: 8px;
     padding: 6px 8px;
@@ -725,6 +771,7 @@ button:focus-visible {
     display: block;
 }
 
+#hike-arrow[data-kind='home'],
 #map-home-pin,
 #map-home,
 #map-home-guide {
@@ -788,6 +835,7 @@ button:focus-visible {
 
 .map-markers input,
 .map-markers select,
+.map-bearing select,
 .interface-scale select {
     min-width: 0;
     width: 100%;

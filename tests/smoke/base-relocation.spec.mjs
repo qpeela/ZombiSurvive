@@ -113,6 +113,16 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
         await page.keyboard.press('Escape');
         await walk(page, [-63, 53]);
         await expect(guide).toHaveText(/^↗ Северо-восток · 2,[23] м$/);
+        const bearing = other.getByLabel('Ориентир похода');
+        const arrow = other.locator('#hike-arrow');
+        await expect(bearing.locator('option')).toHaveText([
+            'Без ориентира',
+            'Дом · Вход',
+            'Метка · Дом',
+        ]);
+        await bearing.selectOption({ label: 'Дом · Вход' });
+        await other.keyboard.press('Escape');
+        await expect(arrow).toHaveAccessibleName('Дом · Вход · ↗ Северо-восток');
         await inspect(page, { xMeters: -63, yMeters: 52 });
         await refund(page, 'стену').click();
         await expect(canvas).not.toHaveAttribute('data-obstacles', /"id":"south-0"/);
@@ -125,6 +135,11 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
         await refund(page, 'стену').click();
         await expect(canvas).not.toHaveAttribute('data-obstacles', /"id":"south-2"/);
         await walk(page, [-61, 51]);
+        await expect(arrow).toBeHidden();
+        await other.locator('#game').press('m');
+        await expect(bearing).toHaveValue('');
+        await homePin.click();
+        await expect(guide).toBeVisible();
         await inspect(page, mill.position);
         await expect(refund(page, 'основание')).toBeDisabled();
         await expect(reason).toContainText('250 г');
@@ -151,6 +166,7 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
         await expect(homePin).toBeHidden();
         await expect(button(other, 'Дом')).toBeHidden();
         await expect(guide).toBeHidden();
+        await expect(bearing.locator('option')).toHaveText(['Без ориентира', 'Метка · Дом']);
         await expect(other.getByLabel('Название метки')).toHaveValue('Дом');
         await other.close();
         await host.stop('SIGKILL');
@@ -178,15 +194,28 @@ test('dismantle in two tabs, make room for the deck and carry the boards to the 
         await button(page, 'Дом').click();
         await expect(pin).toBeVisible();
         await expect(page.locator('#map-home-guide')).toHaveText('↑ Север · 1 м');
+        const farmBearing = page.getByLabel('Ориентир похода');
+        await expect(farmBearing).toHaveValue('');
+        await farmBearing.selectOption({ label: 'Метка · Дом' });
         expect(await personalMarkers(page)).toEqual(markers);
         await page.keyboard.press('Escape');
+        await expect(page.locator('#hike-arrow')).toHaveAccessibleName('Метка · Дом · ↑ Север');
         await inspect(page, farm.position);
         await button(page, 'Поставить калитку · 1 доска').click();
         await expect(canvas).toHaveAttribute('data-obstacles', /"id":"south-1"/);
         await walk(page, [-54, 148], [-54, 157], [-54, 163]);
         await expect(canvas).not.toHaveAttribute('data-world-chunks', /"chunkY":1/);
+        await page.locator('#game').press('m');
+        await farmBearing.selectOption({ label: 'Дом · Вход' });
+        await page.keyboard.press('Escape');
+        const homeArrow = page.locator('#hike-arrow');
+        await expect(homeArrow).toHaveAccessibleName('Дом · Вход · ↑ Север');
+        // The farm is east of the road. The old entrance at the mill is west of it.
+        await expect(homeArrow.locator('svg')).toHaveCSS('rotate', /^-7[56](\.\d+)?deg$/);
+        await page.screenshot({ path: testInfo.outputPath('farm-bearing.png') });
         await page.reload();
         await expect(page.getByRole('status')).toHaveAttribute('data-status', 'connected');
+        await expect(homeArrow).toBeHidden();
         await walk(page, [-54, 154], [-54, 145], [-54, 136], ...road.toReversed(), [-61, 53]);
         await expect(canvas).toHaveAttribute('data-base-site', 'sawmill-site:stake');
         // Both neighbouring chunks are loaded. Only the farm entrance should block movement.

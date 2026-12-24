@@ -42,6 +42,8 @@ test('one grocery stop prevents thirst and hunger penalties over three days on t
     try {
         host = await startSurvival(page, path);
         await clickEquipmentAction(page, 'Экипировать топор');
+        // Equipment and pickup share one pending command per session and tick.
+        await expect(page.locator('#held-item')).toHaveText('В руках: Топор');
         await openInventory(page);
         await take(page, water, 1);
         await walk(page, [workshopRation.position.xMeters, workshopRation.position.yMeters]);
