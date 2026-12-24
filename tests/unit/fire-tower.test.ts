@@ -5,6 +5,7 @@ import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
 import { expect, test } from 'vitest';
 
 import { isTrailSectionInChunk } from '../../apps/client/src/forest-spring.ts';
+import { describeTowerDirection } from '../../apps/client/src/map-direction.ts';
 
 const { fromSawmill, fromFarmstead, approach, signs } = fireTower;
 const [mill, farm] = baseSites;
@@ -42,7 +43,11 @@ test.each([
 });
 
 test('all boards and the foot of the tower leave existing drops accessible', () => {
-    const positions = [...signs, fireTower.position];
+    const positions = [
+        ...signs,
+        fireTower.position,
+        ...fireTower.destinations.map(site => site.position),
+    ];
     const chunks = loadWorldChunks({ positions, previousChunks: [] });
     const loot = chunks.flatMap(chunk => generateChunkLoot(chunk));
     for (const point of positions) {
@@ -53,6 +58,21 @@ test('all boards and the foot of the tower leave existing drops accessible', () 
             );
             expect(distance).toBeGreaterThan(pickupSettings.rangeMeters * 2);
         }
+    }
+});
+
+test.each([
+    { site: fireTower.destinations[0], hint: '↖ Северо-запад · ≈ 200\u00a0м' },
+    { site: fireTower.destinations[1], hint: '↙ Юго-запад · ≈ 180\u00a0м' },
+])('$site.name has a coarse bearing from the tower and an accessible marker', ({ site, hint }) => {
+    expect(describeTowerDirection(site.position)).toBe(hint);
+    const { xMeters, yMeters } = site.position;
+    const chunks = loadWorldChunks({ positions: [site.position], previousChunks: [] });
+    const obstacles = chunks.flatMap(chunk => chunk.obstacles);
+    for (const offset of [-2, 2]) {
+        const approach = { xMeters, yMeters: yMeters + offset };
+        expect(resolveMovement(approach, site.position, obstacles)).toEqual(site.position);
+        expect(resolveMovement(site.position, approach, obstacles)).toEqual(approach);
     }
 });
 

@@ -49,6 +49,19 @@ export const fireTower = Object.freeze({
     fromSawmill,
     fromFarmstead,
     approach,
+    // Both survey posts can be found before reading the tower map.
+    destinations: Object.freeze([
+        Object.freeze({
+            id: 'freight-station',
+            name: 'Товарная станция',
+            position: Object.freeze({ xMeters: -320, yMeters: -64 }),
+        }),
+        Object.freeze({
+            id: 'forester-house',
+            name: 'Дом лесника',
+            position: Object.freeze({ xMeters: -304, yMeters: 205 }),
+        }),
+    ] as const),
     signs: Object.freeze([
         Object.freeze({ xMeters: -67, yMeters: 52, arrow: '←' }),
         Object.freeze({ xMeters: -113, yMeters: 51, arrow: '↓' }),

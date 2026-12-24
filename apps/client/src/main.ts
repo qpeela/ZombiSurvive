@@ -148,6 +148,7 @@ const mapToggle = document.querySelector<HTMLButtonElement>('#toggle-map');
 const mapViewport = document.querySelector<HTMLElement>('#map-viewport');
 const mapPosition = document.querySelector<HTMLElement>('#map-position');
 const mapLandmarks = document.querySelector<HTMLElement>('#map-landmarks');
+const mapTower = document.querySelector<HTMLElement>('#map-tower');
 const mapZoomIn = document.querySelector<HTMLButtonElement>('#map-zoom-in');
 const mapZoomOut = document.querySelector<HTMLButtonElement>('#map-zoom-out');
 const mapCenter = document.querySelector<HTMLButtonElement>('#map-center');
@@ -277,6 +278,7 @@ if (
     !mapViewport ||
     !mapPosition ||
     !mapLandmarks ||
+    !mapTower ||
     !mapZoomIn ||
     !mapZoomOut ||
     !mapCenter ||
@@ -460,6 +462,11 @@ const visitedPoint = (position: WorldPosition): string | null => {
     if (isAtSawmill(position)) return sawmill.id;
     if (isAtSpring(position)) return forestSpring.id;
     if (isWithinPickupRange(position, fireTower.position)) return fireTower.id;
+
+    const destination = fireTower.destinations.find(site =>
+        isWithinPickupRange(position, site.position),
+    );
+    if (destination !== undefined) return destination.id;
 
     if (scene.baseWalls?.yard !== undefined) {
         const yard = baseSites.find(site => site.id === scene.baseWalls?.siteId);
@@ -1315,6 +1322,13 @@ const worldContext = createWorldContext({
             label: 'Тело',
             item: null,
         }));
+        targets.push({
+            kind: 'read-tower-map',
+            id: fireTower.id,
+            position: fireTower.position,
+            label: 'Схема окрестностей',
+            item: null,
+        });
         const ground = receivedGroundItem;
         if (ground !== null) {
             targets.push({
@@ -1596,6 +1610,8 @@ const worldContext = createWorldContext({
                     item,
                     canReachLoot,
                 );
+            } else if (source.kind === 'read-tower-map') {
+                if (!scene.canReadTowerMap()) reason = 'Направьте фонарь (L) на схему у вышки.';
             } else if (source.kind === 'harvest-potato') {
                 reason = potatoHarvestReason({
                     readyAtWorldMs: source.revision,
@@ -1675,6 +1691,14 @@ const worldContext = createWorldContext({
     onAction: source => {
         const { kind, id } = source;
         if (kind === 'inspect-wall') return;
+
+        if (kind === 'read-tower-map') {
+            visitedMap.readTowerMap();
+            if (mapPanel.hidden !== false) mapToggle.click();
+            mapTower.focus();
+
+            return;
+        }
 
         if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
@@ -1787,6 +1811,7 @@ const visitedMap = createVisitedMap({
     viewport: mapViewport,
     coordinates: mapPosition,
     landmarks: mapLandmarks,
+    towerMap: mapTower,
     zoomIn: mapZoomIn,
     zoomOut: mapZoomOut,
     centerPlayer: mapCenter,

@@ -2,6 +2,8 @@ import { fireTower } from '@zombi-survive/content';
 import type { WorldPosition } from '@zombi-survive/domain';
 import type { GameObjects, Scene } from 'phaser';
 
+const chartOffset = { x: -36, y: -27 };
+
 const drawTower = (scene: Scene): GameObjects.Container => {
     const frame = scene.add.graphics().fillStyle(0x101911, 0.7).fillEllipse(0, 0, 108, 27);
     // Splayed legs, crossed braces and a broken access ladder.
@@ -59,21 +61,38 @@ const drawTower = (scene: Scene): GameObjects.Container => {
         .fillRect(1, -185, 16, 11)
         .fillRect(17, -185, 8, 4)
         .fillRect(17, -177, 4, 3);
+    // A small pinned chart on the left brace, above the player's feet.
+    const chart = scene.add
+        .graphics()
+        .setPosition(chartOffset.x, chartOffset.y)
+        .fillStyle(0x39281e)
+        .fillRect(-21, -16, 41, 32)
+        .fillStyle(0xe4c589)
+        .fillRect(-18, -13, 35, 26)
+        .lineStyle(2, 0x865635)
+        .lineBetween(9, 0, -8, -8)
+        .lineBetween(9, 0, -8, 8)
+        .fillStyle(0x5a4130)
+        .fillRect(7, -2, 5, 5)
+        .fillRect(-10, -10, 4, 4)
+        .fillRect(-10, 6, 4, 4);
     const label = scene.add
-        .text(0, 28, fireTower.name, {
+        .text(0, 36, [fireTower.name, 'Схема · E'], {
             fontFamily: 'monospace',
             fontSize: '14px',
+            align: 'center',
             color: '#ffe2b5',
             backgroundColor: '#30251c',
             padding: { x: 6, y: 3 },
         })
         .setOrigin(0.5);
 
-    return scene.add.container(0, 0, [frame, label]).setVisible(false);
+    return scene.add.container(0, 0, [frame, chart, label]).setVisible(false);
 };
 
 const rotation = { '←': 0, '↓': -90, '↑': 90 };
-const drawSign = (scene: Scene, arrow: keyof typeof rotation) => {
+type Sign = (typeof fireTower.signs)[number] | (typeof fireTower.destinations)[number];
+const drawSign = (scene: Scene, sign: Sign) => {
     const board = scene.add
         .graphics()
         .fillStyle(0x151d17, 0.7)
@@ -90,15 +109,19 @@ const drawSign = (scene: Scene, arrow: keyof typeof rotation) => {
         .fillRect(-39, -33, 78, 66)
         .fillStyle(0xedbe6b)
         .fillRect(-39, -33, 78, 24);
-    const direction = scene.add
-        .graphics()
-        .setPosition(0, -21)
-        .setAngle(rotation[arrow])
-        .fillStyle(0x382119)
-        .fillTriangle(-10, 0, 1, -9, 1, 9)
-        .fillRect(0, -3, 10, 6);
+    const symbol = scene.add.graphics().setPosition(0, -21).fillStyle(0x382119);
+    if ('arrow' in sign) {
+        symbol
+            .setAngle(rotation[sign.arrow])
+            .fillTriangle(-10, 0, 1, -9, 1, 9)
+            .fillRect(0, -3, 10, 6);
+    } else {
+        symbol.fillRect(-6, -6, 12, 12).setAngle(45).fillStyle(0xedbe6b).fillRect(-2, -2, 4, 4);
+    }
+
+    const title = 'name' in sign ? sign.name : fireTower.name;
     const name = scene.add
-        .text(0, 13, fireTower.name.split(' '), {
+        .text(0, 13, title.split(' '), {
             fontFamily: 'monospace',
             fontSize: '14px',
             align: 'center',
@@ -106,7 +129,7 @@ const drawSign = (scene: Scene, arrow: keyof typeof rotation) => {
             color: '#fff2ca',
         })
         .setOrigin(0.5);
-    const lettering = scene.add.container(0, 0, [direction, name]);
+    const lettering = scene.add.container(0, 0, [symbol, name]);
     const root = scene.add.container(0, 0, [board, lettering]).setDepth(0.5).setVisible(false);
 
     return { root, lettering };
@@ -117,8 +140,10 @@ export const createFireTowerMarkers = (
     pixelsPerMeter: number,
 ): {
     readonly tower: GameObjects.Container;
+    readonly chartPosition: WorldPosition;
     readonly signs: readonly (ReturnType<typeof drawSign> & {
-        readonly position: (typeof fireTower.signs)[number];
+        readonly position: WorldPosition;
+        readonly arrow: keyof typeof rotation | undefined;
     })[];
 } => {
     const place = (root: GameObjects.Container, position: WorldPosition) =>
@@ -127,12 +152,18 @@ export const createFireTowerMarkers = (
             270 + position.yMeters * pixelsPerMeter,
         );
     const tower = place(drawTower(scene), fireTower.position);
-    const signs = fireTower.signs.map(position => {
-        const sign = drawSign(scene, position.arrow);
+    const chartPosition = {
+        xMeters: fireTower.position.xMeters + chartOffset.x / pixelsPerMeter,
+        yMeters: fireTower.position.yMeters + chartOffset.y / pixelsPerMeter,
+    };
+    const signs = [...fireTower.signs, ...fireTower.destinations].map(board => {
+        const sign = drawSign(scene, board);
+        const position = 'position' in board ? board.position : board;
+        const arrow = 'arrow' in board ? board.arrow : undefined;
         place(sign.root, position);
 
-        return { ...sign, position };
+        return { ...sign, position, arrow };
     });
 
-    return { tower, signs };
+    return { tower, chartPosition, signs };
 };

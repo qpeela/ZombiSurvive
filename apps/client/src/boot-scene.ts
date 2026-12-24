@@ -694,6 +694,17 @@ export class BootScene extends Scene {
         this.previewStatus = this.siteMarker.showPlan(site, slots);
     }
 
+    canReadTowerMap(): boolean {
+        if (this.towerMarkers === null) return false;
+        if (this.daylightPhase !== 'night') return true;
+
+        // The player can aim at the painted chart or the foot of the tower.
+        return (
+            this.canSee(this.towerMarkers.chartPosition, { requiresFlashlight: true }) ||
+            this.canSee(fireTower.position, { requiresFlashlight: true })
+        );
+    }
+
     private updateFireTower(): void {
         if (this.towerMarkers === null) return;
 
@@ -705,14 +716,14 @@ export class BootScene extends Scene {
 
         const isNight = this.daylightPhase === 'night';
         let arrow = '';
-        for (const { position, root, lettering } of signs) {
+        for (const { position, root, lettering, arrow: direction } of signs) {
             const isVisible = this.canSee(position);
             root.setVisible(isVisible);
             if (!isVisible) continue;
 
             const canRead = !isNight || this.canSee(position, { requiresFlashlight: true });
             lettering.setVisible(canRead);
-            if (canRead) arrow = position.arrow;
+            if (canRead && direction !== undefined) arrow = direction;
         }
 
         if (dataset['towerSign'] !== arrow) dataset['towerSign'] = arrow;

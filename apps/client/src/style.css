@@ -685,6 +685,29 @@ button:focus-visible {
     justify-self: start;
 }
 
+#map-tower {
+    margin-bottom: 8px;
+    padding: 6px 8px;
+    border-left: 3px solid #d5ab66;
+    background: #2a291e;
+    color: #e3cb91;
+}
+
+#map-tower h3,
+#map-tower ul {
+    margin: 0;
+    padding: 0;
+    font-size: calc(12px * var(--ui-scale));
+    list-style: none;
+}
+
+#map-tower strong {
+    display: block;
+    margin-top: 5px;
+    color: #fff1d2;
+    font-size: calc(13px * var(--ui-scale));
+}
+
 #map-viewport {
     position: relative;
     height: 12rem;

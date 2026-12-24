@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { describeHomeDirection } from '../../apps/client/src/home-direction.ts';
+import { describeHomeDirection } from '../../apps/client/src/map-direction.ts';
 
 describe('home direction from the player to the entrance', () => {
     const entrance = { xMeters: -61, yMeters: 52 };
