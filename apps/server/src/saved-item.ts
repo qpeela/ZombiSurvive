@@ -24,6 +24,7 @@ import {
     copyItem,
     type CropGrowth,
     type GroundItem,
+    gutterGeneration,
     type InventoryItem,
     isChestSlot,
     isCropGrowth,
@@ -185,6 +186,12 @@ const readKnownItem = (
     if (typeof itemId !== 'string') return invalidItem();
     // Board IDs and complete batches are checked against the entire manifest below.
     if (kind === 'plank') return { kind, itemId };
+
+    if (kind === 'gutter') {
+        if (gutterGeneration(itemId) === null) return invalidItem();
+
+        return { kind, itemId };
+    }
 
     if (kind === 'hearthStones') {
         if (!baseSites.some(site => site.stonePile.item.itemId === itemId)) return invalidItem();
@@ -372,11 +379,22 @@ export const readSavedItems = (
     const restocked: GroundItem[] = [];
     const sawnBundles = new Map<string, number>();
     let gathered = 0;
+    let hasGutter = false;
     const originalItems = new Map(worldLoot.map(item => [item.itemId, item]));
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const itemId = entry['item']['itemId'];
         if (typeof itemId !== 'string') return invalidItem();
+        if (entry['item']['kind'] === 'gutter') {
+            if (hasGutter) return invalidItem();
+            if ('storageId' in entry && entry['type'] !== 'storage') return invalidItem();
+            if ('corpseId' in entry && entry['type'] !== 'corpse') return invalidItem();
+
+            hasGutter = true;
+            gathered++;
+            continue;
+        }
+
         if (entry['item']['kind'] === 'hearthStones') {
             gathered++;
             continue;

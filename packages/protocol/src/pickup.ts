@@ -2,6 +2,7 @@ import {
     type ChestSlot,
     type Corpse,
     type GroundItem,
+    gutterGeneration,
     type InventoryCell,
     type InventoryItem,
     isChestSlot,
@@ -23,6 +24,9 @@ export type UseBandageCommand = {
 };
 export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'craft-bandage';
+};
+export type RemoveGutterCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'remove-gutter';
 };
 export type SawFirewoodCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'saw-firewood';
@@ -204,6 +208,8 @@ export type PickupSnapshot = {
     readonly groundItem: GroundItem | null;
     readonly items: readonly InventoryItem[];
     readonly hands: Item | null;
+    /** Absent away from the station or on legacy hosts, null for the empty brackets. */
+    readonly stationGutterId?: string | null;
     readonly hasSawmill?: true;
     /** Absent on legacy hosts, null while both sites are available. */
     readonly foundationSiteId?: string | null;
@@ -266,6 +272,7 @@ const isItem = (value: unknown): value is Item => {
 
         return chilled === undefined || (isNonNegativeInteger(chilled) && chilled >= harvested);
     }
+    if (value['kind'] === 'gutter') return gutterGeneration(value['itemId']) !== null;
     if (value['kind'] === 'waterBottle') {
         const rain = value['isRainwater'];
         if (
@@ -335,6 +342,13 @@ export const isCraftBandageCommand = (value: unknown): value is CraftBandageComm
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isRemoveGutterCommand = (value: unknown): value is RemoveGutterCommand =>
+    isRecord(value) &&
+    value['type'] === 'remove-gutter' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    gutterGeneration(value['itemId']) !== null;
 
 export const isSawFirewoodCommand = (value: unknown): value is SawFirewoodCommand =>
     isRecord(value) &&
@@ -689,6 +703,13 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
 
     const ids = items.map((item: InventoryItem) => item.itemId);
 
+    const stationId = value['stationGutterId'];
+    if (stationId !== undefined && stationId !== null) {
+        if (!isId(stationId) || gutterGeneration(stationId) === null) return false;
+
+        ids.push(stationId);
+    }
+
     if (hands !== null) ids.push(hands.itemId);
 
     if (ground !== null && isItem(ground)) ids.push(ground.itemId);
@@ -806,6 +827,9 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
         return false;
     }
 
+    // One world cannot expose an intact gutter and its replacement at the same time.
+    if (ids.filter(id => gutterGeneration(id) !== null).length > 1) return false;
+
     if (ground === null) {
         return true;
     }
@@ -816,7 +840,7 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
 
     const position = ground['position'];
 
-    if (!isItem(ground)) {
+    if (!isItem(ground) || ground.kind === 'gutter') {
         return false;
     }
 

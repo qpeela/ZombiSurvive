@@ -22,6 +22,8 @@ export {
     type ClubItem,
     copyItem,
     type GroundItem,
+    gutterGeneration,
+    gutterItemId,
     isPotatoProduct,
     type Item,
     type PistolItem,

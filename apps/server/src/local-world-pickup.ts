@@ -2,6 +2,7 @@ import {
     baseSites,
     farmstead,
     forestSpring,
+    freightStation,
     fridge,
     garden,
     groceryCrate,
@@ -63,6 +64,7 @@ import {
     isPickupCommand,
     isPotatoBedCommand,
     isPrepareWaterCommand,
+    isRemoveGutterCommand,
     isRepairFenceCommand,
     isSawFirewoodCommand,
     isStoreItemCommand,
@@ -78,6 +80,7 @@ import {
     type PotatoBedCommand,
     type PrepareWaterCommand,
     protocolVersion,
+    type RemoveGutterCommand,
     type RepairFenceCommand,
     type SawFirewoodCommand,
     type StorageLoot,
@@ -112,8 +115,10 @@ import {
     playerHands,
     playerInventory,
     prepareWater,
+    removeGutter,
     sawFirewood,
     springBottle,
+    stationGutterId,
     transferWeapon,
     waterGarden,
     worldObstacles,
@@ -180,6 +185,7 @@ type ItemCommand =
     | UseBandageCommand
     | GardenCommand
     | LightHearthCommand
+    | RemoveGutterCommand
     | SawFirewoodCommand
     | LayFoundationCommand
     | BaseWork['command']
@@ -332,6 +338,7 @@ export class LocalWorldPickup {
             isDismantleBaseCommand(value) ||
             isGateCommand(value) ||
             isLightHearthCommand(value) ||
+            isRemoveGutterCommand(value) ||
             isSawFirewoodCommand(value) ||
             isGardenCommand(value) ||
             isCraftBandageCommand(value) ||
@@ -435,6 +442,16 @@ export class LocalWorldPickup {
             }
 
             const playerId = snapshot.player.playerId;
+            if (command.type === 'remove-gutter') {
+                if (
+                    this.requiresCommit &&
+                    canReachSource(snapshot, freightStation.gutter, sources.chunks)
+                )
+                    next = removeGutter({ locations: next, playerId, itemId: command.itemId });
+
+                continue;
+            }
+
             if (command.type === 'discard-plank') {
                 if (this.requiresCommit)
                     next = discardPlank({ playerId, locations: next, itemId: command.itemId });
@@ -952,6 +969,7 @@ export class LocalWorldPickup {
     snapshot(
         movement: MovementSnapshot,
         {
+            supportsGutter = true,
             supportsFirewood = true,
             supportsYardHearth = true,
             supportsPlanks = true,
@@ -960,6 +978,7 @@ export class LocalWorldPickup {
             supportsPotatoStew = true,
             chunks = [],
         }: {
+            supportsGutter?: boolean;
             supportsFirewood?: boolean;
             supportsYardHearth?: boolean;
             supportsPlanks?: boolean;
@@ -971,6 +990,7 @@ export class LocalWorldPickup {
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
         const locations =
+            supportsGutter &&
             supportsYardHearth &&
             supportsFirewood &&
             supportsPlanks &&
@@ -978,6 +998,7 @@ export class LocalWorldPickup {
             supportsPotatoStew
                 ? this.locations
                 : this.locations.filter(({ item }) => {
+                      if (item.kind === 'gutter') return supportsGutter;
                       if (item.kind === 'firewood') return supportsFirewood;
                       if (item.kind === 'hearthStones') return supportsYardHearth;
                       if (item.kind === 'plank') return supportsPlanks;
@@ -995,6 +1016,8 @@ export class LocalWorldPickup {
                 item.position.xMeters - position.xMeters,
                 item.position.yMeters - position.yMeters,
             );
+        const isNearStation =
+            distance({ position: freightStation.gutter }) <= worldLootSettings.visibilityMeters;
         const groundItems = this.locations.filter(location => location.type === 'ground');
         if (
             distance({ position: forestSpring.bottlePosition }) <=
@@ -1018,6 +1041,9 @@ export class LocalWorldPickup {
         const gardenStatus = isRegrowth ? 'harvested' : (crop?.status ?? 'empty');
 
         return {
+            ...(supportsGutter && this.requiresCommit && isNearStation
+                ? { stationGutterId: stationGutterId(this.locations) }
+                : {}),
             ...(supportsPlanks && this.requiresCommit
                 ? this.foundationStatus(position, chunks)
                 : {}),

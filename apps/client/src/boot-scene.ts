@@ -6,6 +6,7 @@ import {
     farmstead,
     fireTower,
     forestSpring,
+    freightStation,
     garden,
     itemDisplayName,
     sawmill,
@@ -44,6 +45,7 @@ import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
 import { createFireTowerMarkers } from './fire-tower';
 import { createSpringMarker } from './forest-spring';
+import { createStationMarkers } from './freight-station';
 import { createHearthMarker, createStoneMarker } from './hearth-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
 import { isLootInViewport, type LootSource } from './loot-highlight';
@@ -103,6 +105,8 @@ export class BootScene extends Scene {
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
     private towerMarkers: ReturnType<typeof createFireTowerMarkers> | null = null;
+    private stationMarkers: ReturnType<typeof createStationMarkers> | null = null;
+    stationGutterId: PickupSnapshot['stationGutterId'];
     hasSawmill = false;
     foundationSiteId: PickupSnapshot['foundationSiteId'];
     baseWalls: BaseWalls | undefined;
@@ -142,6 +146,7 @@ export class BootScene extends Scene {
     create(): void {
         this.terrain = new WorldTerrain(this);
         this.towerMarkers = createFireTowerMarkers(this, pixelsPerMeter);
+        this.stationMarkers = createStationMarkers(this, pixelsPerMeter);
         this.siteMarker = createBaseSiteMarker(this, pixelsPerMeter);
         this.tomatoMarker = createTomatoMarker(this);
         this.tomatoMarker.root.setPosition(
@@ -290,6 +295,8 @@ export class BootScene extends Scene {
             this.deadwoodMarker = null;
             this.sawmillMarker = null;
             this.towerMarkers = null;
+            this.stationMarkers = null;
+            delete this.game.canvas.dataset['stationGutter'];
             delete this.game.canvas.dataset['towerSign'];
             delete this.game.canvas.dataset['fireTowerVisible'];
             this.siteMarker = null;
@@ -729,8 +736,35 @@ export class BootScene extends Scene {
         if (dataset['towerSign'] !== arrow) dataset['towerSign'] = arrow;
     }
 
+    private updateStation(): void {
+        if (this.stationMarkers === null) return;
+
+        const { signs, bracket, pipe, label } = this.stationMarkers;
+        const requiresFlashlight = this.daylightPhase === 'night';
+        for (const sign of signs) {
+            sign.label.setVisible(this.canSee(sign.position, { requiresFlashlight }));
+        }
+
+        const isVisible = this.stationGutterId !== undefined && this.canSee(freightStation.gutter);
+        const isMounted = typeof this.stationGutterId === 'string';
+        bracket.setVisible(isVisible);
+        pipe.setVisible(isMounted);
+        label.setVisible(isVisible);
+        if (isVisible && this.player !== null) {
+            const isNorth = this.player.position.yMeters < freightStation.gutter.yMeters;
+            label.setY(bracket.y + (isNorth ? 34 : -56));
+            label.setText(isMounted ? 'Водосток · E' : 'Снято');
+        }
+
+        const state = isMounted ? 'mounted' : 'empty';
+        const { dataset } = this.game.canvas;
+        const visibleState = isVisible ? state : '';
+        if (dataset['stationGutter'] !== visibleState) dataset['stationGutter'] = visibleState;
+    }
+
     private updateVisibility(): void {
         this.updateFireTower();
+        this.updateStation();
         this.updateHearth();
         this.updatePotatoRows();
         this.updatePotatoBed();

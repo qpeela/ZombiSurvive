@@ -42,6 +42,19 @@ const approach = Object.freeze([
     position,
 ] as const);
 
+// The two open ends of the shed flank the existing east wall in v1.
+export const freightStation = Object.freeze({
+    id: 'freight-station',
+    name: 'Товарная станция',
+    position: Object.freeze({ xMeters: -320, yMeters: -64 }),
+    chunkX: -5,
+    chunkY: -1,
+    floor: Object.freeze({ minXMeters: -318, minYMeters: -67, widthMeters: 3, heightMeters: 6 }),
+    tracksEntrance: Object.freeze({ xMeters: -316.5, yMeters: -60 }),
+    yardEntrance: Object.freeze({ xMeters: -316.5, yMeters: -68 }),
+    gutter: Object.freeze({ xMeters: -315.5, yMeters: -62.5 }),
+});
+
 export const fireTower = Object.freeze({
     id: 'fire-tower',
     name: 'Пожарная вышка',
@@ -51,11 +64,7 @@ export const fireTower = Object.freeze({
     approach,
     // Both survey posts can be found before reading the tower map.
     destinations: Object.freeze([
-        Object.freeze({
-            id: 'freight-station',
-            name: 'Товарная станция',
-            position: Object.freeze({ xMeters: -320, yMeters: -64 }),
-        }),
+        freightStation,
         Object.freeze({
             id: 'forester-house',
             name: 'Дом лесника',

@@ -46,6 +46,7 @@ export type ClubItem = {
 export type SeedsItem = { readonly kind: 'seeds'; readonly itemId: string };
 export type FirewoodItem = { readonly kind: 'firewood'; readonly itemId: string };
 export type Item =
+    | { readonly kind: 'gutter'; readonly itemId: string }
     | { readonly kind: 'hearthStones'; readonly itemId: string }
     | { readonly kind: 'plank'; readonly itemId: string }
     | FirewoodItem
@@ -66,6 +67,18 @@ export type Item =
     | PistolItem
     | AmmoStack;
 export type GroundItem = Item & { readonly position: WorldPosition };
+
+const gutterPrefix = 'station-gutter:';
+export const gutterItemId = (generation: number): string => gutterPrefix + String(generation);
+
+export const gutterGeneration = (value: unknown): number | null => {
+    if (typeof value !== 'string' || !value.startsWith(gutterPrefix)) return null;
+
+    const generation = Number(value.slice(gutterPrefix.length));
+    const isPositive = Number.isSafeInteger(generation) && generation > 0;
+
+    return isPositive && value === gutterItemId(generation) ? generation : null;
+};
 
 /** Both forms retain the harvested tuber's identity and row timer. */
 export const isPotatoProduct = (
