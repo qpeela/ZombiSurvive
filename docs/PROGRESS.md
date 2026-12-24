@@ -2,7 +2,9 @@
 
 Обновлено: 24 декабря 2026 года.
 
-- T155 «Сигнальные банки у сарая» — IN_PROGRESS.
+- T155 «Сигнальные банки у сарая» — [PR #174](https://github.com/qpeela/ZombiSurvive/pull/174).
+  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/174/checks) — CI_PENDING,
+  после успеха — IN_REVIEW, после слияния в main — DONE.
   Зависимости T154 и T106 слиты в main (f0e981b и c292a0d).
   Версия 0.27.0 → 0.28.0 (minor). Новая механика совместима с прежними
   подключениями и открывает старые сохранения.
