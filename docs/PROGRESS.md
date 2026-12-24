@@ -3,8 +3,8 @@
 Обновлено: 24 декабря 2026 года.
 
 - T154 «Товарная станция и водосток» — [PR #173](https://github.com/qpeela/ZombiSurvive/pull/173).
-  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/173/checks) — CI_PENDING,
-  после успеха — IN_REVIEW, после слияния в main — DONE.
+  [Quality](https://github.com/qpeela/ZombiSurvive/actions/runs/51525861589) прошёл на 9170610,
+  PR слит в main (f0e981b) — DONE.
   Зависимость T152 слита в main (2df5cea). Версия 0.26.0 → 0.27.0 (minor).
   Станция добавляет совместимую возможность. На прежнем сохранении
   можно добраться до сарая и снять водосток.
