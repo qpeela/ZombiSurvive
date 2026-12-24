@@ -31,6 +31,7 @@ export type WorldContextSource =
           readonly command: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>;
       }
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
+    | { readonly kind: 'read-tower-map'; readonly id: string }
     | {
           readonly kind: 'inspect-wall';
           readonly noiseRadiusMeters: number | undefined;
@@ -88,6 +89,7 @@ const maxHealth = String(fenceSettings.maxHealth);
 const repairLabel = `Починить до ${maxHealth}/${maxHealth} · 1\u00a0доска`;
 const actionLabels = {
     ground: 'Взять',
+    'read-tower-map': 'Изучить схему',
     'inspect-site': 'Осмотреть площадку',
     'inspect-wall': 'Закрыть',
     'build-wall': 'Поставить стену · 1 доска',

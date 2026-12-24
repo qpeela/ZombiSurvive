@@ -17,7 +17,7 @@ import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import type { MovementSnapshot } from '@zombi-survive/protocol';
 import { generateWorldChunk } from '@zombi-survive/worldgen';
 
-import { describeHomeDirection } from './home-direction';
+import { describeHomeDirection, describeTowerDirection } from './map-direction';
 import { createMapMarkerControls } from './map-markers';
 import { createMapStorage, type MapMarker } from './map-storage';
 
@@ -47,6 +47,7 @@ const pointSites = [
     workshopHearth,
     forestSpring,
     fireTower,
+    ...fireTower.destinations,
     ...baseSites,
     ...yards,
 ].map(site => ({
@@ -88,6 +89,7 @@ export const createVisitedMap = ({
     viewport,
     coordinates,
     landmarks,
+    towerMap,
     zoomIn,
     zoomOut,
     centerPlayer,
@@ -100,6 +102,7 @@ export const createVisitedMap = ({
     readonly viewport: HTMLElement;
     readonly coordinates: HTMLElement;
     readonly landmarks: HTMLElement;
+    readonly towerMap: HTMLElement;
     readonly zoomIn: HTMLButtonElement;
     readonly zoomOut: HTMLButtonElement;
     readonly centerPlayer: HTMLButtonElement;
@@ -110,6 +113,7 @@ export const createVisitedMap = ({
     readonly host: string;
 }): {
     accept: (snapshot: MovementSnapshot, nearbyPointId: string | null) => void;
+    readTowerMap: () => void;
     disconnect: () => void;
     setOpen: (isOpen: boolean) => void;
     dispose: () => void;
@@ -120,6 +124,7 @@ export const createVisitedMap = ({
     let worldId: string | null = null;
     let visited = new Set<string>();
     let discovered = new Set<string>();
+    let hasReadTowerMap = false;
     const isKnownLandmark = (site: (typeof mapLandmarks)[number]): boolean => {
         const isVisited = visited.has(chunkId(site.chunkX, site.chunkY));
         const requiresEntry = entrySites.some(entry => entry.id === site.id);
@@ -271,9 +276,12 @@ export const createVisitedMap = ({
                         landmark.id === 'east-home'
                             ? y + floor.heightMeters * pixelsPerMeter + 13
                             : labelTop;
-                    // The next chunk is painted to the east, close to the lookout.
+                    // Keep the label clear of the next chunk painted to the east.
+                    const isTowerSign = fireTower.destinations.some(
+                        site => site.id === landmark.id,
+                    );
                     const labelX =
-                        landmark.id === fireTower.id
+                        landmark.id === fireTower.id || isTowerSign
                             ? right - context.measureText(landmark.name).width
                             : x;
                     context.strokeText(landmark.name, labelX, labelY);
@@ -438,7 +446,8 @@ export const createVisitedMap = ({
     viewport.addEventListener('pointermove', onPointerMove, { signal });
     viewport.addEventListener('lostpointercapture', onLostCapture, { signal });
     const updateLandmarks = (): void => {
-        const names = mapLandmarks.filter(isKnownLandmark).map(site => {
+        const known = mapLandmarks.filter(isKnownLandmark);
+        const names = known.map(site => {
             const entry = document.createElement('li');
             entry.textContent = site.name;
 
@@ -446,6 +455,32 @@ export const createVisitedMap = ({
         });
         landmarks.replaceChildren(...names);
         landmarks.hidden = names.length === 0;
+
+        towerMap.hidden = !hasReadTowerMap;
+        towerMap.replaceChildren();
+        if (!hasReadTowerMap) return;
+
+        const unknown = fireTower.destinations.filter(
+            site => !known.some(entry => entry.id === site.id),
+        );
+        if (unknown.length === 0) {
+            towerMap.textContent = 'Оба места со схемы разведаны.';
+
+            return;
+        }
+
+        const heading = document.createElement('h3');
+        heading.textContent = 'От вышки · не разведано';
+        const hints = document.createElement('ul');
+        for (const site of unknown) {
+            const entry = document.createElement('li');
+            const name = document.createElement('strong');
+            name.textContent = site.name;
+            entry.append(name, describeTowerDirection(site.position));
+            hints.append(entry);
+        }
+
+        towerMap.append(heading, hints);
     };
     const updatePositionLabel = (): void => {
         const label =
@@ -496,6 +531,7 @@ export const createVisitedMap = ({
                 const records = storage.load(nextWorldId);
                 visited = records.visited;
                 discovered = records.landmarks;
+                hasReadTowerMap = records.hasReadTowerMap;
                 markers = new Map(
                     [...records.markers].filter(([, marker]) => visited.has(mapChunkId(marker))),
                 );
@@ -540,6 +576,11 @@ export const createVisitedMap = ({
                 updatePositionLabel();
                 scheduleDraw();
             }
+        },
+        readTowerMap: () => {
+            hasReadTowerMap = true;
+            storage.markTowerMapRead();
+            updateLandmarks();
         },
         disconnect: () => {
             position = null;

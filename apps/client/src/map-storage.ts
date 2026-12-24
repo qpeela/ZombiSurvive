@@ -5,6 +5,7 @@ export type MapMarker = WorldPosition & { readonly id: string; readonly label: s
 type MapRecords = {
     readonly visited: Set<string>;
     readonly landmarks: Set<string>;
+    readonly hasReadTowerMap: boolean;
     readonly markers: Map<string, MapMarker>;
 };
 
@@ -45,6 +46,7 @@ export const createMapStorage = (
     load: (worldId: string) => MapRecords;
     visit: (chunk: string) => void;
     discover: (landmark: string) => void;
+    markTowerMapRead: () => void;
     save: (marker: MapMarker) => void;
     remove: (id: string) => void;
 } => {
@@ -62,6 +64,7 @@ export const createMapStorage = (
             prefix = `zombi-map-v1:${JSON.stringify([host, worldId])}:`;
             const visited = new Set<string>();
             const landmarks = new Set<string>();
+            let hasReadTowerMap = false;
             const markers = new Map<string, MapMarker>();
             withStorage(storage => {
                 for (let index = 0; index < storage.length; index++) {
@@ -70,6 +73,8 @@ export const createMapStorage = (
 
                     const entry = key.slice(prefix.length);
                     const raw = storage.getItem(key);
+                    if (entry === 'tower-map' && raw === 'read') hasReadTowerMap = true;
+
                     if (entry.startsWith('chunk:') && raw === 'visited') {
                         const id = entry.slice('chunk:'.length);
                         if (isChunkId(id)) visited.add(id);
@@ -83,7 +88,7 @@ export const createMapStorage = (
                 }
             });
 
-            return { visited, markers, landmarks };
+            return { visited, markers, landmarks, hasReadTowerMap };
         },
         visit: chunk => {
             withStorage(storage => {
@@ -93,6 +98,11 @@ export const createMapStorage = (
         discover: landmark => {
             withStorage(storage => {
                 storage.setItem(`${prefix}landmark:${landmark}`, 'visited');
+            });
+        },
+        markTowerMapRead: () => {
+            withStorage(storage => {
+                storage.setItem(`${prefix}tower-map`, 'read');
             });
         },
         save: ({ id, label, xMeters, yMeters }) => {
