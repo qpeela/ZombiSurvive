@@ -170,6 +170,7 @@ test('one empty bottle after both expire, with night visibility and persistent d
     seed.close();
     const canvas = page.locator('#game canvas');
     const take = page.getByRole('button', { name: 'Взять: Пустая бутылка' });
+    const bank = [-50.5, 101];
     let host;
     try {
         host = await startSurvival(page, path);
@@ -183,7 +184,7 @@ test('one empty bottle after both expire, with night visibility and persistent d
         await page.screenshot({ path: testInfo.outputPath('night.png') });
         await page.locator('#game').press('l');
         await expect(canvas).toHaveAttribute('data-spring-visible', 'false');
-        await walk(page, [-50.5, 101]);
+        await walk(page, bank);
         await expect(take).toBeEnabled();
         await take.click();
         await openInventory(page);
@@ -194,6 +195,10 @@ test('one empty bottle after both expire, with night visibility and persistent d
         host = await startSurvival(page, path);
         await openInventory(page);
         await expect(inventory(page, empty)).toHaveCount(1);
+        await expect(page.locator('#map-landmarks')).toContainText(forestSpring.name);
+        // The bottle commit can outlive the last periodic position checkpoint.
+        await walk(page, bank);
+        await expect(page.locator('#spring-status')).toContainText('по пустой бутылке');
         await expect(take).toBeHidden();
         await useSupply(page, empty, draw);
         await expect(inventory(page, untreated)).toHaveCount(1);
