@@ -3,8 +3,8 @@
 Обновлено: 24 декабря 2026 года.
 
 - T152 «Схема окрестностей у вышки» — [PR #171](https://github.com/qpeela/ZombiSurvive/pull/171).
-  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/171/checks) — CI_PENDING,
-  после успеха — IN_REVIEW, после слияния в main — DONE.
+  [Quality](https://github.com/qpeela/ZombiSurvive/actions/runs/51506949131) прошёл на 4526db7,
+  PR слит в main (2df5cea) — DONE.
   Версия 0.24.0 → 0.25.0 (minor). Новое действие совместимо с прежним
   хостом и картой. В настройках сборки проверили 0.25.0. Зависимости
   T151 и T077 слиты.
