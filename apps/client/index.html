@@ -191,7 +191,10 @@
                                 узнать направление и расстояние по прямой до входа. У основания
                                 пожарной вышки нажмите <kbd>E</kbd> и изучите схему. Ночью направьте
                                 фонарь на схему. Расстояния на ней указаны от вышки. Чтобы открыть
-                                место на карте, подойдите к его знаку.
+                                место на карте, подойдите к его знаку. Выберите «Ориентир похода» и
+                                закройте карту клавишей <kbd>Esc</kbd>. Стрелка вверху показывает
+                                направление со схемы или поворачивается к дому либо метке. Обходите
+                                препятствия сами. Чтобы убрать стрелку, выберите «Без ориентира».
                             </dd>
                         </dl>
                         <p class="caption"><kbd>Esc</kbd> закрывает справку.</p>
@@ -289,6 +292,13 @@
                     >
                         <h2 id="map-heading">Карта посещений</h2>
                         <p id="map-position">Позиция игрока недоступна.</p>
+                        <div class="map-bearing">
+                            <label for="map-bearing">Ориентир похода</label>
+                            <select id="map-bearing" aria-describedby="map-bearing-help" disabled>
+                                <option value="">Без ориентира</option>
+                            </select>
+                            <span id="map-bearing-help" class="caption" aria-live="polite"></span>
+                        </div>
                         <section
                             id="map-tower"
                             aria-label="Схема окрестностей"
@@ -404,6 +414,12 @@
                 </section>
             </aside>
             <section id="game" aria-label="Игровое поле" tabindex="0">
+                <div id="hike-arrow" role="img" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 3 22 12 3 21 7 12Z" fill="currentColor" />
+                        <path d="M7 12H22L3 21Z" fill="#0b100e" opacity=".3" />
+                    </svg>
+                </div>
                 <div id="death-screen" role="alert" hidden>
                     <h2>Вы погибли</h2>
                     <p>Действия персонажа недоступны.</p>

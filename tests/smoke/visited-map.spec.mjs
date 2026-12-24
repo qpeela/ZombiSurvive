@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 
 import { movePlayerTo } from '../fixtures/game-controls.mjs';
+import { openSettings } from '../fixtures/game-panels.mjs';
 import { isolatedHostOrigin, test } from '../fixtures/isolated-host.mjs';
 
 test.use({ baseURL: isolatedHostOrigin });
@@ -160,4 +161,92 @@ test('map markers work with browser storage blocked', async ({ page }) => {
     await page.reload();
     await openMap(page);
     await expect(map.getByLabel('Личные метки').locator('option')).toHaveText(['Новая метка']);
+});
+
+test('a personal bearing turns with movement and ends on arrival without steering the player', async ({
+    page,
+}, testInfo) => {
+    await page.goto('/');
+    const map = await openMap(page);
+    const bearing = map.getByLabel('Ориентир похода');
+    const arrow = page.locator('#hike-arrow');
+    const canvas = page.locator('#game canvas');
+    const zoom = map.getByRole('button', { name: 'Увеличить карту' });
+    await zoom.click();
+    await zoom.click();
+    // At 8 px/m one key press puts the crosshair four metres north.
+    await map.getByRole('group', { name: 'Рельеф посещённых участков' }).press('ArrowUp');
+    await map.getByLabel('Название метки').fill('Сбор');
+    await map.getByRole('button', { name: 'Поставить метку' }).click();
+    await bearing.selectOption({ label: 'Метка · Сбор' });
+    await expect(arrow).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(arrow).toHaveAccessibleName('Метка · Сбор · ↑ Север');
+    await expect(arrow.locator('svg')).toHaveCSS('rotate', '-90deg');
+    await expect(canvas).toHaveAttribute('data-target-visible', 'false');
+    await expect(arrow).toHaveCSS('pointer-events', 'none');
+
+    await movePlayerTo({ page, position: { xMeters: 3, yMeters: 0 } });
+    await expect(arrow).toHaveAccessibleName('Метка · Сбор · ↖ Северо-запад');
+    await expect(arrow.locator('svg')).toHaveCSS('rotate', /^-12[67](\.\d+)?deg$/);
+    await page.screenshot({ path: testInfo.outputPath('marker-bearing.png') });
+    await movePlayerTo({ page, position: { xMeters: 0, yMeters: -3 } });
+    await expect(arrow).toBeHidden();
+    await openMap(page);
+    await expect(bearing).toHaveValue('');
+    await bearing.selectOption({ label: 'Метка · Сбор' });
+    await expect(map.getByText('Вы уже у цели.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await movePlayerTo({ page, position: { xMeters: 0, yMeters: 0 } });
+    await expect(arrow).toBeHidden();
+});
+
+test('rename, cancel, reconnect and remove a selected marker', async ({ page, context }) => {
+    await page.goto('/');
+    const map = await openMap(page);
+    const bearing = map.getByLabel('Ориентир похода');
+    const name = map.getByLabel('Название метки');
+    const arrow = page.locator('#hike-arrow');
+    await map.getByRole('group', { name: 'Рельеф посещённых участков' }).press('ArrowRight');
+    await name.fill('Дом');
+    await map.getByRole('button', { name: 'Поставить метку' }).click();
+    await bearing.selectOption({ label: 'Метка · Дом' });
+    await name.fill('Лагерь');
+    await map.getByRole('button', { name: 'Переименовать' }).click();
+    await page.keyboard.press('Escape');
+    await expect(arrow).toHaveAccessibleName('Метка · Лагерь · → Восток');
+    await openMap(page);
+    await expect(arrow).toBeHidden();
+    await bearing.selectOption({ label: 'Без ориентира' });
+    await page.keyboard.press('Escape');
+    await expect(arrow).toBeHidden();
+
+    await openMap(page);
+    await bearing.selectOption({ label: 'Метка · Лагерь' });
+    await page.keyboard.press('Escape');
+    await expect(arrow).toBeVisible();
+    await openSettings(page);
+    await page.getByLabel('Размер интерфейса').selectOption('large');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 400, height: 300 });
+    await expect(arrow).toBeInViewport({ ratio: 1 });
+    const left = await page.locator('.stamina-hud').boundingBox();
+    const right = await page.locator('.connection-panel').boundingBox();
+    const compass = await arrow.boundingBox();
+    expect(compass.x).toBeGreaterThan(left.x + left.width);
+    expect(compass.x + compass.width).toBeLessThan(right.x);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    await context.setOffline(true);
+    await expect(arrow).toBeHidden();
+    await context.setOffline(false);
+    await page.getByRole('button', { name: 'Подключиться снова' }).click();
+    await openMap(page);
+    await expect(bearing).toHaveValue('');
+    await bearing.selectOption({ label: 'Метка · Лагерь' });
+    await map.getByRole('button', { name: 'Удалить метку' }).click();
+    await expect(bearing).toBeDisabled();
+    await expect(bearing.locator('option')).toHaveText(['Без ориентира']);
+    await page.keyboard.press('Escape');
+    await expect(arrow).toBeHidden();
 });

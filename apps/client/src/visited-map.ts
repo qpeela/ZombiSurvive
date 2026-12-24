@@ -1,4 +1,5 @@
 import {
+    type BaseSite,
     baseSites,
     deadwood,
     farmstead,
@@ -17,6 +18,7 @@ import type { WorldChunk, WorldPosition } from '@zombi-survive/domain';
 import type { MovementSnapshot } from '@zombi-survive/protocol';
 import { generateWorldChunk } from '@zombi-survive/worldgen';
 
+import { createHikeBearing, type HikeChoice } from './hike-bearing';
 import { describeHomeDirection, describeTowerDirection } from './map-direction';
 import { createMapMarkerControls } from './map-markers';
 import { createMapStorage, type MapMarker } from './map-storage';
@@ -90,6 +92,9 @@ export const createVisitedMap = ({
     coordinates,
     landmarks,
     towerMap,
+    bearingSelect,
+    bearingHelp,
+    hikeArrow,
     zoomIn,
     zoomOut,
     centerPlayer,
@@ -103,6 +108,9 @@ export const createVisitedMap = ({
     readonly coordinates: HTMLElement;
     readonly landmarks: HTMLElement;
     readonly towerMap: HTMLElement;
+    readonly bearingSelect: HTMLSelectElement;
+    readonly bearingHelp: HTMLElement;
+    readonly hikeArrow: HTMLElement;
     readonly zoomIn: HTMLButtonElement;
     readonly zoomOut: HTMLButtonElement;
     readonly centerPlayer: HTMLButtonElement;
@@ -136,13 +144,14 @@ export const createVisitedMap = ({
     let chunks = new Map<string, WorldChunk>();
     let position: WorldPosition | null = null;
     let center: WorldPosition | null = null;
-    let entrance: WorldPosition | undefined;
+    let home: BaseSite | undefined;
     let isHomeSelected = false;
     let pixelsPerMeter = 2;
     let frame = 0;
     let drag: { id: number; x: number; y: number } | null = null;
 
     const drawHome = (left: number, top: number): void => {
+        const entrance = home?.position;
         centerHome.hidden = entrance === undefined;
         const selectedEntrance = isHomeSelected ? entrance : undefined;
         const guide =
@@ -342,6 +351,48 @@ export const createVisitedMap = ({
     const resize = new ResizeObserver(scheduleDraw);
     const listeners = new AbortController();
     const { signal } = listeners;
+    const bearing = createHikeBearing({
+        select: bearingSelect,
+        help: bearingHelp,
+        arrow: hikeArrow,
+        getPlayer: () => position,
+        isMapOpen: () => canvas.isConnected,
+        signal,
+    });
+    let hints: readonly (typeof fireTower.destinations)[number][] = [];
+    const updateChoices = (): void => {
+        if (position === null) {
+            bearing.setChoices([]);
+
+            return;
+        }
+
+        const choices: HikeChoice[] = hints.map(site => ({
+            kind: 'hint',
+            id: site.id,
+            label: `Схема · ${site.name}`,
+            position: site.position,
+        }));
+        if (home !== undefined) {
+            choices.push({
+                kind: 'home',
+                id: home.id,
+                label: 'Дом · Вход',
+                position: home.position,
+            });
+        }
+
+        for (const marker of markers.values()) {
+            choices.push({
+                kind: 'marker',
+                id: marker.id,
+                label: `Метка · ${marker.label}`,
+                position: marker,
+            });
+        }
+
+        bearing.setChoices(choices);
+    };
     const canMark = (): boolean => center !== null && visited.has(mapChunkId(center));
     const locate = (location: WorldPosition, selectHome = false): void => {
         center = location;
@@ -370,6 +421,7 @@ export const createVisitedMap = ({
             };
             markers.set(marker.id, marker);
             storage.save(marker);
+            updateChoices();
             scheduleDraw();
 
             return marker;
@@ -377,6 +429,7 @@ export const createVisitedMap = ({
         remove: id => {
             markers.delete(id);
             storage.remove(id);
+            updateChoices();
             scheduleDraw();
         },
     });
@@ -404,7 +457,7 @@ export const createVisitedMap = ({
         locate(position);
     };
     const onHome = (): void => {
-        if (entrance !== undefined) locate(entrance, true);
+        if (home !== undefined) locate(home.position, true);
     };
     const onWheel = (event: WheelEvent): void => {
         event.preventDefault();
@@ -456,14 +509,15 @@ export const createVisitedMap = ({
         landmarks.replaceChildren(...names);
         landmarks.hidden = names.length === 0;
 
+        hints = hasReadTowerMap
+            ? fireTower.destinations.filter(site => !known.some(entry => entry.id === site.id))
+            : [];
+        updateChoices();
         towerMap.hidden = !hasReadTowerMap;
         towerMap.replaceChildren();
         if (!hasReadTowerMap) return;
 
-        const unknown = fireTower.destinations.filter(
-            site => !known.some(entry => entry.id === site.id),
-        );
-        if (unknown.length === 0) {
+        if (hints.length === 0) {
             towerMap.textContent = 'Оба места со схемы разведаны.';
 
             return;
@@ -471,16 +525,16 @@ export const createVisitedMap = ({
 
         const heading = document.createElement('h3');
         heading.textContent = 'От вышки · не разведано';
-        const hints = document.createElement('ul');
-        for (const site of unknown) {
+        const list = document.createElement('ul');
+        for (const site of hints) {
             const entry = document.createElement('li');
             const name = document.createElement('strong');
             name.textContent = site.name;
             entry.append(name, describeTowerDirection(site.position));
-            hints.append(entry);
+            list.append(entry);
         }
 
-        towerMap.append(heading, hints);
+        towerMap.append(heading, list);
     };
     const updatePositionLabel = (): void => {
         const label =
@@ -495,6 +549,7 @@ export const createVisitedMap = ({
             markerControls.updateTarget();
             updatePositionLabel();
             viewport.append(canvas);
+            bearing.update();
             resize.observe(viewport);
             scheduleDraw();
 
@@ -512,21 +567,23 @@ export const createVisitedMap = ({
         homePin.hidden = true;
         homeGuide.hidden = true;
         canvas.remove();
+        bearing.update();
         chunks.clear();
     };
 
     return {
         accept: ({ worldId: nextWorldId, player, baseWalls }, nearbyPointId) => {
             const nextPosition = player.position;
-            const nextEntrance = baseSites.find(site => site.id === baseWalls?.siteId)?.position;
-            const hasHomeChanged = entrance !== nextEntrance;
+            const nextHome = baseSites.find(site => site.id === baseWalls?.siteId);
+            const hasHomeChanged = home !== nextHome;
             const isNewWorld = nextWorldId !== worldId;
             if (isNewWorld || hasHomeChanged) {
-                entrance = nextEntrance;
+                home = nextHome;
                 isHomeSelected = false;
             }
 
             if (isNewWorld) {
+                bearing.clear();
                 worldId = nextWorldId;
                 const records = storage.load(nextWorldId);
                 visited = records.visited;
@@ -563,6 +620,7 @@ export const createVisitedMap = ({
                 storage.discover(entered.id);
             }
 
+            const isFirstPosition = position === null;
             const hasPositionChanged =
                 nextPosition.xMeters !== position?.xMeters ||
                 nextPosition.yMeters !== position.yMeters;
@@ -570,6 +628,8 @@ export const createVisitedMap = ({
             center ??= position;
             centerPlayer.disabled = false;
             if (isNewWorld || isNewVisit || isFirstEntry) updateLandmarks();
+            else if (isFirstPosition || hasHomeChanged) updateChoices();
+            else if (hasPositionChanged) bearing.update();
             const shouldRedraw = isNewWorld || hasPositionChanged || isFirstEntry || hasHomeChanged;
             if (canvas.isConnected && shouldRedraw) {
                 markerControls.updateTarget();
@@ -584,7 +644,8 @@ export const createVisitedMap = ({
         },
         disconnect: () => {
             position = null;
-            entrance = undefined;
+            home = undefined;
+            updateChoices();
             isHomeSelected = false;
             centerPlayer.disabled = true;
             updatePositionLabel();
@@ -592,6 +653,7 @@ export const createVisitedMap = ({
         },
         setOpen,
         dispose: () => {
+            bearing.clear();
             setOpen(false);
             listeners.abort();
         },

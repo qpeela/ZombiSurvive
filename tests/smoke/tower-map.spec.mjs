@@ -29,6 +29,8 @@ test('read by torchlight, find the house and keep just the station hint after re
     const game = page.locator('#game');
     const map = page.getByRole('region', { name: 'Карта посещений' });
     const hints = map.getByRole('region', { name: 'Схема окрестностей' }).getByRole('listitem');
+    const bearing = map.getByLabel('Ориентир похода');
+    const arrow = page.locator('#hike-arrow');
     const landmarks = page.locator('#map-landmarks');
     const close = () => page.keyboard.press('Escape');
     let host = await startSurvival(page, path, { stepped: true });
@@ -48,6 +50,7 @@ test('read by torchlight, find the house and keep just the station hint after re
         await game.press('m');
         await expect(map).toBeVisible();
         await expect(hints).toHaveCount(0);
+        await expect(bearing).toBeDisabled();
         await close();
 
         await game.press('l');
@@ -66,6 +69,13 @@ test('read by torchlight, find the house and keep just the station hint after re
         await expect(landmarks.locator('li')).toHaveText([fireTower.name]);
         await expect(map.locator('canvas')).toHaveAttribute('data-visible-chunks', '-3,1');
         await expect(map.getByLabel('Личные метки').locator('option')).toHaveCount(1);
+        await expect(bearing.locator('option')).toHaveText([
+            'Без ориентира',
+            'Схема · Товарная станция',
+            'Схема · Дом лесника',
+        ]);
+        await bearing.selectOption({ label: 'Схема · Товарная станция' });
+        await expect(arrow).toBeHidden();
         await page.screenshot({ path: testInfo.outputPath('chart.png') });
         await map.getByRole('button', { name: 'Уменьшить карту' }).click();
         const terrain = map.getByRole('group', { name: 'Рельеф посещённых участков' });
@@ -77,26 +87,48 @@ test('read by torchlight, find the house and keep just the station hint after re
         await expect(terrain.locator('canvas')).toHaveAttribute('data-visible-chunks', '');
         await expect(button('Поставить метку')).toBeDisabled();
         await close();
+        await expect(arrow).toHaveAccessibleName('Схема · Товарная станция · ↖ Северо-запад');
+        await expect(arrow.locator('svg')).toHaveCSS('rotate', '-135deg');
+        await expect(canvas).toHaveAttribute('data-target-visible', 'false');
+        await page.screenshot({ path: testInfo.outputPath('night-bearing.png') });
         await game.press('l');
         await host.until(23);
         await inspect(fireTower.position);
         await button(read).click();
         await expect(hints).toHaveText([stationHint, houseHint]);
+        await expect(arrow).toBeHidden();
+        await expect(bearing).toHaveValue(station.id);
+        await bearing.selectOption({ label: 'Схема · Дом лесника' });
         await close();
 
+        await expect(arrow).toHaveAccessibleName('Схема · Дом лесника · ↙ Юго-запад');
         await walk(...houseTrail);
         await expect(canvas).not.toHaveAttribute('data-world-chunks', /"chunkX":-3/);
+        await expect(arrow.locator('svg')).toHaveCSS('rotate', '135deg');
         await game.press('m');
         await expect(map.locator('canvas')).toHaveAttribute('data-visible-chunks', /-5,3/);
         await expect(hints).toHaveText([stationHint, houseHint]);
         await close();
         await walk(point(house.position));
         await expect(landmarks).toContainText(house.name);
+        await expect(arrow).toBeHidden();
+        await game.press('m');
+        await expect(bearing).toHaveValue('');
+        await expect(bearing.locator('option')).toHaveText([
+            'Без ориентира',
+            'Схема · Товарная станция',
+        ]);
+        await bearing.selectOption({ label: 'Схема · Товарная станция' });
+        await close();
+        // The station now lies almost due north. Its hint must still point north-west.
+        await expect(arrow.locator('svg')).toHaveCSS('rotate', '-135deg');
         await host.stop();
+        await expect(arrow).toBeHidden();
         host = await startSurvival(page, path, { stepped: true });
         await host.advance();
         await game.press('m');
         await expect(hints).toHaveText([stationHint]);
+        await expect(bearing).toHaveValue('');
         await expect(landmarks.locator('li')).toHaveText([fireTower.name, house.name]);
         await close();
         const returned = baseControls(page, host);
@@ -161,6 +193,7 @@ test('discover the station before reading and get only the house hint', async ({
         await walk(...houseTrail, point(house.position));
         await page.locator('#game').press('m');
         await expect(page.locator('#map-tower')).toHaveText('Оба места со схемы разведаны.');
+        await expect(page.getByLabel('Ориентир похода')).toBeDisabled();
         await expect(landmarks.locator('li')).toHaveText([
             fireTower.name,
             station.name,
