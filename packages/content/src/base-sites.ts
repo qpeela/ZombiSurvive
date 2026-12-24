@@ -90,6 +90,13 @@ const planSite = ({
             name: 'Очаг во дворе',
             position: Object.freeze({ xMeters: xMeters + span, yMeters: yMeters + 3.5 }),
         }),
+        roofRain: Object.freeze({
+            id: `${id}:roof-rain`,
+            position: Object.freeze({
+                xMeters: xMeters + widthMeters / 2 + 1.25,
+                yMeters: yMeters + 1.5,
+            }),
+        }),
         potatoBed: Object.freeze({
             id: `${id}:potato-bed`,
             position: Object.freeze({ xMeters: xMeters + 3 * span, yMeters: yMeters + 2.5 }),

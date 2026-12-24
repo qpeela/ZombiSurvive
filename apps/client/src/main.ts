@@ -106,6 +106,7 @@ import { createPlayerProfileControls } from './player-profile';
 import { potatoBedTarget } from './potato-bed';
 import { potatoHarvestReason, readPotatoRows } from './potato-field';
 import { createRestHud } from './rest-hud';
+import { roofRainTarget } from './roof-rain';
 import { createVisitedMap } from './visited-map';
 import { formatWorldTime } from './world-clock';
 import { createWorldConnection } from './world-connection';
@@ -486,6 +487,11 @@ const visitedPoint = (position: WorldPosition): string | null => {
                 isWithinPickupRange(position, yard.potatoBed.position)
             )
                 return yard.potatoBed.id;
+            if (
+                scene.baseWalls.roofRain !== undefined &&
+                isWithinPickupRange(position, yard.roofRain.position)
+            )
+                return yard.roofRain.id;
             if (isWithinPickupRange(position, yard.yardHearth.position)) return yard.yardHearth.id;
             if (isWithinPickupRange(position, yard.stonePile.position))
                 return yard.stonePile.item.itemId;
@@ -582,6 +588,33 @@ const fillReason = (item: InventoryItem, source: FillBottleCommand['type']): str
         return 'Слишком большой вес.';
 
     return null;
+};
+
+const roofBottleAction = (bottleId: string): InventoryContextAction | undefined => {
+    const walls = scene.baseWalls;
+    if (!walls?.roofRain || confirmedPosition === null) return;
+
+    const target = roofRainTarget({
+        walls,
+        baseRevision,
+        items: inventoryItems,
+        worldTimeMs: confirmedWorldTimeMs,
+        bottleId,
+    });
+    if (target === undefined || !isWithinPickupRange(confirmedPosition, target.position)) return;
+    if (!canReachLoot(confirmedPosition, target.position)) return;
+
+    const { command } = target;
+    if (command?.action.kind !== 'draw') return;
+
+    return {
+        id: target.id,
+        label: target.actionLabel,
+        unavailable: target.blockedReason,
+        run: () => {
+            if (lifeState === 'alive') connection.changeRoofRain(command);
+        },
+    };
 };
 
 const repairActions = (item: InventoryItem): readonly InventoryContextAction[] => {
@@ -867,11 +900,16 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
             },
         });
         const isNearSpring = confirmedPosition !== null && isAtSpring(confirmedPosition);
-        const fillActions = isNearSpring
-            ? []
-            : [fillAction('fill-bottle'), fillAction('collect-rain')];
         const isEmpty = item.servings === 0;
-        if (isNearSpring || (isEmpty && lastMovement?.workshop !== undefined)) {
+        const roofAction = isEmpty ? roofBottleAction(itemId) : undefined;
+        const fillActions = [];
+        if (roofAction !== undefined) fillActions.push(roofAction);
+        else if (!isNearSpring)
+            fillActions.push(fillAction('fill-bottle'), fillAction('collect-rain'));
+        if (
+            roofAction === undefined &&
+            (isNearSpring || (isEmpty && lastMovement?.workshop !== undefined))
+        ) {
             fillActions.push(fillAction('collect-spring'));
         }
 
@@ -1410,21 +1448,22 @@ const worldContext = createWorldContext({
                 const boards = carriedPlanks();
                 const plankId = boards[0]?.itemId;
                 const rest = lastHealth?.rest;
-                targets.push(
-                    ...yardActions({
-                        walls,
-                        baseRevision,
-                        items: inventoryItems,
-                        worldTimeMs: confirmedWorldTimeMs,
-                        ignitionReason: hearthReason(walls.yard?.hearthUntilWorldMs ?? 0),
-                    }),
-                );
-                const plotTarget = potatoBedTarget({
+                const yard = {
                     walls,
                     baseRevision,
                     items: inventoryItems,
                     worldTimeMs: confirmedWorldTimeMs,
-                });
+                };
+                targets.push(
+                    ...yardActions({
+                        ...yard,
+                        ignitionReason: hearthReason(walls.yard?.hearthUntilWorldMs ?? 0),
+                    }),
+                );
+                const rainTarget = roofRainTarget(yard);
+                if (rainTarget !== undefined) targets.push({ ...rainTarget, item: null });
+
+                const plotTarget = potatoBedTarget(yard);
                 if (plotTarget !== undefined) targets.push({ ...plotTarget, item: null });
 
                 const bed = bedAction({
@@ -1649,6 +1688,7 @@ const worldContext = createWorldContext({
                 reason = sawingReason(source.itemId);
             } else if (
                 source.kind === 'potato-bed' ||
+                source.kind === 'roof-rain' ||
                 source.kind === 'build-bed' ||
                 source.kind === 'gather-stones' ||
                 source.kind === 'build-hearth' ||
@@ -1732,7 +1772,9 @@ const worldContext = createWorldContext({
             kind === 'light-yard-hearth'
         )
             connection.changeYardHearth(source.command);
-        else if (kind === 'potato-bed') {
+        else if (kind === 'roof-rain') {
+            if (source.command !== null) connection.changeRoofRain(source.command);
+        } else if (kind === 'potato-bed') {
             if (source.command !== null) connection.changePotatoBed(source.command);
             else if (inventoryPanel.hidden !== false) inventoryToggle.click();
             else inventoryPanel.focus();

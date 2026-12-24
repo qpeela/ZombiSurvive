@@ -42,7 +42,9 @@ import {
     builtOrRepairedSections,
     changeDoor,
     changePotatoBed,
+    changeRoofRain,
     changeYardHearth,
+    checkpointRoofRain,
     crossesStationAlarm,
     dismantleBase,
     drinkWater,
@@ -451,6 +453,7 @@ export class LocalWorldRoom extends Room {
             'build-hearth',
             'light-yard-hearth',
             'potato-bed',
+            'roof-rain',
             'lay-foundation',
             'build-roof',
             'build-bed',
@@ -479,7 +482,8 @@ export class LocalWorldRoom extends Room {
                 )
                     return;
 
-                if (command === 'remove-gutter' && !this.gutterClients.has(client)) return;
+                const usesGutter = command === 'remove-gutter' || command === 'roof-rain';
+                if (usesGutter && !this.gutterClients.has(client)) return;
 
                 const usesPotatoBed =
                     command === 'potato-bed' ||
@@ -510,6 +514,7 @@ export class LocalWorldRoom extends Room {
                     usesChest ||
                     usesYard ||
                     usesPotatoBed ||
+                    command === 'roof-rain' ||
                     command === 'saw-firewood' ||
                     command === 'lay-foundation' ||
                     command === 'build-roof' ||
@@ -883,6 +888,14 @@ export class LocalWorldRoom extends Room {
                         case 'build-roof':
                             locations = buildRoof({ ...command, player, locations });
                             break;
+                        case 'roof-rain':
+                            locations = changeRoofRain({
+                                ...command,
+                                player,
+                                locations,
+                                worldTimeMs: this.worldTimeMs,
+                            });
+                            break;
                         case 'potato-bed':
                             locations = changePotatoBed({
                                 ...command,
@@ -939,6 +952,16 @@ export class LocalWorldRoom extends Room {
                         );
                     }
                 }
+            }
+
+            if (didChangeBarrier && previousWalls?.roofRain) {
+                const locations = this.pickup.stagedLocations();
+                const updated = checkpointRoofRain({
+                    previous: previousWalls,
+                    locations,
+                    worldTimeMs: this.worldTimeMs,
+                });
+                if (updated !== locations) this.pickup.stageLocations(updated);
             }
 
             if (nextWorkshop !== undefined && (!nextWorkshop.doorOpen || doorWindups.size > 0)) {

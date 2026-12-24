@@ -25,6 +25,7 @@ type DismantlingPlan =
     | {
           readonly refund: 1;
           readonly blocked:
+              | 'gutter'
               | 'potato-bed'
               | 'hearth'
               | 'walls'
@@ -74,6 +75,7 @@ export const planDismantling = ({
         if (walls.chest.count > 0) return { refund: 1, blocked: 'contents' };
     } else if (sectionId === 'roof') {
         if (walls.hasRoof !== true) return null;
+        if (walls.roofRain) return { refund: 1, blocked: 'gutter' };
     } else if (sectionId === 'foundation') {
         if (walls.hasRoof === true) return { refund: 1, blocked: 'roof' };
         if (walls.gate !== null) return { refund: 1, blocked: 'gate' };

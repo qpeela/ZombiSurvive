@@ -42,6 +42,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
 
     const sectionIds: string[] = [];
     let roofPlanks = 0;
+    let roofRain: BaseWalls['roofRain'] = null;
     let bedPlanks = 0;
     const pileId = baseSites.find(site => site.id === siteId)?.stonePile.item.itemId;
     let stones: Yard['stones'] = 'pile';
@@ -59,6 +60,8 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         if (location.type === 'chest' && location.siteId === siteId) chestSlot = location.slot;
         if (location.type === 'storage' && location.storageId === supplyChest.id) count++;
         if (location.type === 'roof' && location.siteId === siteId) roofPlanks++;
+        if (location.type === 'roof-gutter' && location.siteId === siteId)
+            roofRain = location.collector;
         if (location.type !== 'wall' && location.type !== 'gate') continue;
         if (location.siteId !== siteId) continue;
 
@@ -89,6 +92,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         health,
         constructionNoiseRadiusMeters: fenceSettings.noiseRadiusMeters,
         hasRoof,
+        ...(hasRoof && { roofRain }),
         potatoBed: deck.find(row => row.type === 'potato-bed')?.potatoBed ?? null,
         hasBed: bedPlanks === baseBed.planks,
         yard: { hearthUntilWorldMs, stones: hearthUntilWorldMs === null ? stones : 'hearth' },

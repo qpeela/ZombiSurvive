@@ -18,11 +18,13 @@ import {
 } from './base-site';
 import type { LootSource } from './loot-highlight';
 import type { PotatoBedTarget } from './potato-bed';
+import type { RoofRainTarget } from './roof-rain';
 import type { YardAction } from './yard-hearth';
 
 export type WorldContextSource =
     | (LootSource & { readonly dismantling?: Dismantling | undefined })
     | Omit<PotatoBedTarget, 'position' | 'label'>
+    | Omit<RoofRainTarget, 'position' | 'label'>
     | YardAction
     | (BedAction & { readonly id: string })
     | {
@@ -204,7 +206,7 @@ export const createWorldContext = ({
         const heading = isConfirmingLoss ? 'Убрать грядку вместе с посадкой?' : target.label;
         if (title.textContent !== heading) title.textContent = heading;
 
-        let label = target.kind === 'potato-bed' ? target.actionLabel : actionLabels[target.kind];
+        let label = 'actionLabel' in target ? target.actionLabel : actionLabels[target.kind];
         if (isConfirmingLoss) label = 'Подтвердить потерю посадки';
         if (target.kind === 'storage' && target.id === fridge.id) label = 'Открыть холодильник';
         if (target.kind === 'storage' && target.id === supplyChest.id) label = 'Открыть сундук';

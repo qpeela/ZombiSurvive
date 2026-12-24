@@ -31,7 +31,7 @@ const chunkId = (chunkX: number, chunkY: number): string => `${String(chunkX)},$
 const mapChunkId = ({ xMeters, yMeters }: WorldPosition): string =>
     chunkId(chunkCoordinate(xMeters), chunkCoordinate(yMeters));
 // Keep visited places in exploration history even after a move. They are not live fire indicators.
-const yards = baseSites.flatMap(({ id, stonePile, yardHearth, potatoBed }) => {
+const yards = baseSites.flatMap(({ id, stonePile, yardHearth, potatoBed, roofRain }) => {
     const where = id === 'sawmill-site' ? 'у лесопилки' : 'у хутора';
 
     return [
@@ -42,6 +42,7 @@ const yards = baseSites.flatMap(({ id, stonePile, yardHearth, potatoBed }) => {
         },
         { ...yardHearth, name: `Место для очага ${where}` },
         { ...potatoBed, name: `Место для грядки ${where}` },
+        { ...roofRain, name: `Место для водостока ${where}` },
     ];
 });
 const pointSites = [
@@ -258,6 +259,14 @@ export const createVisitedMap = ({
                         landmark.id === workshopHearth.id && pixelsPerMeter === 1;
                     const labelTop = isAboveWorkshop ? y - 11 : y - 4;
                     if (yards.some(site => site.id === landmark.id)) {
+                        const isGutter = baseSites.some(site => site.roofRain.id === landmark.id);
+                        if (isGutter) {
+                            const top = y - 16 - 4 * pixelsPerMeter;
+                            context.strokeText('Водосток', x, top);
+                            context.fillText('Водосток', x, top);
+                            continue;
+                        }
+
                         const isBed = baseSites.some(site => site.potatoBed.id === landmark.id);
                         const isPile = baseSites.some(
                             site => site.stonePile.item.itemId === landmark.id,

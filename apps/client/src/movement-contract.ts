@@ -1,4 +1,4 @@
-import { fenceSettings, supplyChest } from '@zombi-survive/content';
+import { fenceSettings, rainBarrel, supplyChest } from '@zombi-survive/content';
 import type { MovementDirection, MovementModifiers, WorldPosition } from '@zombi-survive/domain';
 import {
     copyMovementPlayer,
@@ -58,6 +58,12 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
         return null;
     }
 
+    const rain = value.baseWalls?.roofRain;
+    if (rain) {
+        if (value.worldTimeMs === undefined || rain.worldTimeMs > value.worldTimeMs) return null;
+        if (rain.stockMs > rainBarrel.capacity * rainBarrel.rainMsPerServing) return null;
+    }
+
     const bed = value.baseWalls?.potatoBed;
     const hasCrop = bed !== undefined && bed !== null && bed !== 'empty';
     if (hasCrop) {
@@ -97,6 +103,7 @@ export const readMovementSnapshot = (value: unknown): MovementSnapshot | null =>
                       siteId: value.baseWalls.siteId,
                       sectionIds: [...value.baseWalls.sectionIds],
                       ...(potatoBed === undefined ? {} : { potatoBed }),
+                      ...(rain === undefined ? {} : { roofRain: rain && { ...rain } }),
                       ...(value.baseWalls.yard === undefined
                           ? {}
                           : { yard: { ...value.baseWalls.yard } }),

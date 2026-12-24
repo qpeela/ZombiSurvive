@@ -5,13 +5,13 @@ import {
     workshopTap,
     workshopWater,
 } from '@zombi-survive/content';
-import type { ItemLocation } from '@zombi-survive/domain';
+import type { ItemLocation, RainCollector } from '@zombi-survive/domain';
 
 import { playerInventory } from './equipment.ts';
 import { placeInventoryItem } from './inventory.ts';
 import { rainfallUntil } from './weather.ts';
 
-export type RainCollector = { readonly stockMs: number; readonly worldTimeMs: number };
+export type { RainCollector };
 
 // Unvisited loot still exists. Only positive expiry records for both sources unlock
 // the pickup. Reuse one manifest slot with a fresh revision, never its old contents.
