@@ -68,6 +68,7 @@ test('enter from the tracks, make room for a single gutter and return through th
         await game.press('l');
         await host.until(23);
         await expect(canvas).toHaveAttribute('data-daylight-phase', 'day');
+        await expect(canvas).toHaveAttribute('data-station-alarm', 'tripped');
         await page.screenshot({ path: testInfo.outputPath('station.png') });
         await walk(inside);
         await equip('Экипировать топор');
@@ -101,6 +102,7 @@ test('enter from the tracks, make room for a single gutter and return through th
         ]);
         await walk(point(yardEntrance), ...road);
         await expect(canvas).not.toHaveAttribute('data-world-chunks', /"chunkX":-5/);
+        await expect(canvas).toHaveAttribute('data-station-alarm', '');
         await host.stop();
         const saved = new SoloWorldStore(path);
         const items = saved.initialItemLocations.filter(
@@ -116,6 +118,7 @@ test('enter from the tracks, make room for a single gutter and return through th
         await close();
         const returned = baseControls(page, host);
         await returned.walk(...road.toReversed(), point(yardEntrance), inside);
+        await expect(canvas).toHaveAttribute('data-station-alarm', 'tripped');
         await expect(canvas).toHaveAttribute('data-station-gutter', 'empty');
         await game.press('e');
         await expect(menu).toBeHidden();

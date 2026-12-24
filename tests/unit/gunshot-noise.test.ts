@@ -1,4 +1,5 @@
 import {
+    freightStation,
     initialZombie,
     pistolSettings,
     workshopDoor,
@@ -132,6 +133,45 @@ const setup = (positions?: ReadonlyMap<string, WorldPosition>) => {
         zombies.shotTargets().find(zombie => zombie.zombieId === id);
     return { movement, zombies, step, read };
 };
+test('only idle listeners near the shed turn to the cord, until pursuit or unloading', () => {
+    const near = { xMeters: -328, yMeters: -64 };
+    const far = { xMeters: -331, yMeters: -61 };
+    const state = setup(
+        new Map([
+            ['near', near],
+            ['far', far],
+        ]),
+    );
+    state.step(freightStation.tracksEntrance);
+    state.zombies.hearStationAlarm();
+    state.step(freightStation.tracksEntrance);
+    expect(state.read('near')?.position.xMeters).toBeGreaterThan(near.xMeters);
+    expect(state.read('near')?.targetPlayerId).toBeNull();
+    expect(state.read('far')?.position).toEqual(far);
+
+    const heardAt = state.read('near')?.position;
+    state.step(origin);
+    state.step(freightStation.tracksEntrance);
+    expect(state.read('near')?.position).toEqual(heardAt);
+
+    const visible = { xMeters: -331, yMeters: -64 };
+    state.step(visible);
+    state.zombies.hearStationAlarm();
+    state.step(visible);
+    expect(state.read('near')?.targetPlayerId).toBe('solo');
+    expect(state.read('near')?.position.xMeters).toBeLessThan(near.xMeters);
+});
+
+test('a simultaneous shot sends an idle listener away from the ringing cans', () => {
+    const near = { xMeters: -328, yMeters: -64 };
+    const state = setup(new Map([['near', near]]));
+    state.step(freightStation.tracksEntrance);
+    state.zombies.hearStationAlarm();
+    state.zombies.hearShot({ ...event(), origin: { ...near, xMeters: -336 } });
+    state.step(freightStation.tracksEntrance);
+    expect(state.read('near')?.position.xMeters).toBeLessThan(near.xMeters);
+});
+
 test('a zombie outside 6m remains idle until a gunshot, investigates, then acquires the actual visible player', () => {
     const state = setup();
     state.step();

@@ -58,11 +58,13 @@ test('host serves GET/HEAD assets and rejects unknown paths, mutations and untru
     const assetPaths = [...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+)"/g)].map(
         match => match[1],
     );
-    expect(assetPaths).toHaveLength(2);
+    expect(assetPaths).toHaveLength(3);
+    expect(assetPaths.some(path => path.endsWith('.mp3'))).toBe(true);
 
     for (const path of ['/', '/index.html', ...assetPaths]) {
         const head = await request.head(`${hostOrigin}${path}`);
         await expect(head).toBeOK();
+        if (path.endsWith('.mp3')) expect(head.headers()['content-type']).toBe('audio/mpeg');
         expect(await head.body()).toHaveLength(0);
         expect(Number(head.headers()['content-length'])).toBeGreaterThan(0);
         const mutation = await request.post(`${hostOrigin}${path}`);

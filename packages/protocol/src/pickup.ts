@@ -210,6 +210,8 @@ export type PickupSnapshot = {
     readonly hands: Item | null;
     /** Absent away from the station or on legacy hosts, null for the empty brackets. */
     readonly stationGutterId?: string | null;
+    /** Only the live, committed crossing emits ringing. Restored worlds report tripped. */
+    readonly stationAlarm?: 'armed' | 'ringing' | 'tripped';
     readonly hasSawmill?: true;
     /** Absent on legacy hosts, null while both sites are available. */
     readonly foundationSiteId?: string | null;
@@ -702,6 +704,10 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     }
 
     const ids = items.map((item: InventoryItem) => item.itemId);
+
+    const alarm = value['stationAlarm'];
+    if (alarm !== undefined && alarm !== 'armed' && alarm !== 'ringing' && alarm !== 'tripped')
+        return false;
 
     const stationId = value['stationGutterId'];
     if (stationId !== undefined && stationId !== null) {

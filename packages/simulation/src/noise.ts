@@ -1,4 +1,10 @@
-import { type BaseSite, fenceSettings, pistolSettings, workshopDoor } from '@zombi-survive/content';
+import {
+    type BaseSite,
+    fenceSettings,
+    freightStation,
+    pistolSettings,
+    workshopDoor,
+} from '@zombi-survive/content';
 import type { WorldObstacle, WorldPosition, ZombieState } from '@zombi-survive/domain';
 
 import { doorFace } from './door-attack.ts';
@@ -12,12 +18,20 @@ type Section = BaseSite['sections'][number];
 export type NoiseSource =
     | { readonly kind: 'gunshot'; readonly origin: WorldPosition }
     | { readonly kind: 'door' }
+    | { readonly kind: 'station-alarm' }
     | { readonly kind: 'construction'; readonly section: Section };
 
-const noiseSettings = { gunshot: pistolSettings, door: workshopDoor, construction: fenceSettings };
+const noiseSettings = {
+    gunshot: pistolSettings,
+    door: workshopDoor,
+    construction: fenceSettings,
+    'station-alarm': freightStation.alarm,
+};
 
 const noiseOrigin = (source: NoiseSource): WorldPosition => {
     if (source.kind === 'door') return workshopDoor.position;
+
+    if (source.kind === 'station-alarm') return freightStation.alarm.position;
 
     return source.kind === 'construction' ? source.section.position : source.origin;
 };

@@ -9,6 +9,7 @@ interface ClientAsset {
 const contentTypes: Readonly<Record<string, string>> = {
     '.js': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
+    '.mp3': 'audio/mpeg',
 };
 
 export const loadClientBuild = async (
