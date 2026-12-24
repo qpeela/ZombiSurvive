@@ -499,6 +499,12 @@ export class SoloWorldStore {
                 )
                     throw new Error('Invalid yard hearth clock.');
 
+                if (
+                    location.type === 'roof-gutter' &&
+                    location.collector.worldTimeMs > this.initialWorldTimeMs
+                )
+                    throw new Error('Invalid roof gutter clock.');
+
                 const bed = location.type === 'potato-bed' ? location.potatoBed : undefined;
                 const crop = location.type === 'planted' ? location : bed;
                 if (

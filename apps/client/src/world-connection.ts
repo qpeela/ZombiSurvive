@@ -56,6 +56,7 @@ import {
     type RepairClubCommand,
     type RepairFenceCommand,
     type RestCommand,
+    type RoofRainCommand,
     type ShotAction,
     type ShotAim,
     type StoreItemCommand,
@@ -149,6 +150,7 @@ export const createWorldConnection = (
         target: Pick<BuildWallCommand, 'siteId' | 'sectionId' | 'itemId' | 'baseRevision'>,
     ) => void;
     buildRoof: (target: Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    changeRoofRain: (target: Omit<RoofRainCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     changePotatoBed: (
         target: Omit<PotatoBedCommand, 'protocolVersion' | 'inventoryVersion'>,
     ) => void;
@@ -720,6 +722,7 @@ export const createWorldConnection = (
             | Omit<LayFoundationCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildRoofCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<PotatoBedCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<RoofRainCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -903,6 +906,7 @@ export const createWorldConnection = (
         buildRoof: useInventoryItem,
         buildBed: useInventoryItem,
         changePotatoBed: useInventoryItem,
+        changeRoofRain: useInventoryItem,
         changeYardHearth: useInventoryItem,
         buildChest: useInventoryItem,
         transferChestItem: useInventoryItem,

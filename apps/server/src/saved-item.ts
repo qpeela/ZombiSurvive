@@ -14,6 +14,7 @@ import {
     isGroceryStock,
     pistolSettings,
     potatoBedSources,
+    rainBarrel,
     roofSettings,
     sawmill,
     supplyChest,
@@ -124,6 +125,9 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
             item: { ...location.item, position: { ...location.item.position } },
         };
     }
+
+    if (location.type === 'roof-gutter')
+        return { ...location, item: { ...location.item }, collector: { ...location.collector } };
 
     if (location.type === 'potato-bed') {
         const { potatoBed } = location;
@@ -469,12 +473,45 @@ export const readSavedItems = (
         if (ids.has(item.itemId)) return invalidItem();
         ids.add(item.itemId);
         let location: ItemLocation;
+        const isCollector = entry['type'] === 'roof-gutter';
+        if (isCollector !== 'collector' in entry) return invalidItem();
+
         const isPotatoBed = entry['type'] === 'potato-bed';
         if (isPotatoBed !== 'potatoBed' in entry) return invalidItem();
 
         const isChest = entry['type'] === 'chest';
         const isBed = entry['type'] === 'bed';
-        if (entry['type'] === 'yard-hearth') {
+        if (isCollector) {
+            const site = baseSites.find(candidate => candidate.id === entry['siteId']);
+            if (site === undefined || item.kind !== 'gutter') return invalidItem();
+            if (foundationSiteId !== undefined && foundationSiteId !== site.id)
+                return invalidItem();
+            if ('playerId' in entry || 'cell' in entry || 'position' in rawItem)
+                return invalidItem();
+
+            const collector = entry['collector'];
+            if (!isRecord(collector)) return invalidItem();
+
+            const stockMs = collector['stockMs'];
+            const worldTimeMs = collector['worldTimeMs'];
+            if (typeof stockMs !== 'number' || !Number.isSafeInteger(stockMs) || stockMs < 0)
+                return invalidItem();
+            if (stockMs > rainBarrel.capacity * rainBarrel.rainMsPerServing) return invalidItem();
+            if (
+                typeof worldTimeMs !== 'number' ||
+                !Number.isSafeInteger(worldTimeMs) ||
+                worldTimeMs < 0
+            )
+                return invalidItem();
+
+            foundationSiteId = site.id;
+            location = {
+                type: 'roof-gutter',
+                siteId: site.id,
+                item,
+                collector: { stockMs, worldTimeMs },
+            };
+        } else if (entry['type'] === 'yard-hearth') {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (hasHearth || site === undefined || item.kind !== 'hearthStones')
                 return invalidItem();
@@ -726,6 +763,8 @@ export const readSavedItems = (
         return invalidItem();
     // Any number of supports may have been lost to zombies while this roof stayed installed.
     if (roofPlanks !== 0 && roofPlanks !== roofSettings.planks) return invalidItem();
+    if (roofPlanks === 0 && locations.some(location => location.type === 'roof-gutter'))
+        return invalidItem();
     if (bedPlanks !== 0 && bedPlanks !== baseBed.planks) return invalidItem();
     const needsChest = chestPlanks > 0 || itemsInChest > 0;
     if (needsChest && chestPlanks !== supplyChest.planks) return invalidItem();

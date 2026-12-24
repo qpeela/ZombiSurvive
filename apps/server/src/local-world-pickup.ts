@@ -66,6 +66,7 @@ import {
     isPrepareWaterCommand,
     isRemoveGutterCommand,
     isRepairFenceCommand,
+    isRoofRainCommand,
     isSawFirewoodCommand,
     isStoreItemCommand,
     isTransferChestCommand,
@@ -82,6 +83,7 @@ import {
     protocolVersion,
     type RemoveGutterCommand,
     type RepairFenceCommand,
+    type RoofRainCommand,
     type SawFirewoodCommand,
     type StorageLoot,
     type StoreItemCommand,
@@ -207,6 +209,7 @@ type BaseWork = {
         | BuildRoofCommand
         | BuildBedCommand
         | PotatoBedCommand
+        | RoofRainCommand
         | YardHearthCommand
         | BuildChestCommand
         | TransferChestCommand;
@@ -329,6 +332,7 @@ export class LocalWorldPickup {
             isBuildRoofCommand(value) ||
             isBuildBedCommand(value) ||
             isPotatoBedCommand(value) ||
+            isRoofRainCommand(value) ||
             isYardHearthCommand(value) ||
             isBuildChestCommand(value) ||
             isTransferChestCommand(value) ||
@@ -429,6 +433,7 @@ export class LocalWorldPickup {
                 command.type === 'dismantle-base' ||
                 command.type === 'build-bed' ||
                 command.type === 'potato-bed' ||
+                command.type === 'roof-rain' ||
                 command.type === 'gather-stones' ||
                 command.type === 'build-hearth' ||
                 command.type === 'light-yard-hearth' ||
@@ -833,6 +838,7 @@ export class LocalWorldPickup {
                 location.item.itemId !== item.itemId ||
                 location.type === 'foundation' ||
                 location.type === 'potato-bed' ||
+                location.type === 'roof-gutter' ||
                 location.type === 'yard-hearth' ||
                 location.type === 'bed' ||
                 location.type === 'chest' ||

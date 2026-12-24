@@ -1,5 +1,5 @@
 import type { PotatoBed } from './crop.ts';
-import type { ChestSlot } from './inventory.ts';
+import type { ChestSlot, RainCollector } from './inventory.ts';
 
 export type BaseSleepThreat = 'roof' | 'perimeter' | 'gate';
 
@@ -8,6 +8,8 @@ export type BaseWalls = {
     readonly sectionIds: readonly string[];
     /** Absent on older hosts. A breach disables shelter without uninstalling the roof. */
     readonly hasRoof?: boolean;
+    /** Absent without a roof or on older hosts. Null means the gutter can be fitted. */
+    readonly roofRain?: RainCollector | null;
     /** Absent on older hosts. The bed stays on the deck even without a roof. */
     readonly hasBed?: boolean;
     /** Absent on older hosts. Null before the plot is prepared. */

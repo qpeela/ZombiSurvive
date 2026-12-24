@@ -134,7 +134,9 @@ export const potatoBedTarget = ({
         return {
             ...growing,
             command: null,
-            blockedReason: 'Рост остановлен. Наберите воду из родника или бочки.',
+            blockedReason: walls.roofRain
+                ? 'Рост остановлен. Наберите воду из водостока, родника или бочки.'
+                : 'Рост остановлен. Наберите воду из родника или бочки.',
         };
 
     return {

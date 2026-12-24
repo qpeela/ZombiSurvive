@@ -53,6 +53,7 @@ import { MeleeAnimation } from './melee-animation';
 import { meleeEffectDurationMs, MeleeFeedback } from './melee-feedback';
 import { createPotatoBedMarker } from './potato-bed';
 import { createPotatoMarker, type PotatoRow } from './potato-field';
+import { createRoofRainMarker } from './roof-rain';
 import { createSawmillMarker } from './sawmill-marker';
 import { shotEffectDurationMs, ShotFeedback } from './shot-feedback';
 import { createTomatoMarker } from './tomato-marker';
@@ -100,6 +101,7 @@ export class BootScene extends Scene {
     private tomatoMarker: ReturnType<typeof createTomatoMarker> | null = null;
     gardenCrop: PickupSnapshot['gardenCrop'];
     potatoRows: readonly PotatoRow[] = [];
+    private roofRainMarker: ReturnType<typeof createRoofRainMarker> | null = null;
     private bedMarker: ReturnType<typeof createPotatoBedMarker> | null = null;
     private readonly potatoMarkers = new Map<string, ReturnType<typeof createPotatoMarker>>();
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
@@ -168,6 +170,7 @@ export class BootScene extends Scene {
             this.potatoMarkers.set(id, marker);
         }
         this.bedMarker = createPotatoBedMarker(this);
+        this.roofRainMarker = createRoofRainMarker(this);
         this.deadwoodMarker = createDeadwoodMarker(this);
         this.deadwoodMarker.root.setPosition(
             480 + deadwood.position.xMeters * pixelsPerMeter,
@@ -308,6 +311,8 @@ export class BootScene extends Scene {
             delete this.game.canvas.dataset['sawmillVisible'];
             this.springMarker = null;
             this.bedMarker = null;
+            this.roofRainMarker = null;
+            delete this.game.canvas.dataset['roofRain'];
             delete this.game.canvas.dataset['potatoBed'];
             this.potatoMarkers.clear();
             delete this.game.canvas.dataset['potatoRows'];
@@ -555,6 +560,29 @@ export class BootScene extends Scene {
         if (dataset['yardHearth'] !== yardState) dataset['yardHearth'] = yardState;
     }
 
+    private updateRoofRain(): void {
+        const { baseWalls, roofRainMarker } = this;
+        if (roofRainMarker === null) return;
+
+        const site = baseSites.find(candidate => candidate.id === baseWalls?.siteId);
+        const isActive = this.isAlive && site !== undefined && site.id === this.foundationSiteId;
+        const isVisible =
+            isActive && baseWalls?.roofRain !== undefined && this.canSee(site.roofRain.position);
+        roofRainMarker.root.setVisible(isVisible);
+        let state = 'hidden';
+        if (isVisible) {
+            const { xMeters, yMeters } = site.roofRain.position;
+            roofRainMarker.root.setPosition(
+                480 + xMeters * pixelsPerMeter,
+                270 + yMeters * pixelsPerMeter,
+            );
+            state = roofRainMarker.update(baseWalls, this.worldTimeMs);
+        }
+
+        const { dataset } = this.game.canvas;
+        if (dataset['roofRain'] !== state) dataset['roofRain'] = state;
+    }
+
     private updatePotatoBed(): void {
         const { baseWalls, bedMarker, player } = this;
         if (bedMarker === null) return;
@@ -798,6 +826,7 @@ export class BootScene extends Scene {
         this.updateHearth();
         this.updatePotatoRows();
         this.updatePotatoBed();
+        this.updateRoofRain();
         const isInspecting = this.previewSite !== undefined;
         const occupants = isInspecting && this.player !== null ? [this.player.position] : undefined;
         const visibleZombies: string[] = [];

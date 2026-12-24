@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -31,6 +31,7 @@ import {
     playerInventory,
     sawFirewood,
     springBottle,
+    stationGutterId,
     stepChopping,
     transferWeapon,
 } from '@zombi-survive/simulation';
@@ -91,6 +92,7 @@ const openRoom = (store: SoloWorldStore) => {
         sessionId: string,
         capabilities: {
             firewood?: boolean;
+            gutter?: boolean;
             planks?: boolean;
             yardHearth?: boolean;
             potatoBed?: boolean;
@@ -99,6 +101,7 @@ const openRoom = (store: SoloWorldStore) => {
             potatoStew?: boolean;
         } = {
             firewood: true,
+            gutter: true,
             planks: true,
             yardHearth: true,
             potatoBed: true,
@@ -2054,6 +2057,259 @@ const houseFrame = (site: (typeof baseSites)[number], isOpen: boolean) => {
 
     return [...deck, ...supports];
 };
+
+const coveredHouse = (site: (typeof baseSites)[number]) => [
+    ...houseFrame(site, true),
+    ...[1, 2].map(index => ({
+        type: 'roof' as const,
+        siteId: site.id,
+        item: fencePlank(18000, index),
+    })),
+];
+
+test('a gate breach freezes the roof collector in the same save until the replacement goes up', () => {
+    vi.useFakeTimers();
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const seed = new SoloWorldStore(path);
+    const site = baseSites[0];
+    const siteId = site.id;
+    const { equipment, first, second } = repairStock(seed);
+    const frame = coveredHouse(site).map(row =>
+        row.type === 'gate' ? { ...row, item: { ...row.item, durability: 1 } } : row,
+    );
+    const gate = frame.find(row => row.type === 'gate');
+    if (!gate) throw new Error('Missing gate');
+
+    const hour = 3_600_000;
+    const worldTimeMs = 5 * hour;
+    const gutter = {
+        type: 'roof-gutter',
+        siteId,
+        item: { kind: 'gutter', itemId: 'station-gutter:1' },
+        collector: { stockMs: 0, worldTimeMs: 4 * hour },
+    } as const;
+    seed.saveCombat(
+        seed.initialCombat,
+        [...equipment, ...frame, first, second, gutter],
+        { xMeters: -61, yMeters: 50.55 },
+        undefined,
+        undefined,
+        new Map([['slow-zombie-1', { xMeters: -61, yMeters: 52.65 }]]),
+        { worldTimeMs, restocks: new Map([[deadwood.id, startMs + 3000]]) },
+    );
+    seed.close();
+    const store = new SoloWorldStore(path);
+    const { room, step, handlers, tab, snapshot, onSaveError } = openRoom(store);
+    const advance = (ticks: number) => {
+        for (let tick = 0; tick < ticks; tick++) {
+            step();
+            vi.advanceTimersByTime(1);
+        }
+    };
+    const savedWalls = () => {
+        // The live store keeps an exclusive lock. Snapshot only between committed steps.
+        const copy = join(folder, 'checkpoint.sqlite');
+        copyFileSync(path, copy);
+        const saved = new SoloWorldStore(copy);
+        saved.close();
+
+        return installedWalls(saved.initialItemLocations);
+    };
+
+    try {
+        const client = tab('builder');
+        const base = { siteId, protocolVersion, inventoryVersion };
+        advance(1);
+        handlers.get('close-gate')?.(client, {
+            ...base,
+            type: 'close-gate',
+            itemId: gate.item.itemId,
+            revision: 1,
+        });
+        advance(20);
+        const broken = savedWalls();
+        expect(broken?.gate).toBeNull();
+        expect(broken?.roofRain).toEqual({
+            stockMs: hour + 21 * 3000,
+            worldTimeMs: worldTimeMs + 21 * 3000,
+        });
+        advance(24);
+        handlers.get('build-gate')?.(client, {
+            ...base,
+            type: 'build-gate',
+            itemId: first.item.itemId,
+            revision: 0,
+            baseRevision: snapshot(client).baseRevision,
+        });
+        advance(1);
+        expect(onSaveError).not.toHaveBeenCalled();
+        const restored = savedWalls();
+        expect(restored?.gate?.itemId).toBe(first.item.itemId);
+        expect(restored?.roofRain).toEqual({
+            stockMs: hour + 21 * 3000,
+            worldTimeMs: worldTimeMs + 46 * 3000,
+        });
+    } finally {
+        room.onDispose();
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
+
+test.each([
+    { kind: 'install', outcome: 'success' },
+    { kind: 'draw', outcome: 'success' },
+    { kind: 'detach', outcome: 'success' },
+    { kind: 'install', outcome: 'failure' },
+    { kind: 'draw', outcome: 'failure' },
+    { kind: 'detach', outcome: 'failure' },
+    { kind: 'install', outcome: 'death' },
+    { kind: 'install', outcome: 'death after' },
+])('roof rain $kind commits once across tabs ($outcome)', ({ kind, outcome }) => {
+    vi.useFakeTimers();
+    const folder = directory();
+    const path = join(folder, 'world.sqlite');
+    const seed = new SoloWorldStore(path);
+    const { playerId } = seed.initialWorld;
+    const site = baseSites[1];
+    const siteId = site.id;
+    const hour = 3_600_000;
+    const worldTimeMs = 8 * hour;
+    const item = { kind: 'gutter', itemId: 'station-gutter:1' } as const;
+    const collector = { stockMs: kind === 'draw' ? 2 * hour : 0, worldTimeMs };
+    const gutter: ItemLocation =
+        kind === 'install'
+            ? { type: 'container', playerId, item, cell: { column: 0, row: 0 } }
+            : { type: 'roof-gutter', siteId, item, collector };
+    const bottle = chunkLootForKey('-1,0').map(row =>
+        row.itemId === workshopWater.item.itemId
+            ? {
+                  type: 'container' as const,
+                  playerId,
+                  cell: { column: 3, row: 0 },
+                  item: {
+                      kind: 'waterBottle' as const,
+                      itemId: row.itemId,
+                      servings: 0 as const,
+                      revision: 1,
+                  },
+              }
+            : initialChunkLootLocation(row),
+    );
+    const initial = [...repairStock(seed).equipment, ...coveredHouse(site), gutter, ...bottle];
+    const dies = outcome === 'death' || outcome === 'death after';
+    const bleeding = { health: 1, bleedingTicks: outcome === 'death' ? 1 : 2, cooldownTicks: 0 };
+    seed.saveCombat(
+        dies ? bleeding : seed.initialCombat,
+        initial,
+        site.roofRain.position,
+        undefined,
+        undefined,
+        undefined,
+        { worldTimeMs, restocks: new Map([[deadwood.id, startMs]]) },
+    );
+    seed.close();
+    if (outcome === 'failure') {
+        const db = new DatabaseSync(path);
+        db.exec(
+            "CREATE TRIGGER reject_rain BEFORE UPDATE OF item_location ON solo_world BEGIN SELECT RAISE(ABORT, 'rain failure'); END",
+        );
+        db.close();
+    }
+
+    const store = new SoloWorldStore(path);
+    const { room, step, handlers, tab, snapshot, send, onSaveError } = openRoom(store);
+    try {
+        const first = tab('first');
+        const second = tab('second');
+        const before = snapshot(first);
+        const request = handlers.get('roof-rain');
+        const action = {
+            kind,
+            itemId: kind === 'draw' ? workshopWater.item.itemId : item.itemId,
+            revision: 1,
+            drainRemainder: false,
+        };
+        const command = {
+            type: 'roof-rain',
+            protocolVersion,
+            inventoryVersion,
+            action,
+            siteId,
+            baseRevision: before.baseRevision,
+        };
+        request?.(first, command);
+        request?.(second, command);
+        step();
+        expect(send).not.toHaveBeenCalled();
+        expect(snapshot(first).items).toEqual(before.items);
+        vi.advanceTimersByTime(1);
+        if (outcome === 'failure') {
+            expect(onSaveError).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'rain failure' }),
+            );
+            expect(send).not.toHaveBeenCalled();
+            expect(snapshot(second).items).toEqual(before.items);
+        } else {
+            expect(onSaveError).not.toHaveBeenCalled();
+            const after = snapshot(second);
+            expect(snapshot(first).items).toEqual(after.items);
+            if (outcome === 'success') {
+                expect(after.baseRevision).toBe(worldTimeMs + 3000);
+                const opposite =
+                    kind === 'install'
+                        ? { kind: 'detach', drainRemainder: false }
+                        : { kind: 'install', itemId: item.itemId };
+                request?.(first, command);
+                request?.(second, { ...command, action: opposite });
+            }
+            step();
+            vi.advanceTimersByTime(1);
+            expect(snapshot(first).baseRevision).toBe(after.baseRevision);
+        }
+
+        store.close();
+        const restored = new SoloWorldStore(path);
+        const body = restored.initialCorpses[0];
+        if (body) restored.saveRespawn(0, { xMeters: 0, yMeters: 0 });
+        restored.close();
+        const rows = restored.initialItemLocations;
+        expect(stationGutterId(rows)).toBeNull();
+        if (outcome === 'failure') {
+            expect(rows).toEqual(initial);
+            expect(restored.initialWorldTimeMs).toBe(worldTimeMs);
+            return;
+        }
+
+        if (dies) {
+            if (!body) throw new Error('Missing body');
+
+            const expired = new SoloWorldStore(path, () => body.expiresAtMs);
+            expired.close();
+            expect(expired.initialCorpses).toEqual([]);
+            expect(expired.initialWorldTimeMs).toBe(restored.initialWorldTimeMs);
+            expect(stationGutterId(expired.initialItemLocations)).toBe(
+                outcome === 'death' ? 'station-gutter:2' : null,
+            );
+        }
+
+        const expected = kind === 'detach' ? 'container' : 'roof-gutter';
+        expect(rows.filter(row => row.item.kind === 'gutter')).toMatchObject([
+            { type: outcome === 'death' ? 'corpse' : expected, item },
+        ]);
+        if (kind === 'draw') {
+            expect(installedWalls(rows)?.roofRain?.stockMs).toBe(hour);
+            expect(
+                rows.find(row => row.item.itemId === workshopWater.item.itemId)?.item,
+            ).toMatchObject({ servings: 1, revision: 2, isRainwater: true });
+        }
+    } finally {
+        room.onDispose();
+        store.close();
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
 
 test.each(['success', 'SQLite failure', 'death', 'death after assembly'])(
     'two tabs build a roof only after combat and publish both boards together (%s)',

@@ -99,6 +99,7 @@ export { changePotatoBed, planPotatoHarvest } from './potato-bed.ts';
 export { reloadPistol } from './reload.ts';
 export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';
+export { changeRoofRain, checkpointRoofRain, roofRainStockAt } from './roof-rain.ts';
 export { plankBundleId, sawFirewood } from './sawmill.ts';
 export { chestPosition, transferChestItem } from './supply-chest.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';

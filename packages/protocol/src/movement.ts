@@ -232,6 +232,13 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
 
         if ('hasRoof' in walls && typeof walls['hasRoof'] !== 'boolean') return false;
         if ('hasBed' in walls && typeof walls['hasBed'] !== 'boolean') return false;
+        const rain = walls['roofRain'];
+        if (rain !== undefined && walls['hasRoof'] !== true) return false;
+        if (rain !== undefined && rain !== null) {
+            if (!isRecord(rain) || !isTick(rain['stockMs']) || !isTick(rain['worldTimeMs']))
+                return false;
+        }
+
         const bed = walls['potatoBed'];
         if (bed !== undefined && bed !== null && bed !== 'empty' && !isCropGrowth(bed))
             return false;

@@ -16,6 +16,8 @@ export {
     type InventorySettings,
     isChestSlot,
     type ItemLocation,
+    type RainCollector,
+    type RoofRainAction,
 } from './inventory.ts';
 export {
     type AmmoStack,

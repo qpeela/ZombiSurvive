@@ -32,7 +32,20 @@ type Plank = Extract<Item, { kind: 'plank' }>;
 /** Old installations have full durability until the first impact. */
 type InstalledPlank = Plank & { readonly durability?: number };
 
+export type RainCollector = { readonly stockMs: number; readonly worldTimeMs: number };
+
+export type RoofRainAction =
+    | { readonly kind: 'install'; readonly itemId: string }
+    | { readonly kind: 'draw'; readonly itemId: string; readonly revision: number }
+    | { readonly kind: 'detach'; readonly drainRemainder: boolean };
+
 export type ItemLocation =
+    | {
+          readonly type: 'roof-gutter';
+          readonly siteId: string;
+          readonly item: Extract<Item, { kind: 'gutter' }>;
+          readonly collector: RainCollector;
+      }
     | {
           readonly type: 'yard-hearth';
           readonly siteId: string;

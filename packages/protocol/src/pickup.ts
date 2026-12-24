@@ -10,6 +10,7 @@ import {
     isWeaponId,
     type Item,
     type PotatoBedAction,
+    type RoofRainAction,
     type WorldPosition,
 } from '@zombi-survive/domain';
 
@@ -82,6 +83,11 @@ export type TransferChestCommand = Omit<DiscardPlankCommand, 'type'> & {
     readonly type: 'store-in-chest' | 'take-from-chest';
     readonly siteId: string;
     readonly slot: ChestSlot;
+};
+export type RoofRainCommand = Omit<DiscardPlankCommand, 'type' | 'itemId'> & {
+    readonly type: 'roof-rain';
+    readonly siteId: string;
+    readonly action: RoofRainAction;
 };
 export type PotatoBedCommand = Omit<DiscardPlankCommand, 'type' | 'itemId'> & {
     readonly type: 'potato-bed';
@@ -458,6 +464,20 @@ export const isTransferChestCommand = (value: unknown): value is TransferChestCo
     isChestSlot(value['slot']) &&
     isId(value['siteId']) &&
     isId(value['itemId']);
+
+export const isRoofRainCommand = (value: unknown): value is RoofRainCommand => {
+    if (!isRecord(value) || value['type'] !== 'roof-rain') return false;
+    if (!hasBaseCommandVersion(value) || value['baseRevision'] === undefined) return false;
+
+    const action = value['action'];
+    if (!isId(value['siteId']) || !isRecord(action)) return false;
+
+    const kind = action['kind'];
+    if (kind === 'install') return gutterGeneration(action['itemId']) !== null;
+    if (kind === 'detach') return typeof action['drainRemainder'] === 'boolean';
+
+    return kind === 'draw' && isId(action['itemId']) && isNonNegativeInteger(action['revision']);
+};
 
 export const isPotatoBedCommand = (value: unknown): value is PotatoBedCommand => {
     if (!isRecord(value) || value['type'] !== 'potato-bed') return false;
