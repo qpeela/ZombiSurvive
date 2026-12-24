@@ -9,6 +9,7 @@ import {
     fireTower,
     forestSpring,
     foundation,
+    freightStation,
     fridge,
     garden,
     itemDefinitions,
@@ -85,6 +86,7 @@ import { BootScene } from './boot-scene';
 import { createCharacterHud } from './character-hud';
 import { createControlPanels } from './control-panels';
 import { createEquipmentHud } from './equipment-hud';
+import { gutterLabel, gutterReason } from './freight-station';
 import { createFullscreenControls } from './fullscreen';
 import { createHealthPanel } from './health-panel';
 import { createInterfaceScale } from './interface-scale';
@@ -1335,6 +1337,16 @@ const worldContext = createWorldContext({
             label: 'Схема окрестностей',
             item: null,
         });
+        if (typeof scene.stationGutterId === 'string') {
+            targets.push({
+                kind: 'remove-gutter',
+                id: scene.stationGutterId,
+                position: freightStation.gutter,
+                label: gutterLabel,
+                item: null,
+            });
+        }
+
         const ground = receivedGroundItem;
         if (ground !== null) {
             targets.push({
@@ -1616,6 +1628,8 @@ const worldContext = createWorldContext({
                     item,
                     canReachLoot,
                 );
+            } else if (source.kind === 'remove-gutter') {
+                reason = gutterReason(inventoryItems, source.id);
             } else if (source.kind === 'read-tower-map') {
                 if (!scene.canReadTowerMap()) reason = 'Направьте фонарь (L) на схему у вышки.';
             } else if (source.kind === 'harvest-potato') {
@@ -1706,7 +1720,8 @@ const worldContext = createWorldContext({
             return;
         }
 
-        if (kind === 'ground') lootDrag.request(id);
+        if (kind === 'remove-gutter') connection.removeGutter(id);
+        else if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'build-chest') connection.buildChest(source.command);
         else if (
@@ -1980,6 +1995,7 @@ const connection = createWorldConnection(
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
+        scene.stationGutterId = undefined;
         scene.hasSawmill = false;
         scene.foundationSiteId = undefined;
         blockedSiteId = undefined;
@@ -2045,6 +2061,7 @@ const connection = createWorldConnection(
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
+        scene.stationGutterId = snapshot.stationGutterId;
         scene.hasSawmill = snapshot.hasSawmill === true;
         scene.foundationSiteId = snapshot.foundationSiteId;
         blockedSiteId = snapshot.blockedSiteId;

@@ -3,6 +3,7 @@ import {
     farmstead,
     fireTower,
     forestSpring,
+    freightStation,
     fridge,
     garden,
     groceryCrate,
@@ -32,6 +33,7 @@ import { loadWorldChunks } from '@zombi-survive/worldgen';
 import type { GameObjects, Scene } from 'phaser';
 
 import { drawForestTrail } from './forest-spring.js';
+import { drawFreightStation } from './freight-station.js';
 import { drawLandmarkFloor } from './landmark-floor.js';
 
 const pixelsPerMeter = 24;
@@ -234,6 +236,10 @@ export class WorldTerrain {
         for (const trail of forestTrails) {
             drawForestTrail({ graphics, chunk, pixelsPerMeter, trail });
         }
+
+        const isStationChunk =
+            chunk.chunkX === freightStation.chunkX && chunk.chunkY === freightStation.chunkY;
+        if (isStationChunk) drawFreightStation(graphics, pixelsPerMeter);
 
         const isOutpost =
             chunk.chunkX === medicalOutpost.chunkX && chunk.chunkY === medicalOutpost.chunkY;

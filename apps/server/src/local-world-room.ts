@@ -89,6 +89,7 @@ export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
+    private readonly gutterClients = new WeakSet<Client>();
     private readonly firewoodClients = new WeakSet<Client>();
     private readonly potatoBedClients = new WeakSet<Client>();
     private readonly yardClients = new WeakSet<Client>();
@@ -317,6 +318,7 @@ export class LocalWorldRoom extends Room {
 
             return {
                 ...this.pickup.snapshot(snapshot, {
+                    supportsGutter: this.gutterClients.has(client),
                     supportsFirewood,
                     supportsYardHearth: this.yardClients.has(client),
                     supportsPlanks,
@@ -449,6 +451,7 @@ export class LocalWorldRoom extends Room {
             'build-gate',
             'open-gate',
             'close-gate',
+            'remove-gutter',
             'saw-firewood',
             'craft-bandage',
         ]) {
@@ -462,6 +465,8 @@ export class LocalWorldRoom extends Room {
                     value.type !== command
                 )
                     return;
+
+                if (command === 'remove-gutter' && !this.gutterClients.has(client)) return;
 
                 const usesPotatoBed =
                     command === 'potato-bed' ||
@@ -1241,6 +1246,7 @@ export class LocalWorldRoom extends Room {
             this.offlineVulnerabilityTicks = 0;
         }
         if (typeof options === 'object' && options !== null) {
+            if ('gutter' in options && options.gutter === true) this.gutterClients.add(client);
             if ('firewood' in options && options.firewood === true)
                 this.firewoodClients.add(client);
 
