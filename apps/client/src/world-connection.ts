@@ -142,6 +142,7 @@ export const createWorldConnection = (
     eatRation: (itemId: string) => void;
     chopFirewood: (target: Pick<ChopFirewoodCommand, 'itemId' | 'readyAtWorldMs'>) => void;
     removeGutter: (itemId: string) => void;
+    takeDryingRack: (itemId: string) => void;
     sawFirewood: (itemId: string) => void;
     layFoundation: (
         target: Pick<LayFoundationCommand, 'siteId' | 'plankIds' | 'baseRevision'>,
@@ -262,6 +263,7 @@ export const createWorldConnection = (
             const room: Room<unknown> = await Promise.race([
                 client.joinById<unknown>(localWorldRoomId, {
                     gutter: true,
+                    dryingRack: true,
                     firewood: true,
                     planks: true,
                     yardHearth: true,
@@ -713,6 +715,7 @@ export const createWorldConnection = (
                       | 'harvest-tomato'
                       | 'plant-seeds'
                       | 'remove-gutter'
+                      | 'take-drying-rack'
                       | 'saw-firewood'
                       | 'craft-bandage';
                   readonly itemId: string;
@@ -888,6 +891,9 @@ export const createWorldConnection = (
         },
         chopFirewood: target => {
             useInventoryItem({ type: 'chop-firewood', ...target, sequence: ++choppingSequence });
+        },
+        takeDryingRack: itemId => {
+            useInventoryItem({ type: 'take-drying-rack', itemId });
         },
         removeGutter: itemId => {
             useInventoryItem({ type: 'remove-gutter', itemId });

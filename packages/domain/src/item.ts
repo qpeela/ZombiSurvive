@@ -46,6 +46,7 @@ export type ClubItem = {
 export type SeedsItem = { readonly kind: 'seeds'; readonly itemId: string };
 export type FirewoodItem = { readonly kind: 'firewood'; readonly itemId: string };
 export type Item =
+    | { readonly kind: 'dryingRack'; readonly itemId: string }
     | { readonly kind: 'gutter'; readonly itemId: string }
     | { readonly kind: 'hearthStones'; readonly itemId: string }
     | { readonly kind: 'plank'; readonly itemId: string }
@@ -68,17 +69,23 @@ export type Item =
     | AmmoStack;
 export type GroundItem = Item & { readonly position: WorldPosition };
 
-const gutterPrefix = 'station-gutter:';
-export const gutterItemId = (generation: number): string => gutterPrefix + String(generation);
+const partIdentity = (prefix: string) => {
+    const itemId = (generation: number): string => prefix + String(generation);
+    const generation = (value: unknown): number | null => {
+        if (typeof value !== 'string' || !value.startsWith(prefix)) return null;
 
-export const gutterGeneration = (value: unknown): number | null => {
-    if (typeof value !== 'string' || !value.startsWith(gutterPrefix)) return null;
+        const number = Number(value.slice(prefix.length));
+        const isPositive = Number.isSafeInteger(number) && number > 0;
 
-    const generation = Number(value.slice(gutterPrefix.length));
-    const isPositive = Number.isSafeInteger(generation) && generation > 0;
+        return isPositive && value === itemId(number) ? number : null;
+    };
 
-    return isPositive && value === gutterItemId(generation) ? generation : null;
+    return { itemId, generation };
 };
+
+export const { itemId: gutterItemId, generation: gutterGeneration } =
+    partIdentity('station-gutter:');
+export const { itemId: rackItemId, generation: rackGeneration } = partIdentity('forester-rack:');
 
 /** Both forms retain the harvested tuber's identity and row timer. */
 export const isPotatoProduct = (

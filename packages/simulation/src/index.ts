@@ -41,7 +41,7 @@ export {
     layFoundation,
     repairFence,
 } from './foundation.ts';
-export { crossesStationAlarm, removeGutter, stationGutterId } from './freight-station.ts';
+export { crossesStationAlarm } from './freight-station.ts';
 export {
     cropStatus,
     gardenCrop,
@@ -100,6 +100,7 @@ export { reloadPistol } from './reload.ts';
 export { maintenanceLevel, repairAmount, stepClubRepair } from './repair.ts';
 export { findRespawnPosition } from './respawn.ts';
 export { changeRoofRain, checkpointRoofRain, roofRainStockAt } from './roof-rain.ts';
+export { foresterRackId, removeGutter, stationGutterId, takeDryingRack } from './salvage.ts';
 export { plankBundleId, sawFirewood } from './sawmill.ts';
 export { chestPosition, transferChestItem } from './supply-chest.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';

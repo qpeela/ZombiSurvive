@@ -1,6 +1,8 @@
 import {
     baseSites,
+    daylightPhases,
     farmstead,
+    foresterHouse,
     forestSpring,
     freightStation,
     fridge,
@@ -69,6 +71,7 @@ import {
     isRoofRainCommand,
     isSawFirewoodCommand,
     isStoreItemCommand,
+    isTakeDryingRackCommand,
     isTransferChestCommand,
     isUseBandageCommand,
     isYardHearthCommand,
@@ -87,6 +90,7 @@ import {
     type SawFirewoodCommand,
     type StorageLoot,
     type StoreItemCommand,
+    type TakeDryingRackCommand,
     type TransferChestCommand,
     type UseBandageCommand,
     type YardHearthCommand,
@@ -102,6 +106,7 @@ import {
     equipmentWeightGrams,
     expireCorpses,
     fillBottle,
+    foresterRackId,
     gardenCrop,
     harvestPotato,
     harvestTomato,
@@ -121,6 +126,7 @@ import {
     sawFirewood,
     springBottle,
     stationGutterId,
+    takeDryingRack,
     transferWeapon,
     waterGarden,
     worldObstacles,
@@ -188,6 +194,7 @@ type ItemCommand =
     | GardenCommand
     | LightHearthCommand
     | RemoveGutterCommand
+    | TakeDryingRackCommand
     | SawFirewoodCommand
     | LayFoundationCommand
     | BaseWork['command']
@@ -343,6 +350,7 @@ export class LocalWorldPickup {
             isGateCommand(value) ||
             isLightHearthCommand(value) ||
             isRemoveGutterCommand(value) ||
+            isTakeDryingRackCommand(value) ||
             isSawFirewoodCommand(value) ||
             isGardenCommand(value) ||
             isCraftBandageCommand(value) ||
@@ -447,12 +455,13 @@ export class LocalWorldPickup {
             }
 
             const playerId = snapshot.player.playerId;
-            if (command.type === 'remove-gutter') {
-                if (
-                    this.requiresCommit &&
-                    canReachSource(snapshot, freightStation.gutter, sources.chunks)
-                )
-                    next = removeGutter({ locations: next, playerId, itemId: command.itemId });
+            if (command.type === 'remove-gutter' || command.type === 'take-drying-rack') {
+                const isRack = command.type === 'take-drying-rack';
+                const source = isRack ? foresterHouse.rack : freightStation.gutter;
+                const take = isRack ? takeDryingRack : removeGutter;
+
+                if (this.requiresCommit && canReachSource(snapshot, source, sources.chunks))
+                    next = take({ locations: next, playerId, itemId: command.itemId });
 
                 continue;
             }
@@ -975,6 +984,7 @@ export class LocalWorldPickup {
     snapshot(
         movement: MovementSnapshot,
         {
+            supportsDryingRack = true,
             supportsGutter = true,
             supportsFirewood = true,
             supportsYardHearth = true,
@@ -984,6 +994,7 @@ export class LocalWorldPickup {
             supportsPotatoStew = true,
             chunks = [],
         }: {
+            supportsDryingRack?: boolean;
             supportsGutter?: boolean;
             supportsFirewood?: boolean;
             supportsYardHearth?: boolean;
@@ -996,6 +1007,7 @@ export class LocalWorldPickup {
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
         const locations =
+            supportsDryingRack &&
             supportsGutter &&
             supportsYardHearth &&
             supportsFirewood &&
@@ -1004,6 +1016,7 @@ export class LocalWorldPickup {
             supportsPotatoStew
                 ? this.locations
                 : this.locations.filter(({ item }) => {
+                      if (item.kind === 'dryingRack') return supportsDryingRack;
                       if (item.kind === 'gutter') return supportsGutter;
                       if (item.kind === 'firewood') return supportsFirewood;
                       if (item.kind === 'hearthStones') return supportsYardHearth;
@@ -1022,6 +1035,8 @@ export class LocalWorldPickup {
                 item.position.xMeters - position.xMeters,
                 item.position.yMeters - position.yMeters,
             );
+        const isNearHouse =
+            distance({ position: foresterHouse.rack }) <= daylightPhases.day.visibilityMeters;
         const isNearStation =
             distance({ position: freightStation.gutter }) <= worldLootSettings.visibilityMeters;
         const groundItems = this.locations.filter(location => location.type === 'ground');
@@ -1047,6 +1062,9 @@ export class LocalWorldPickup {
         const gardenStatus = isRegrowth ? 'harvested' : (crop?.status ?? 'empty');
 
         return {
+            ...(supportsDryingRack && this.requiresCommit && isNearHouse
+                ? { foresterRackId: foresterRackId(this.locations) }
+                : {}),
             ...(supportsGutter && this.requiresCommit && isNearStation
                 ? { stationGutterId: stationGutterId(this.locations) }
                 : {}),

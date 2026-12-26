@@ -34,6 +34,7 @@ import {
     isWeaponId,
     type Item,
     type ItemLocation,
+    rackGeneration,
     restockPointId,
 } from '@zombi-survive/domain';
 import { placeInventoryItem, plankBundleId, startTomatoRegrowth } from '@zombi-survive/simulation';
@@ -191,8 +192,9 @@ const readKnownItem = (
     // Board IDs and complete batches are checked against the entire manifest below.
     if (kind === 'plank') return { kind, itemId };
 
-    if (kind === 'gutter') {
-        if (gutterGeneration(itemId) === null) return invalidItem();
+    if (kind === 'gutter' || kind === 'dryingRack') {
+        const generation = kind === 'gutter' ? gutterGeneration : rackGeneration;
+        if (generation(itemId) === null) return invalidItem();
 
         return { kind, itemId };
     }
@@ -383,18 +385,19 @@ export const readSavedItems = (
     const restocked: GroundItem[] = [];
     const sawnBundles = new Map<string, number>();
     let gathered = 0;
-    let hasGutter = false;
+    const uniqueParts = new Set<string>();
     const originalItems = new Map(worldLoot.map(item => [item.itemId, item]));
     for (const entry of saved as unknown[]) {
         if (!isRecord(entry) || !isRecord(entry['item'])) return invalidItem();
         const itemId = entry['item']['itemId'];
         if (typeof itemId !== 'string') return invalidItem();
-        if (entry['item']['kind'] === 'gutter') {
-            if (hasGutter) return invalidItem();
+        const itemKind = entry['item']['kind'];
+        if (itemKind === 'gutter' || itemKind === 'dryingRack') {
+            if (uniqueParts.has(itemKind)) return invalidItem();
             if ('storageId' in entry && entry['type'] !== 'storage') return invalidItem();
             if ('corpseId' in entry && entry['type'] !== 'corpse') return invalidItem();
 
-            hasGutter = true;
+            uniqueParts.add(itemKind);
             gathered++;
             continue;
         }

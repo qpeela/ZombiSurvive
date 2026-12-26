@@ -5,7 +5,6 @@ import {
     farmstead,
     fireTower,
     forestSpring,
-    freightStation,
     groceryStore,
     medicalOutpost,
     pickupSettings,
@@ -619,7 +618,10 @@ export const createVisitedMap = ({
             const entered = entrySites.find(site => {
                 if (discovered.has(site.id)) return false;
 
-                if (site.id === freightStation.id && isInside(nextPosition, site)) return true;
+                const isTowerDestination = fireTower.destinations.some(
+                    place => place.id === site.id,
+                );
+                if (isTowerDestination && isInside(nextPosition, site)) return true;
 
                 if (pointSites.some(point => point.id === site.id))
                     return site.id === nearbyPointId;

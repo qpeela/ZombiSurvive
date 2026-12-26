@@ -29,6 +29,8 @@ export {
     isPotatoProduct,
     type Item,
     type PistolItem,
+    rackGeneration,
+    rackItemId,
 } from './item.ts';
 export { restockPointId } from './loot-point.ts';
 export type {
