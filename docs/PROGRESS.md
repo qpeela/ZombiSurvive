@@ -2,7 +2,9 @@
 
 Обновлено: 26 декабря 2026 года.
 
-- T158 «Сушка урожая в дорогу» — IN_PROGRESS.
+- T158 «Сушка урожая в дорогу» — [PR #177](https://github.com/qpeela/ZombiSurvive/pull/177).
+  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/177/checks) — CI_PENDING,
+  после успеха — IN_REVIEW, после слияния в main — DONE.
   Зависимости T131, T144, T146 и T157 слиты в main (633e731, e210062,
   27d47c6, 7521e9d). Версия 0.30.0 → 0.31.0 (minor). Новая возможность
   работает в прежних мирах. Схема SQLite v41, генератор v1 и версии
