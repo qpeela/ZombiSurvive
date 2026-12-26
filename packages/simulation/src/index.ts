@@ -17,7 +17,7 @@ export {
     woundFromZombieHit,
 } from './bleeding.ts';
 export { resolveMovement } from './collisions.ts';
-export { stepBoiling, stepCooking } from './cooking.ts';
+export { stepBoiling, stepCooking, stepTomatoDrying } from './cooking.ts';
 export { expireCorpses } from './corpse-expiry.ts';
 export { getDaylightPhase } from './daylight.ts';
 export { stepChopping } from './deadwood.ts';

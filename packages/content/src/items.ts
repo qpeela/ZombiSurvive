@@ -23,6 +23,7 @@ export const itemDefinitions = Object.freeze({
     repairKit: Object.freeze({ name: 'Ремкомплект', columns: 1, rows: 1, weightGrams: 100 }),
     waterTablet: Object.freeze({ name: 'Таблетка для воды', columns: 1, rows: 1, weightGrams: 10 }),
     waterBottle: Object.freeze({ name: 'Бутылка воды', columns: 1, rows: 1, weightGrams: 100 }),
+    'dried-tomato': Object.freeze({ name: 'Сушёный томат', columns: 1, rows: 1, weightGrams: 30 }),
     tomato: Object.freeze({ name: 'Томат', columns: 1, rows: 1, weightGrams: 100 }),
     potato: Object.freeze({ name: 'Картофель', columns: 1, rows: 1, weightGrams: 200 }),
     'potato-stew': Object.freeze({

@@ -149,6 +149,7 @@ export const createWorldContext = ({
     onRepair,
     onDismantle,
     onBuildRoof,
+    onChangeRack,
 }: {
     readonly panel: HTMLElement;
     readonly title: HTMLElement;
@@ -159,6 +160,7 @@ export const createWorldContext = ({
     readonly onAction: (target: WorldContextSource) => void;
     readonly onRepair: (target: FenceRepair) => void;
     readonly onDismantle: (target: Dismantling['command']) => void;
+    readonly onChangeRack: (target: YardAction['command']) => void;
     readonly onBuildRoof: (target: RoofAssembly['command']) => void;
 }): {
     open: () => void;
@@ -181,10 +183,13 @@ export const createWorldContext = ({
     roof.type = 'button';
     roof.textContent = roofCost;
     roof.hidden = true;
+    const rack = document.createElement('button');
+    rack.type = 'button';
+    rack.hidden = true;
     const warning = document.createElement('span');
     warning.id = 'fence-noise-warning';
     warning.hidden = true;
-    secondary.after(warning, roof, dismantle);
+    secondary.after(warning, roof, rack, dismantle);
     let displayedRevision: number | undefined;
     let pressedRevision: number | undefined;
     let isConfirmingLoss = false;
@@ -229,9 +234,17 @@ export const createWorldContext = ({
             : (target.reason ?? '');
         const removal = 'dismantling' in target ? target.dismantling : undefined;
         const assembly = 'roof' in target ? target.roof : undefined;
+        const rackAction = 'rack' in target ? target.rack : undefined;
+        rack.hidden = rackAction === undefined;
+        rack.disabled = rackAction?.reason !== null;
+        if (rackAction !== undefined && rack.textContent !== rackAction.label)
+            rack.textContent = rackAction.label;
         roof.hidden = assembly === undefined;
         roof.disabled = assembly?.reason !== null;
-        displayedRevision = assembly?.command.baseRevision ?? removal?.command.baseRevision;
+        displayedRevision =
+            assembly?.command.baseRevision ??
+            rackAction?.command.baseRevision ??
+            removal?.command.baseRevision;
         dismantle.hidden = removal === undefined;
         dismantle.disabled = removal?.disabled ?? true;
         const removalLabel = isConfirmingLoss ? 'Отмена' : removal?.label;
@@ -256,7 +269,13 @@ export const createWorldContext = ({
         }
 
         const repairReason = repair === null ? 'Для починки нужна 1 доска в рюкзаке.' : '';
-        const details = [primaryReason, repairReason, assembly?.reason, removal?.reason]
+        const details = [
+            primaryReason,
+            repairReason,
+            assembly?.reason,
+            rackAction?.reason,
+            removal?.reason,
+        ]
             .filter(Boolean)
             .join(' ');
         const message = isConfirmingLoss ? 'Клубень и урожай будут потеряны.' : details;
@@ -301,7 +320,8 @@ export const createWorldContext = ({
     };
     const onPointerDown = (event: PointerEvent): void => {
         // A hit between press and release can turn a refund into a loss.
-        const isBaseWork = event.target === dismantle || event.target === roof;
+        const isBaseWork =
+            event.target === dismantle || event.target === roof || event.target === rack;
         pressedRevision = isBaseWork ? displayedRevision : undefined;
         if (event.target instanceof Node && !panel.contains(event.target)) close();
     };
@@ -331,6 +351,14 @@ export const createWorldContext = ({
         const expectedRevision = event.detail === 0 ? displayedRevision : pressedRevision;
         if (expectedRevision === undefined) return;
 
+        if (event.currentTarget === rack) {
+            if (!('rack' in target) || target.rack?.reason !== null) return;
+            if (target.rack.command.baseRevision !== expectedRevision) return;
+
+            onChangeRack(target.rack.command);
+            return;
+        }
+
         if (event.currentTarget === roof) {
             if (!('roof' in target) || target.roof?.reason !== null) return;
             if (target.roof.command.baseRevision !== expectedRevision) return;
@@ -356,6 +384,7 @@ export const createWorldContext = ({
 
         onDismantle(dismantling.command);
     };
+    rack.addEventListener('click', onBaseWork);
     roof.addEventListener('click', onBaseWork);
     dismantle.addEventListener('click', onBaseWork);
     secondary.addEventListener('click', onSecondary);
@@ -403,6 +432,8 @@ export const createWorldContext = ({
             action.removeAttribute('aria-describedby');
             climb.removeEventListener('click', onClimb);
             climb.remove();
+            rack.removeEventListener('click', onBaseWork);
+            rack.remove();
             roof.removeEventListener('click', onBaseWork);
             roof.remove();
             dismantle.removeEventListener('click', onBaseWork);

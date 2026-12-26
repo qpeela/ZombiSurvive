@@ -31,6 +31,7 @@ import {
     isCropGrowth,
     isMeleeWeaponId,
     isPotatoProduct,
+    isTomatoProduct,
     isWeaponId,
     type Item,
     type ItemLocation,
@@ -140,6 +141,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         };
     }
     if (location.type === 'yard-hearth') return { ...location, item: { ...location.item } };
+    if (location.type === 'hearth-rack') return { ...location, item: { ...location.item } };
     if (
         location.type === 'foundation' ||
         location.type === 'bed' ||
@@ -211,10 +213,10 @@ const readKnownItem = (
         return { kind, itemId };
     }
 
-    if (kind === 'apple' || kind === 'stew' || kind === 'tomato' || isPotatoProduct(kind)) {
+    if (kind === 'apple' || kind === 'stew' || isTomatoProduct(kind) || isPotatoProduct(kind)) {
         const harvestedAtWorldMs = item['harvestedAtWorldMs'];
         const source = worldLoot.get(itemId)?.kind;
-        const expectedSource = kind === 'tomato' ? 'seeds' : 'apple';
+        const expectedSource = isTomatoProduct(kind) ? 'seeds' : 'apple';
         const pointId = restockPointId(itemId);
         const isKnown = isPotatoProduct(kind) ? isPotatoSource(pointId) : source === expectedSource;
         const isTime =
@@ -342,7 +344,7 @@ const validateGarden = (locations: readonly ItemLocation[]): void => {
     for (const location of locations) {
         const { item } = location;
         if (item.itemId === garden.seeds.itemId) {
-            hasFirstFruit = item.kind === 'tomato';
+            hasFirstFruit = isTomatoProduct(item.kind);
             continue;
         }
 
@@ -355,7 +357,7 @@ const validateGarden = (locations: readonly ItemLocation[]): void => {
                 return invalidItem();
         }
 
-        if (item.kind === 'tomato') {
+        if (item.kind === 'tomato' || item.kind === 'dried-tomato') {
             // Refrigeration can move the effective harvest time forward, never backwards.
             const startMs = Number(item.itemId.split(':').at(-1));
             if (startMs >= item.harvestedAtWorldMs) return invalidItem();
@@ -514,6 +516,16 @@ export const readSavedItems = (
                 item,
                 collector: { stockMs, worldTimeMs },
             };
+        } else if (entry['type'] === 'hearth-rack') {
+            const site = baseSites.find(candidate => candidate.id === entry['siteId']);
+            if (site === undefined || item.kind !== 'dryingRack') return invalidItem();
+            if (foundationSiteId !== undefined && foundationSiteId !== site.id)
+                return invalidItem();
+            if ('playerId' in entry || 'cell' in entry || 'position' in rawItem)
+                return invalidItem();
+
+            foundationSiteId = site.id;
+            location = { type: 'hearth-rack', siteId: site.id, item };
         } else if (entry['type'] === 'yard-hearth') {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (hasHearth || site === undefined || item.kind !== 'hearthStones')
@@ -638,6 +650,7 @@ export const readSavedItems = (
                     (item.kind === 'ammo9mm' && item.quantity === 0) ||
                     ((item.kind === 'bandage' ||
                         item.kind === 'tomato' ||
+                        item.kind === 'dried-tomato' ||
                         item.kind === 'stew' ||
                         item.kind === 'apple' ||
                         item.kind === 'ration' ||
@@ -767,6 +780,8 @@ export const readSavedItems = (
     // Any number of supports may have been lost to zombies while this roof stayed installed.
     if (roofPlanks !== 0 && roofPlanks !== roofSettings.planks) return invalidItem();
     if (roofPlanks === 0 && locations.some(location => location.type === 'roof-gutter'))
+        return invalidItem();
+    if (!hasHearth && locations.some(location => location.type === 'hearth-rack'))
         return invalidItem();
     if (bedPlanks !== 0 && bedPlanks !== baseBed.planks) return invalidItem();
     const needsChest = chestPlanks > 0 || itemsInChest > 0;

@@ -4,11 +4,20 @@ import type { YardHearthCommand } from '@zombi-survive/protocol';
 import { findInventorySpace, inventoryWeightGrams } from '@zombi-survive/simulation';
 
 import { type Dismantling, dismantlingAction } from './base-site.js';
+import { rackInfo } from './salvage.js';
+
+type YardCommand = Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>;
+type RackAction = {
+    readonly label: string;
+    readonly command: YardCommand;
+    readonly reason: string | null;
+};
 
 export type YardAction = {
-    readonly kind: YardHearthCommand['type'];
+    readonly kind: Exclude<YardHearthCommand['type'], 'install-rack' | 'detach-rack'>;
     readonly id: string;
-    readonly command: Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>;
+    readonly command: YardCommand;
+    readonly rack?: RackAction | undefined;
     readonly blockedReason: string | null;
     readonly dismantling?: Dismantling | undefined;
 };
@@ -57,12 +66,35 @@ export const yardActions = ({
 
     if (yard.hearthUntilWorldMs !== null) {
         const bundle = items.find(item => item.kind === 'firewood');
+        const rackAction = (): RackAction | undefined => {
+            if (yard.rackId === undefined) return;
+
+            if (yard.rackId !== null) {
+                const itemId = yard.rackId;
+
+                return {
+                    label: 'Снять решётку',
+                    command: { type: 'detach-rack', itemId, siteId, baseRevision },
+                    reason: rackInfo.reason(items, itemId),
+                };
+            }
+
+            const rack = items.find(item => item.kind === 'dryingRack');
+            if (rack === undefined) return;
+
+            return {
+                label: 'Установить решётку',
+                command: { type: 'install-rack', itemId: rack.itemId, siteId, baseRevision },
+                reason: null,
+            };
+        };
 
         return [
             {
                 ...target('light-yard-hearth', bundle?.itemId ?? ''),
                 position: yardHearth.position,
                 label: yardHearth.name,
+                rack: rackAction(),
                 blockedReason: ignitionReason,
                 dismantling: dismantlingAction({
                     walls,

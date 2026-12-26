@@ -47,6 +47,7 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     const pileId = baseSites.find(site => site.id === siteId)?.stonePile.item.itemId;
     let stones: Yard['stones'] = 'pile';
     let hearthUntilWorldMs: number | null = null;
+    let rackId: string | null = null;
     let chestSlot: ChestSlot | undefined;
     let count = 0;
     const health: Record<string, number> = {};
@@ -54,6 +55,8 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
     let gate: BaseWalls['gate'] = null;
     for (const location of locations) {
         if (location.item.itemId === pileId) stones = stonesLocation(location);
+        if (location.type === 'hearth-rack' && location.siteId === siteId)
+            rackId = location.item.itemId;
         if (location.type === 'yard-hearth' && location.siteId === siteId)
             hearthUntilWorldMs = location.hearthUntilWorldMs;
         if (location.type === 'bed' && location.siteId === siteId) bedPlanks++;
@@ -95,7 +98,11 @@ export const installedWalls = (locations: readonly ItemLocation[]): BaseWalls | 
         ...(hasRoof && { roofRain }),
         potatoBed: deck.find(row => row.type === 'potato-bed')?.potatoBed ?? null,
         hasBed: bedPlanks === baseBed.planks,
-        yard: { hearthUntilWorldMs, stones: hearthUntilWorldMs === null ? stones : 'hearth' },
+        yard: {
+            hearthUntilWorldMs,
+            stones: hearthUntilWorldMs === null ? stones : 'hearth',
+            ...(hearthUntilWorldMs === null ? {} : { rackId }),
+        },
         chest,
         ...(damagedPlanks && { damagedPlanks }),
     };

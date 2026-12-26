@@ -157,7 +157,11 @@ test.each(baseSites)(
         const lit = changeYardHearth(ignite);
         const deadline = worldTimeMs + workshopHearth.burnDurationMs;
         const walls = installedWalls(lit);
-        expect(walls?.yard).toEqual({ hearthUntilWorldMs: deadline, stones: 'hearth' });
+        expect(walls?.yard).toEqual({
+            hearthUntilWorldMs: deadline,
+            stones: 'hearth',
+            rackId: null,
+        });
         expect(preview(lit)[0]?.dismantling?.disabled).toBe(true);
         expect(changeYardHearth({ ...ignite, locations: lit, itemId: 'workshop' })).toBe(lit);
         expect(inventoryWeightGrams(playerInventory(lit, playerId))).toBe(600);

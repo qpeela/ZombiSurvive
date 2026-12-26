@@ -45,6 +45,7 @@ export const workshopHearth = Object.freeze({
     position: Object.freeze({ xMeters: -59, yMeters: -10 }),
     burnDurationMs: 2 * 3_600_000,
     boilTicks: 40,
+    dryTomatoTicks: 40,
     cookTicks: 40,
     warmthRadiusMeters: 2,
     warmingMultiplier: 3,

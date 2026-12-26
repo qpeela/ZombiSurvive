@@ -27,6 +27,7 @@ export {
     gutterGeneration,
     gutterItemId,
     isPotatoProduct,
+    isTomatoProduct,
     type Item,
     type PistolItem,
     rackGeneration,

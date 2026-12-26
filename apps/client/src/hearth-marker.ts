@@ -11,6 +11,7 @@ export const createHearthMarker = (
     readonly stones: GameObjects.Graphics;
     readonly glow: GameObjects.Graphics;
     readonly flame: GameObjects.Graphics;
+    readonly rack: GameObjects.Graphics;
 } => {
     const radius = workshopHearth.warmthRadiusMeters * pixelsPerMeter;
     const glow = scene.add
@@ -67,6 +68,14 @@ export const createHearthMarker = (
         .fillRect(-2, -3, 5, 6)
         .fillRect(5, -18, 2, 2)
         .fillRect(-7, -14, 2, 2);
+    const rack = scene.add.graphics().setVisible(false);
+    rack.fillStyle(0x302b28).fillRect(-16, -12, 3, 18).fillRect(13, -12, 3, 18);
+    rack.fillStyle(0xe4d1ad).fillRect(-16, -12, 32, 2).fillRect(-16, -3, 32, 2);
+    for (let x = -14; x <= 14; x += 4) {
+        rack.fillStyle(0x423e37).fillRect(x, -10, 2, 7);
+        rack.fillStyle(0xcfc1a6).fillRect(x, -10, 1, 7);
+    }
+
     const label = scene.add
         .text(0, -31, workshopHearth.name, {
             fontFamily: 'monospace',
@@ -75,9 +84,11 @@ export const createHearthMarker = (
             backgroundColor: '#29221b',
         })
         .setOrigin(0.5);
-    const root = scene.add.container(0, 0, [glow, slot, stones, flame, label]).setVisible(false);
+    const root = scene.add
+        .container(0, 0, [glow, slot, stones, flame, rack, label])
+        .setVisible(false);
 
-    return { root, label, slot, stones, glow, flame };
+    return { root, label, slot, stones, glow, flame, rack };
 };
 
 export const createStoneMarker = (

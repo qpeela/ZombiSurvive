@@ -521,6 +521,7 @@ const hearthReason = (hearthUntilWorldMs: number): string | null => {
     const remaining = hearthRemainingMs({ hearthUntilWorldMs }, confirmedWorldTimeMs);
     if (remaining > 0) {
         const status = `Очаг греет ещё ${String(Math.ceil(remaining / 60_000))} мин`;
+        if (cookingItem?.kind === 'tomato') return `Сушка томата… · ${status}`;
         if (cookingItem?.kind === 'potato') return `Варится похлёбка… · ${status}`;
 
         return cookingItem?.kind === 'waterBottle' ? `Кипячение воды… · ${status}` : status;
@@ -663,6 +664,38 @@ const hearthCookingReason = ({
     if (hearthUntilWorldMs <= confirmedWorldTimeMs) return 'Разожгите очаг одной связкой дров.';
 
     return null;
+};
+
+const dryingAction = (itemId: string): InventoryContextAction | undefined => {
+    const rackId = scene.baseWalls?.yard?.rackId;
+    const revision = baseRevision;
+    if (rackId === undefined || revision === undefined) return;
+
+    const hearth = localHearth(confirmedPosition);
+    const { hearthUntilWorldMs, hearthSiteId } = hearth;
+    const reason = (): string | null => {
+        if (rackId === null) return 'Установите решётку из дома лесника на дворовый очаг через E.';
+        if (hearthSiteId === undefined) return 'Подойдите к дворовому очагу с решёткой.';
+
+        return hearthCookingReason(hearth);
+    };
+
+    return {
+        id: `dry-${String(revision)}-${String(hearthUntilWorldMs)}`,
+        label: 'Высушить томат',
+        unavailable: reason(),
+        run: () => {
+            if (lifeState !== 'alive' || rackId === null || hearthSiteId === undefined) return;
+
+            connection.dryTomato({
+                itemId,
+                rackId,
+                baseRevision: revision,
+                hearthSiteId,
+                hearthUntilWorldMs,
+            });
+        },
+    };
 };
 
 const burnerCookingReason = (): string | null => {
@@ -958,6 +991,12 @@ const getItemActions = (item: InventoryItem): readonly InventoryContextAction[] 
                 if (lifeState === 'alive') connection.useApple(itemId, `eat-${item.kind}`);
             },
         };
+        if (!isSpoiled && item.kind === 'tomato') {
+            const dry = dryingAction(itemId);
+
+            return dry === undefined ? [eat] : [eat, dry];
+        }
+
         if (!isSpoiled) return item.kind === 'apple' ? [eat, cookingAction(item)] : [eat];
 
         return [eat, discard];
@@ -1352,6 +1391,9 @@ const worldContext = createWorldContext({
     },
     onDismantle: target => {
         connection.dismantleBase(target);
+    },
+    onChangeRack: target => {
+        connection.changeYardHearth(target);
     },
     onBuildRoof: target => {
         connection.buildRoof(target);
@@ -2172,8 +2214,10 @@ const connection = createWorldConnection(
         }
         if (cookingItem?.itemId !== snapshot.cookingId) {
             cookingItem = inventoryItems.find(item => item.itemId === snapshot.cookingId);
-            cancelCooking.textContent =
-                cookingItem?.kind === 'waterBottle' ? 'Прервать кипячение' : 'Прервать готовку';
+            if (cookingItem?.kind === 'tomato') cancelCooking.textContent = 'Прервать сушку';
+            else if (cookingItem?.kind === 'waterBottle')
+                cancelCooking.textContent = 'Прервать кипячение';
+            else cancelCooking.textContent = 'Прервать готовку';
         }
 
         cancelCooking.hidden = cookingItem === undefined;

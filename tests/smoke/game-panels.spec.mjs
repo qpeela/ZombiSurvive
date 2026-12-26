@@ -110,9 +110,11 @@ test('in-game help explains inventory actions, world actions and map markers', a
         'Бой и обзор',
         'Взаимодействие',
         'Инвентарь',
+        'Сушка томатов',
         'Картофель',
         'Карта',
     ]);
+    await expect(help).toContainText('Высушить томат');
     await expect(help).toContainText('Посадить картофель');
     await expect(help).toContainText('Поставить метку');
     await expect(help).toContainText('Shift+F10');

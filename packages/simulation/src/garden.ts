@@ -1,5 +1,5 @@
 import { garden } from '@zombi-survive/content';
-import type { CropGrowth, ItemLocation } from '@zombi-survive/domain';
+import { type CropGrowth, isTomatoProduct, type ItemLocation } from '@zombi-survive/domain';
 
 import { playerInventory } from './equipment.ts';
 import { findInventorySpace } from './inventory.ts';
@@ -144,7 +144,7 @@ export const harvestTomato = ({
     for (const location of locations) {
         // Only the original packet needs a permanent record in the chunk manifest.
         const isSpent = location.type === 'consumed' || location.type === 'expired';
-        const isTomato = location.item.kind === 'tomato';
+        const isTomato = isTomatoProduct(location.item.kind);
         const isOriginal = location.item.itemId === garden.seeds.itemId;
         if (isSpent && isTomato && !isOriginal) continue;
 
