@@ -2,7 +2,9 @@
 
 Обновлено: 26 декабря 2026 года.
 
-- T159 «Путевой тайник у вышки» — IN_PROGRESS.
+- T159 «Путевой тайник у вышки» — [PR #178](https://github.com/qpeela/ZombiSurvive/pull/178).
+  До завершения [Quality](https://github.com/qpeela/ZombiSurvive/pull/178/checks) — CI_PENDING,
+  после успеха — IN_REVIEW, после слияния в main — DONE.
   Зависимости T144 и T151 слиты в main (e210062 и b691428).
   Версия 0.31.0 → 0.32.0 (minor). Новая возможность работает в прежних
   мирах. Схема SQLite v41, генератор v1 и версии протоколов сохранены.
