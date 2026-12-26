@@ -14,6 +14,7 @@ import {
     type BuildBedCommand,
     type BuildChestCommand,
     type BuildRoofCommand,
+    type BuildTowerCacheCommand,
     type BuildWallCommand,
     type ChopFirewoodCommand,
     type CookCommand,
@@ -62,6 +63,7 @@ import {
     type ShotAim,
     type StoreItemCommand,
     type TransferChestCommand,
+    type TransferTowerCacheCommand,
     type TreatWoundCommand,
     type YardHearthCommand,
     type ZombieSnapshot,
@@ -160,6 +162,12 @@ export const createWorldConnection = (
         target: Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>,
     ) => void;
     buildBed: (target: Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
+    buildTowerCache: (
+        target: Omit<BuildTowerCacheCommand, 'protocolVersion' | 'inventoryVersion'>,
+    ) => void;
+    transferTowerCacheItem: (
+        target: Omit<TransferTowerCacheCommand, 'protocolVersion' | 'inventoryVersion'>,
+    ) => void;
     buildChest: (target: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     transferChestItem: (
         target: Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>,
@@ -277,6 +285,7 @@ export const createWorldConnection = (
                     yardHearth: true,
                     potatoBed: true,
                     chest: true,
+                    towerCache: true,
                     potato: true,
                     potatoStew: true,
                 }),
@@ -736,6 +745,8 @@ export const createWorldConnection = (
             | Omit<RoofRainCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<YardHearthCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildBedCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<BuildTowerCacheCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<TransferTowerCacheCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TransferChestCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<BuildWallCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -923,6 +934,8 @@ export const createWorldConnection = (
         changePotatoBed: useInventoryItem,
         changeRoofRain: useInventoryItem,
         changeYardHearth: useInventoryItem,
+        buildTowerCache: useInventoryItem,
+        transferTowerCacheItem: useInventoryItem,
         buildChest: useInventoryItem,
         transferChestItem: useInventoryItem,
         dismantleBase: useInventoryItem,

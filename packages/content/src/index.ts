@@ -11,7 +11,7 @@ export {
 export { combatSettings } from './combat.ts';
 export { corpseSettings } from './corpses.ts';
 export { type DaylightPhase, daylightPhases, flashlightSettings } from './daylight.ts';
-export { fireTower, foresterHouse, freightStation } from './fire-tower.ts';
+export { fireTower, foresterHouse, freightStation, towerCache } from './fire-tower.ts';
 export { initialGroundItem, inventorySettings, itemDefinitions, pickupSettings } from './items.ts';
 export { ammoSettings, itemDisplayName, itemWeightGrams } from './items.ts';
 export { medicalOutpost } from './medical-outpost.ts';

@@ -4,9 +4,10 @@ import {
     fridge,
     itemDefinitions,
     supplyChest,
+    towerCache,
 } from '@zombi-survive/content';
 import type { WorkshopAction } from '@zombi-survive/domain';
-import type { BuildChestCommand } from '@zombi-survive/protocol';
+import type { BuildChestCommand, BuildTowerCacheCommand } from '@zombi-survive/protocol';
 
 import {
     type BedAction,
@@ -31,6 +32,11 @@ export type WorldContextSource =
           readonly kind: 'build-chest';
           readonly id: string;
           readonly command: Omit<BuildChestCommand, 'protocolVersion' | 'inventoryVersion'>;
+      }
+    | {
+          readonly kind: 'build-tower-cache';
+          readonly id: string;
+          readonly command: Omit<BuildTowerCacheCommand, 'protocolVersion' | 'inventoryVersion'>;
       }
     | { readonly kind: 'inspect-site'; readonly id: string; readonly site: BaseSite }
     | { readonly kind: 'read-tower-map'; readonly id: string }
@@ -92,6 +98,7 @@ const maxHealth = String(fenceSettings.maxHealth);
 const repairLabel = `Починить до ${maxHealth}/${maxHealth} · 1\u00a0доска`;
 const actionLabels = {
     ground: 'Взять',
+    'build-tower-cache': `Собрать тайник · ${String(towerCache.planks)}\u00a0доски (${String(towerCache.planks * itemDefinitions.plank.weightGrams)}\u00a0г)`,
     'read-tower-map': 'Изучить схему',
     'remove-gutter': 'Снять водосток',
     'take-drying-rack': 'Забрать решётку',
@@ -215,6 +222,7 @@ export const createWorldContext = ({
         let label = 'actionLabel' in target ? target.actionLabel : actionLabels[target.kind];
         if (isConfirmingLoss) label = 'Подтвердить потерю посадки';
         if (target.kind === 'storage' && target.id === fridge.id) label = 'Открыть холодильник';
+        if (target.kind === 'storage' && target.id === towerCache.id) label = 'Открыть тайник';
         if (target.kind === 'storage' && target.id === supplyChest.id) label = 'Открыть сундук';
         if (action.textContent !== label) action.textContent = label;
         const repair = 'repair' in target ? target.repair : undefined;

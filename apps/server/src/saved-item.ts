@@ -6,6 +6,7 @@ import {
     deadwood,
     farmstead,
     fenceSettings,
+    fireTower,
     foundation,
     fridge,
     garden,
@@ -18,6 +19,7 @@ import {
     roofSettings,
     sawmill,
     supplyChest,
+    towerCache,
     workshopCrate,
 } from '@zombi-survive/content';
 import {
@@ -38,7 +40,12 @@ import {
     rackGeneration,
     restockPointId,
 } from '@zombi-survive/domain';
-import { placeInventoryItem, plankBundleId, startTomatoRegrowth } from '@zombi-survive/simulation';
+import {
+    isTowerSupply,
+    placeInventoryItem,
+    plankBundleId,
+    startTomatoRegrowth,
+} from '@zombi-survive/simulation';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -146,6 +153,7 @@ export const copyItemLocation = (location: ItemLocation): ItemLocation => {
         location.type === 'foundation' ||
         location.type === 'bed' ||
         location.type === 'chest' ||
+        location.type === 'tower-cache' ||
         location.type === 'roof' ||
         location.type === 'wall' ||
         location.type === 'gate'
@@ -458,6 +466,8 @@ export const readSavedItems = (
     let chestPlanks = 0;
     let chestSlot: ChestSlot | undefined;
     let itemsInChest = 0;
+    let cachePlanks = 0;
+    let itemsInCache = 0;
     const wallIds = new Set<string>();
     let hasGate = false;
     let hasHearth = false;
@@ -486,7 +496,15 @@ export const readSavedItems = (
 
         const isChest = entry['type'] === 'chest';
         const isBed = entry['type'] === 'bed';
-        if (isCollector) {
+        if (entry['type'] === 'tower-cache') {
+            if (entry['siteId'] !== fireTower.id || item.kind !== 'plank') return invalidItem();
+
+            const hasOwner = 'playerId' in entry || 'storageId' in entry || 'corpseId' in entry;
+            if (hasOwner || 'cell' in entry || 'position' in rawItem) return invalidItem();
+
+            cachePlanks++;
+            location = { type: 'tower-cache', siteId: fireTower.id, item };
+        } else if (isCollector) {
             const site = baseSites.find(candidate => candidate.id === entry['siteId']);
             if (site === undefined || item.kind !== 'gutter') return invalidItem();
             if (foundationSiteId !== undefined && foundationSiteId !== site.id)
@@ -693,13 +711,20 @@ export const readSavedItems = (
 
             const isGrocery = storageId === groceryCrate.id && isGroceryStock(item.itemId);
             const inChest = storageId === supplyChest.id;
+            const inCache = storageId === towerCache.id;
+            if (inCache) {
+                itemsInCache++;
+                if (itemsInCache > towerCache.capacity || !isTowerSupply(item))
+                    return invalidItem();
+            }
+
             const isUnowned =
                 entry['playerId'] === undefined &&
                 entry['cell'] === undefined &&
                 entry['corpseId'] === undefined &&
                 rawItem['position'] === undefined;
-            if (!isUnowned || (!isWorkshop && !isGrocery && !isFridge && !inChest))
-                return invalidItem();
+            const isKnownStorage = isWorkshop || isGrocery || isFridge || inChest || inCache;
+            if (!isUnowned || !isKnownStorage) return invalidItem();
 
             if (inChest) {
                 itemsInChest++;
@@ -786,6 +811,8 @@ export const readSavedItems = (
     if (bedPlanks !== 0 && bedPlanks !== baseBed.planks) return invalidItem();
     const needsChest = chestPlanks > 0 || itemsInChest > 0;
     if (needsChest && chestPlanks !== supplyChest.planks) return invalidItem();
+    const needsCache = cachePlanks > 0 || itemsInCache > 0;
+    if (needsCache && cachePlanks !== towerCache.planks) return invalidItem();
 
     for (const [bundleId, count] of sawnBundles) {
         if (count !== sawmill.planksPerBundle || ids.has(bundleId)) return invalidItem();

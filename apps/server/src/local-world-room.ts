@@ -40,6 +40,7 @@ import {
     buildBed,
     buildChest,
     buildRoof,
+    buildTowerCache,
     builtOrRepairedSections,
     changeDoor,
     changePotatoBed,
@@ -65,6 +66,7 @@ import {
     stepFenceAttacks,
     stepWorldClock,
     transferChestItem,
+    transferTowerCacheItem,
     useApple,
     useWindow,
     windowLanding,
@@ -101,6 +103,7 @@ export class LocalWorldRoom extends Room {
     private readonly potatoBedClients = new WeakSet<Client>();
     private readonly yardClients = new WeakSet<Client>();
     private readonly plankClients = new WeakSet<Client>();
+    private readonly towerCacheClients = new WeakSet<Client>();
     private readonly chestClients = new WeakSet<Client>();
     private readonly potatoClients = new WeakSet<Client>();
     private readonly potatoStewClients = new WeakSet<Client>();
@@ -342,6 +345,7 @@ export class LocalWorldRoom extends Room {
                     supportsYardHearth: this.yardClients.has(client),
                     supportsPlanks,
                     supportsChest: this.chestClients.has(client),
+                    supportsTowerCache: this.towerCacheClients.has(client),
                     supportsPotato,
                     supportsPotatoStew: this.potatoStewClients.has(client),
                     chunks: movement.loadedChunks(),
@@ -473,6 +477,9 @@ export class LocalWorldRoom extends Room {
             'lay-foundation',
             'build-roof',
             'build-bed',
+            'build-tower-cache',
+            'store-in-cache',
+            'take-from-cache',
             'build-chest',
             'store-in-chest',
             'take-from-chest',
@@ -526,6 +533,12 @@ export class LocalWorldRoom extends Room {
                         value.sectionId === 'hearth');
                 if (usesYard && !this.yardClients.has(client)) return;
 
+                const usesCache =
+                    command === 'build-tower-cache' ||
+                    command === 'store-in-cache' ||
+                    command === 'take-from-cache';
+                if (usesCache && !this.towerCacheClients.has(client)) return;
+
                 const usesChest =
                     command === 'build-chest' ||
                     command === 'store-in-chest' ||
@@ -536,6 +549,7 @@ export class LocalWorldRoom extends Room {
                 if (usesChest && !this.chestClients.has(client)) return;
 
                 const needsPlanks =
+                    usesCache ||
                     usesChest ||
                     usesYard ||
                     usesPotatoBed ||
@@ -944,6 +958,13 @@ export class LocalWorldRoom extends Room {
                         case 'build-bed':
                             locations = buildBed({ ...command, player, locations });
                             break;
+                        case 'build-tower-cache':
+                            locations = buildTowerCache({ ...command, player, locations });
+                            break;
+                        case 'store-in-cache':
+                        case 'take-from-cache':
+                            locations = transferTowerCacheItem({ ...command, player, locations });
+                            break;
                         case 'build-chest':
                             locations = buildChest({ ...command, player, locations });
                             break;
@@ -1337,6 +1358,8 @@ export class LocalWorldRoom extends Room {
             if ('yardHearth' in options && options.yardHearth === true)
                 this.yardClients.add(client);
             if ('planks' in options && options.planks === true) this.plankClients.add(client);
+            if ('towerCache' in options && options.towerCache === true)
+                this.towerCacheClients.add(client);
             if ('chest' in options && options.chest === true) this.chestClients.add(client);
             if ('potato' in options && options.potato === true) this.potatoClients.add(client);
             if ('potatoStew' in options && options.potatoStew === true)

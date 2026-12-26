@@ -80,6 +80,13 @@ export type BuildRoofCommand = Omit<LayFoundationCommand, 'type' | 'baseRevision
 export type BuildBedCommand = Omit<BuildRoofCommand, 'type'> & {
     readonly type: 'build-bed';
 };
+export type BuildTowerCacheCommand = Omit<BuildRoofCommand, 'type'> & {
+    readonly type: 'build-tower-cache';
+};
+export type TransferTowerCacheCommand = Omit<DiscardPlankCommand, 'type'> & {
+    readonly type: 'store-in-cache' | 'take-from-cache';
+    readonly siteId: string;
+};
 export type BuildChestCommand = Omit<BuildRoofCommand, 'type'> & {
     readonly type: 'build-chest';
     readonly slot: ChestSlot;
@@ -235,6 +242,8 @@ export type PickupSnapshot = {
     readonly foresterRackId?: string | null;
     /** Only the live, committed crossing emits ringing. Restored worlds report tripped. */
     readonly stationAlarm?: 'armed' | 'ringing' | 'tripped';
+    /** Only sent at the vacant spot by a host that supports trail supplies. */
+    readonly canBuildTowerCache?: true;
     readonly hasSawmill?: true;
     /** Absent on legacy hosts, null while both sites are available. */
     readonly foundationSiteId?: string | null;
@@ -473,6 +482,20 @@ export const isBuildBedCommand = (value: unknown): value is BuildBedCommand =>
     value['type'] === 'build-bed' &&
     value['baseRevision'] !== undefined &&
     hasBoardPair(value);
+
+export const isBuildTowerCacheCommand = (value: unknown): value is BuildTowerCacheCommand =>
+    isRecord(value) &&
+    value['type'] === 'build-tower-cache' &&
+    value['baseRevision'] !== undefined &&
+    hasBoardPair(value);
+
+export const isTransferTowerCacheCommand = (value: unknown): value is TransferTowerCacheCommand =>
+    isRecord(value) &&
+    (value['type'] === 'store-in-cache' || value['type'] === 'take-from-cache') &&
+    hasBaseCommandVersion(value) &&
+    value['baseRevision'] !== undefined &&
+    isId(value['siteId']) &&
+    isId(value['itemId']);
 
 export const isBuildChestCommand = (value: unknown): value is BuildChestCommand =>
     isRecord(value) &&
@@ -879,6 +902,12 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     if (isTapRunning !== undefined && typeof isTapRunning !== 'boolean') return false;
 
     const storage = value['storage'];
+    if (
+        'canBuildTowerCache' in value &&
+        (value['canBuildTowerCache'] !== true || storage !== undefined)
+    )
+        return false;
+
     if (storage !== undefined) {
         if (!isRecord(storage) || !isId(storage['storageId'])) return false;
         const cutoff = storage['powerCutoffMs'];

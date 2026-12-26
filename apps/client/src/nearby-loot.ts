@@ -7,6 +7,7 @@ import {
     pickupSettings,
     storageName,
     supplyChest,
+    towerCache,
     workshopCrate,
 } from '@zombi-survive/content';
 import type {
@@ -117,6 +118,8 @@ const createRow = (): LootRow => {
     return { element, name, button, reason };
 };
 
+const storageContainers = [fridge, supplyChest, towerCache, workshopCrate];
+
 const createGroup = (source: GroupSource): LootGroup => {
     const element = document.createElement('section');
     element.className = 'loot-group';
@@ -133,6 +136,8 @@ const createGroup = (source: GroupSource): LootGroup => {
     const empty = document.createElement('p');
     empty.textContent = isCorpse ? 'В теле ничего нет.' : 'Ящик пуст.';
     if (source.id === fridge.id) empty.textContent = 'Холодильник пуст.';
+    if (source.id === towerCache.id)
+        empty.textContent = 'Тайник пуст. Откройте в рюкзаке меню еды или полной бутылки.';
     if (source.id === supplyChest.id)
         empty.textContent = 'Сундук пуст. Чтобы положить вещь, откройте её меню в рюкзаке.';
     element.append(heading, empty);
@@ -336,13 +341,13 @@ export const createNearbyLoot = ({
                 group.empty.hidden = !isEmpty;
                 if (group.capacity !== null) {
                     const isFridge = source.id === fridge.id;
-                    const isChest = source.id === supplyChest.id;
-                    const crate = isChest ? supplyChest : workshopCrate;
-                    const capacity = isFridge ? fridge.capacity : crate.capacity;
+                    const crate =
+                        storageContainers.find(store => store.id === source.id) ?? workshopCrate;
+                    const { capacity } = crate;
                     const isPowered = state.worldTimeMs < (source.powerCutoffMs ?? Infinity);
                     const status = isPowered ? 'Охлаждение · ' : 'Нет питания · ';
                     const prefix = isFridge ? status : '';
-                    group.capacity.hidden = isEmpty && !isFridge && !isChest;
+                    group.capacity.hidden = isEmpty && crate.id === workshopCrate.id;
                     setText(
                         group.capacity,
                         `${prefix}Занято ${String(source.items.length)} из ${String(capacity)}`,
