@@ -1,13 +1,18 @@
 import { baseSites, burner, workshopHearth } from '@zombi-survive/content';
 import type { WorkshopState, WorldChunk, WorldPosition } from '@zombi-survive/domain';
-import type { BoilWaterCommand, CookCommand, MovementSnapshot } from '@zombi-survive/protocol';
-import { stepBoiling, stepCooking } from '@zombi-survive/simulation';
+import type {
+    BoilWaterCommand,
+    CookCommand,
+    DryTomatoCommand,
+    MovementSnapshot,
+} from '@zombi-survive/protocol';
+import { stepBoiling, stepCooking, stepTomatoDrying } from '@zombi-survive/simulation';
 
 import { canReachSource, type LocalWorldPickup } from './local-world-pickup.ts';
 
 type Cooking = {
     readonly sessionId: string;
-    readonly command: CookCommand | BoilWaterCommand;
+    readonly command: CookCommand | BoilWaterCommand | DryTomatoCommand;
     readonly origin: WorldPosition;
     ticks: number;
 };
@@ -84,10 +89,17 @@ export class LocalWorldCooking {
             workshop,
             worldTimeMs,
         };
-        const result =
-            command.type === 'boil-water'
-                ? stepBoiling({ ...command, ...input })
-                : stepCooking({ ...command, ...input });
+        const advance = () => {
+            switch (command.type) {
+                case 'boil-water':
+                    return stepBoiling({ ...command, ...input });
+                case 'dry-tomato':
+                    return stepTomatoDrying({ ...command, ...input });
+                case 'cook-stew':
+                    return stepCooking({ ...command, ...input });
+            }
+        };
+        const result = advance();
         if (result?.locations === input.locations) return workshop;
 
         this.active = null;

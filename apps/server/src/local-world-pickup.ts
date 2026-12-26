@@ -445,6 +445,8 @@ export class LocalWorldPickup {
                 command.type === 'gather-stones' ||
                 command.type === 'build-hearth' ||
                 command.type === 'light-yard-hearth' ||
+                command.type === 'install-rack' ||
+                command.type === 'detach-rack' ||
                 command.type === 'build-chest' ||
                 command.type === 'store-in-chest' ||
                 command.type === 'take-from-chest' ||
@@ -849,6 +851,7 @@ export class LocalWorldPickup {
                 location.type === 'potato-bed' ||
                 location.type === 'roof-gutter' ||
                 location.type === 'yard-hearth' ||
+                location.type === 'hearth-rack' ||
                 location.type === 'bed' ||
                 location.type === 'chest' ||
                 location.type === 'roof' ||
@@ -984,6 +987,7 @@ export class LocalWorldPickup {
     snapshot(
         movement: MovementSnapshot,
         {
+            supportsDriedTomato = true,
             supportsDryingRack = true,
             supportsGutter = true,
             supportsFirewood = true,
@@ -994,6 +998,7 @@ export class LocalWorldPickup {
             supportsPotatoStew = true,
             chunks = [],
         }: {
+            supportsDriedTomato?: boolean;
             supportsDryingRack?: boolean;
             supportsGutter?: boolean;
             supportsFirewood?: boolean;
@@ -1007,6 +1012,7 @@ export class LocalWorldPickup {
     ): PickupSnapshot {
         // Older clients reject the entire inventory on an unknown item kind.
         const locations =
+            supportsDriedTomato &&
             supportsDryingRack &&
             supportsGutter &&
             supportsYardHearth &&
@@ -1016,6 +1022,7 @@ export class LocalWorldPickup {
             supportsPotatoStew
                 ? this.locations
                 : this.locations.filter(({ item }) => {
+                      if (item.kind === 'dried-tomato') return supportsDriedTomato;
                       if (item.kind === 'dryingRack') return supportsDryingRack;
                       if (item.kind === 'gutter') return supportsGutter;
                       if (item.kind === 'firewood') return supportsFirewood;

@@ -204,10 +204,11 @@ export const foodSpoilsAtWorldMs = (
     worldTimeMs: number,
     powerCutoffMs?: number,
 ): number => {
-    const shelfLifeMs =
-        item.kind === 'potato' ? hungerSettings.potatoShelfLifeMs : hungerSettings.appleShelfLifeMs;
+    const harvestMs = effectiveHarvestMs(item, worldTimeMs, powerCutoffMs);
+    if (item.kind === 'potato') return harvestMs + hungerSettings.potatoShelfLifeMs;
+    if (item.kind === 'dried-tomato') return harvestMs + hungerSettings.driedTomatoShelfLifeMs;
 
-    return effectiveHarvestMs(item, worldTimeMs, powerCutoffMs) + shelfLifeMs;
+    return harvestMs + hungerSettings.appleShelfLifeMs;
 };
 
 export const isFoodSpoiled = (
@@ -226,7 +227,8 @@ export const useApple = ({
 }: ConsumeSupply & {
     readonly worldTimeMs: number;
     readonly kind:
-        `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato' | 'potato-stew'}` | 'discard-potato';
+        | `${'eat' | 'discard'}-${'apple' | 'stew' | 'tomato' | 'dried-tomato' | 'potato-stew'}`
+        | 'discard-potato';
 }): Consumption => {
     const apple = locations.find(location => location.item.itemId === itemId);
     if (apple?.type !== 'container' || apple.playerId !== playerId) return { needs, locations };

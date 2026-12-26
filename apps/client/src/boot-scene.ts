@@ -559,7 +559,10 @@ export class BootScene extends Scene {
             );
             yardMarker.slot.setVisible(isSlot);
             yardMarker.stones.setVisible(!isSlot);
-            yardMarker.label.setText(isSlot ? 'Место очага' : site.yardHearth.name);
+            const hasRack = typeof yard.rackId === 'string';
+            const name = hasRack ? 'Очаг с решёткой' : site.yardHearth.name;
+            yardMarker.rack.setVisible(hasRack);
+            yardMarker.label.setText(isSlot ? 'Место очага' : name);
             const state = showFire(yardMarker, position, isLit);
             yardState = isSlot ? 'slot' : state;
         }

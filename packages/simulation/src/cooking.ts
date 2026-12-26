@@ -26,6 +26,39 @@ const isSameFire = ({
     return hearth?.siteId === hearthSiteId && hearth.hearthUntilWorldMs === hearthUntilWorldMs;
 };
 
+export const stepTomatoDrying = (
+    input: Kitchen & {
+        readonly playerId: string;
+        readonly itemId: string;
+        readonly rackId: string;
+        readonly hearthSiteId: string;
+        readonly hearthUntilWorldMs: number;
+        readonly ticks: number;
+        readonly worldTimeMs: number;
+    },
+): Kitchen | null => {
+    const { workshop, locations, playerId, itemId, worldTimeMs } = input;
+    if (!isSameFire(input)) return null;
+
+    const rack = locations.find(location => location.type === 'hearth-rack');
+    if (rack?.siteId !== input.hearthSiteId || rack.item.itemId !== input.rackId) return null;
+
+    const fruit = locations.find(location => location.item.itemId === itemId);
+    if (fruit?.type !== 'container' || fruit.playerId !== playerId) return null;
+
+    const { item } = fruit;
+    if (item.kind !== 'tomato' || isFoodSpoiled(item, worldTimeMs)) return null;
+    if (input.ticks < workshopHearth.dryTomatoTicks) return { workshop, locations };
+
+    // The lighter fruit keeps its cell and effective harvest time, including prior cooling.
+    return {
+        workshop,
+        locations: locations.map(location =>
+            location === fruit ? { ...fruit, item: { ...item, kind: 'dried-tomato' } } : location,
+        ),
+    };
+};
+
 export const stepBoiling = (
     input: CookingSource & {
         readonly playerId: string;

@@ -35,6 +35,7 @@ export type AppleItem = {
     readonly chilledAtWorldMs?: number;
 };
 export type TomatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'tomato' };
+export type DriedTomatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'dried-tomato' };
 export type PotatoItem = Omit<AppleItem, 'kind'> & { readonly kind: 'potato' };
 export type PotatoStewItem = Omit<AppleItem, 'kind'> & { readonly kind: 'potato-stew' };
 export type StewItem = Omit<AppleItem, 'kind'> & { readonly kind: 'stew' };
@@ -54,6 +55,7 @@ export type Item =
     | SeedsItem
     | ClubItem
     | TomatoItem
+    | DriedTomatoItem
     | PotatoItem
     | PotatoStewItem
     | StewItem
@@ -86,6 +88,11 @@ const partIdentity = (prefix: string) => {
 export const { itemId: gutterItemId, generation: gutterGeneration } =
     partIdentity('station-gutter:');
 export const { itemId: rackItemId, generation: rackGeneration } = partIdentity('forester-rack:');
+
+export const isTomatoProduct = (
+    kind: unknown,
+): kind is TomatoItem['kind'] | DriedTomatoItem['kind'] =>
+    kind === 'tomato' || kind === 'dried-tomato';
 
 /** Both forms retain the harvested tuber's identity and row timer. */
 export const isPotatoProduct = (

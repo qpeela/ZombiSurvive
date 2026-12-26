@@ -7,6 +7,7 @@ import {
     type InventoryItem,
     isChestSlot,
     isPotatoProduct,
+    isTomatoProduct,
     isWeaponId,
     type Item,
     type PotatoBedAction,
@@ -99,7 +100,8 @@ export type PotatoBedCommand = Omit<DiscardPlankCommand, 'type' | 'itemId'> & {
     readonly action: PotatoBedAction;
 };
 export type YardHearthCommand = Omit<DiscardPlankCommand, 'type'> & {
-    readonly type: 'gather-stones' | 'build-hearth' | 'light-yard-hearth';
+    readonly type:
+        'gather-stones' | 'build-hearth' | 'light-yard-hearth' | 'install-rack' | 'detach-rack';
     readonly siteId: string;
 };
 export type LightHearthCommand = Omit<UseBandageCommand, 'type'> & {
@@ -110,6 +112,13 @@ export type BoilWaterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'boil-water';
     readonly revision: number;
     readonly hearthSiteId?: string;
+    readonly hearthUntilWorldMs: number;
+    readonly sequence: number;
+};
+export type DryTomatoCommand = Omit<DiscardPlankCommand, 'type'> & {
+    readonly type: 'dry-tomato';
+    readonly rackId: string;
+    readonly hearthSiteId: string;
     readonly hearthUntilWorldMs: number;
     readonly sequence: number;
 };
@@ -162,6 +171,8 @@ export const perishableFoodActions = [
     'discard-apple',
     'eat-tomato',
     'discard-tomato',
+    'eat-dried-tomato',
+    'discard-dried-tomato',
     'discard-potato',
     'eat-potato-stew',
     'discard-potato-stew',
@@ -277,7 +288,7 @@ const isItem = (value: unknown): value is Item => {
     if (
         value['kind'] === 'apple' ||
         value['kind'] === 'stew' ||
-        value['kind'] === 'tomato' ||
+        isTomatoProduct(value['kind']) ||
         isPotatoProduct(value['kind'])
     ) {
         const harvested = value['harvestedAtWorldMs'];
@@ -511,7 +522,9 @@ export const isYardHearthCommand = (value: unknown): value is YardHearthCommand 
     isRecord(value) &&
     (value['type'] === 'gather-stones' ||
         value['type'] === 'build-hearth' ||
-        value['type'] === 'light-yard-hearth') &&
+        value['type'] === 'light-yard-hearth' ||
+        ((value['type'] === 'install-rack' || value['type'] === 'detach-rack') &&
+            rackGeneration(value['itemId']) !== null)) &&
     hasBaseCommandVersion(value) &&
     value['baseRevision'] !== undefined &&
     isId(value['siteId']) &&
@@ -533,6 +546,19 @@ export const isBoilWaterCommand = (value: unknown): value is BoilWaterCommand =>
     isId(value['itemId']) &&
     isNonNegativeInteger(value['revision']) &&
     (value['hearthSiteId'] === undefined || isId(value['hearthSiteId'])) &&
+    isNonNegativeInteger(value['hearthUntilWorldMs']) &&
+    value['hearthUntilWorldMs'] > 0 &&
+    isNonNegativeInteger(value['sequence']) &&
+    value['sequence'] > 0;
+
+export const isDryTomatoCommand = (value: unknown): value is DryTomatoCommand =>
+    isRecord(value) &&
+    value['type'] === 'dry-tomato' &&
+    hasBaseCommandVersion(value) &&
+    value['baseRevision'] !== undefined &&
+    isId(value['itemId']) &&
+    rackGeneration(value['rackId']) !== null &&
+    isId(value['hearthSiteId']) &&
     isNonNegativeInteger(value['hearthUntilWorldMs']) &&
     value['hearthUntilWorldMs'] > 0 &&
     isNonNegativeInteger(value['sequence']) &&

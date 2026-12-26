@@ -19,6 +19,7 @@ import {
     type CookCommand,
     type DiscardPlankCommand,
     type DismantleBaseCommand,
+    type DryTomatoCommand,
     type FillBottleCommand,
     type FirearmSnapshot,
     firearmVersion,
@@ -170,6 +171,12 @@ export const createWorldConnection = (
     repairFence: (target: Omit<RepairFenceCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     changeGate: (target: Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>) => void;
     lightHearth: (target: Pick<LightHearthCommand, 'itemId' | 'revision'>) => void;
+    dryTomato: (
+        target: Pick<
+            DryTomatoCommand,
+            'itemId' | 'rackId' | 'baseRevision' | 'hearthUntilWorldMs' | 'hearthSiteId'
+        >,
+    ) => void;
     cook: (
         target: Pick<
             CookCommand,
@@ -264,6 +271,7 @@ export const createWorldConnection = (
                 client.joinById<unknown>(localWorldRoomId, {
                     gutter: true,
                     dryingRack: true,
+                    tomatoDrying: true,
                     firewood: true,
                     planks: true,
                     yardHearth: true,
@@ -736,6 +744,7 @@ export const createWorldConnection = (
             | Omit<DiscardPlankCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<GateCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<LightHearthCommand, 'protocolVersion' | 'inventoryVersion'>
+            | Omit<DryTomatoCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<CookCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<RepairClubCommand, 'protocolVersion' | 'inventoryVersion'>
             | Omit<TreatWoundCommand, 'protocolVersion' | 'inventoryVersion'>
@@ -922,6 +931,9 @@ export const createWorldConnection = (
         },
         lightHearth: target => {
             useInventoryItem({ type: 'light-hearth', ...target });
+        },
+        dryTomato: target => {
+            useInventoryItem({ type: 'dry-tomato', ...target, sequence: ++cookingSequence });
         },
         cook: target => {
             useInventoryItem({ type: 'cook-stew', ...target, sequence: ++cookingSequence });

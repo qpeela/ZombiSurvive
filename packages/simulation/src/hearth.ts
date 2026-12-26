@@ -114,7 +114,8 @@ export const changeYardHearth = ({
     locations,
     worldTimeMs,
 }: Omit<Fuel, 'playerId'> & {
-    readonly type: 'gather-stones' | 'build-hearth' | 'light-yard-hearth';
+    readonly type:
+        'gather-stones' | 'build-hearth' | 'light-yard-hearth' | 'install-rack' | 'detach-rack';
     readonly siteId: string;
     readonly player: PlayerMovementState;
 }): readonly ItemLocation[] => {
@@ -129,6 +130,34 @@ export const changeYardHearth = ({
     if (distanceBetween(position, source.position) > pickupSettings.rangeMeters) return locations;
 
     const { yard } = walls;
+    if (type === 'install-rack' || type === 'detach-rack') {
+        if (yard.hearthUntilWorldMs === null) return locations;
+
+        const rack = locations.find(location => location.item.kind === 'dryingRack');
+        if (rack?.item.itemId !== itemId) return locations;
+
+        if (type === 'install-rack') {
+            if (rack.type !== 'container' || rack.playerId !== playerId) return locations;
+
+            const { item } = rack;
+            if (item.kind !== 'dryingRack') return locations;
+
+            return locations.map(location =>
+                location === rack ? { type: 'hearth-rack', siteId, item } : location,
+            );
+        }
+
+        if (rack.type !== 'hearth-rack' || rack.siteId !== siteId) return locations;
+
+        const { item } = rack;
+        const cell = findInventorySpace({ items: playerInventory(locations, playerId), item });
+        if (cell === null) return locations;
+
+        return locations.map(location =>
+            location === rack ? { type: 'container', playerId, item, cell } : location,
+        );
+    }
+
     if (type === 'light-yard-hearth') {
         if (yard.hearthUntilWorldMs === null || yard.hearthUntilWorldMs > worldTimeMs)
             return locations;

@@ -21,6 +21,7 @@ import {
     isChopFirewoodCommand,
     isCookCommand,
     isCurrentLifeCommand,
+    isDryTomatoCommand,
     isRepairClubCommand,
     isRespawnCommand,
     isRestCommand,
@@ -93,6 +94,7 @@ export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
+    private readonly dryingClients = new WeakSet<Client>();
     private readonly rackClients = new WeakSet<Client>();
     private readonly gutterClients = new WeakSet<Client>();
     private readonly firewoodClients = new WeakSet<Client>();
@@ -333,6 +335,7 @@ export class LocalWorldRoom extends Room {
 
             return {
                 ...this.pickup.snapshot(snapshot, {
+                    supportsDriedTomato: this.dryingClients.has(client),
                     supportsDryingRack: this.rackClients.has(client),
                     supportsGutter: this.gutterClients.has(client),
                     supportsFirewood,
@@ -413,11 +416,20 @@ export class LocalWorldRoom extends Room {
                 origin: { ...movement.soloPosition() },
             });
         });
-        for (const type of ['cook-stew', 'boil-water']) {
+        for (const type of ['cook-stew', 'boil-water', 'dry-tomato']) {
             this.onMessage<unknown>(type, (client, value) => {
                 if (options.soloStore === undefined || client.auth !== soloPlayerId) return;
                 if (!isCurrentLifeCommand(value, lifeRevision)) return;
-                if (!isCookCommand(value) && !isBoilWaterCommand(value)) return;
+                if (
+                    !isCookCommand(value) &&
+                    !isBoilWaterCommand(value) &&
+                    !isDryTomatoCommand(value)
+                )
+                    return;
+                if (value.type === 'dry-tomato') {
+                    if (!this.dryingClients.has(client) || value.baseRevision !== baseRevision)
+                        return;
+                }
                 if (value.type !== type) return;
                 if (value.hearthSiteId !== undefined && !this.yardClients.has(client)) return;
 
@@ -454,6 +466,8 @@ export class LocalWorldRoom extends Room {
             'gather-stones',
             'build-hearth',
             'light-yard-hearth',
+            'install-rack',
+            'detach-rack',
             'potato-bed',
             'roof-rain',
             'lay-foundation',
@@ -497,7 +511,13 @@ export class LocalWorldRoom extends Room {
                         value.sectionId === 'potato-bed');
                 if (usesPotatoBed && !this.potatoBedClients.has(client)) return;
 
+                const changesRack = command === 'install-rack' || command === 'detach-rack';
+                const usesDriedTomato =
+                    command === 'eat-dried-tomato' || command === 'discard-dried-tomato';
+                if ((changesRack || usesDriedTomato) && !this.dryingClients.has(client)) return;
+
                 const usesYard =
+                    changesRack ||
                     command === 'gather-stones' ||
                     command === 'build-hearth' ||
                     command === 'light-yard-hearth' ||
@@ -912,6 +932,8 @@ export class LocalWorldRoom extends Room {
                         case 'gather-stones':
                         case 'build-hearth':
                         case 'light-yard-hearth':
+                        case 'install-rack':
+                        case 'detach-rack':
                             locations = changeYardHearth({
                                 ...command,
                                 player,
@@ -1302,6 +1324,8 @@ export class LocalWorldRoom extends Room {
             this.offlineVulnerabilityTicks = 0;
         }
         if (typeof options === 'object' && options !== null) {
+            if ('tomatoDrying' in options && options.tomatoDrying === true)
+                this.dryingClients.add(client);
             if ('dryingRack' in options && options.dryingRack === true)
                 this.rackClients.add(client);
             if ('gutter' in options && options.gutter === true) this.gutterClients.add(client);

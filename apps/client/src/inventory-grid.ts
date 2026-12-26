@@ -7,7 +7,12 @@ import {
     itemDisplayName,
     itemWeightGrams,
 } from '@zombi-survive/content';
-import { type InventoryCell, type InventoryItem, isPotatoProduct } from '@zombi-survive/domain';
+import {
+    type InventoryCell,
+    type InventoryItem,
+    isPotatoProduct,
+    isTomatoProduct,
+} from '@zombi-survive/domain';
 import {
     foodSpoilsAtWorldMs,
     inventoryWeightGrams,
@@ -28,7 +33,7 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
 
     if (item.kind === 'dryingRack')
         details.push(
-            'Для сушки свежих томатов над огнём. Крепится на дворовый очаг. Установка пока недоступна.',
+            'Для сушки свежих томатов над огнём. Установите на дворовый очаг через E, затем откройте меню томата.',
         );
 
     if (item.kind === 'club') {
@@ -37,8 +42,10 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
     }
     if ('harvestedAtWorldMs' in item) {
         const isSpoiled = isFoodSpoiled(item, worldTimeMs);
+        const isPotato = isPotatoProduct(item.kind);
+
         details.push(isSpoiled ? 'Испорчено' : 'Свежее');
-        if (!isSpoiled && isPotatoProduct(item.kind)) {
+        if (!isSpoiled && isPotato) {
             if (item.kind === 'potato') {
                 const hours = hungerSettings.potatoShelfLifeMs / 3_600_000;
                 details.push(`Хранится ${String(hours)} ч`);
@@ -47,7 +54,10 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
                 const hours = (stewReliefMs * growthDivisor) / 3_600_000;
                 details.push(`Утоляет голод на ${String(hours)} ч`);
             }
+        }
 
+        const showDeadline = isPotato || isTomatoProduct(item.kind);
+        if (!isSpoiled && showDeadline) {
             const deadline = foodSpoilsAtWorldMs(item, worldTimeMs);
             details.push(`Испортится · ${formatWorldTime(deadline)}`);
         }
@@ -237,7 +247,8 @@ export const createInventoryGrid = ({
             const definition = itemDefinitions[item.kind];
             const footprint = document.createElement('span');
             footprint.className = 'inventory-item';
-            footprint.textContent = itemDisplayName(item);
+            footprint.textContent =
+                item.kind === 'dried-tomato' ? 'Суш. томат' : itemDisplayName(item);
             footprint.setAttribute('aria-hidden', 'true');
             footprint.style.gridColumn = `${String(item.cell.column + 1)} / span ${String(definition.columns)}`;
             footprint.style.gridRow = `${String(item.cell.row + 1)} / span ${String(definition.rows)}`;

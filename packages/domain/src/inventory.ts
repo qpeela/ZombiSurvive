@@ -3,6 +3,7 @@ import type {
     AmmoStack,
     AppleItem,
     BandageItem,
+    DriedTomatoItem,
     FirewoodItem,
     GroundItem,
     Item,
@@ -45,6 +46,11 @@ export type ItemLocation =
           readonly siteId: string;
           readonly item: Extract<Item, { kind: 'gutter' }>;
           readonly collector: RainCollector;
+      }
+    | {
+          readonly type: 'hearth-rack';
+          readonly siteId: string;
+          readonly item: Extract<Item, { kind: 'dryingRack' }>;
       }
     | {
           readonly type: 'yard-hearth';
@@ -100,6 +106,7 @@ export type ItemLocation =
               | AmmoStack
               | AppleItem
               | TomatoItem
+              | DriedTomatoItem
               | PotatoItem
               | PotatoStewItem
               | StewItem

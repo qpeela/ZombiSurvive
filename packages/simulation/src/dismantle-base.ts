@@ -20,7 +20,7 @@ import { canReachChestSlot } from './supply-chest.ts';
 import { distanceBetween } from './zombie-navigation.ts';
 
 type DismantlingPlan =
-    | { readonly refund: 0 | 1; readonly blocked: 'roof' | 'burning' }
+    | { readonly refund: 0 | 1; readonly blocked: 'roof' | 'burning' | 'rack' }
     | { readonly refund: 0; readonly blocked: null }
     | {
           readonly refund: 1;
@@ -62,6 +62,7 @@ export const planDismantling = ({
     if (sectionId === 'hearth') {
         const deadline = walls.yard?.hearthUntilWorldMs;
         if (deadline === undefined || deadline === null || worldTimeMs === undefined) return null;
+        if (typeof walls.yard?.rackId === 'string') return { refund: 0, blocked: 'rack' };
         if (deadline > worldTimeMs) return { refund: 0, blocked: 'burning' };
 
         return { refund: 0, blocked: null };

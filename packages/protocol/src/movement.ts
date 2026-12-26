@@ -7,7 +7,7 @@ import type {
     WorldId,
     WorldPosition,
 } from '@zombi-survive/domain';
-import { isChestSlot, isCropGrowth, isWorkshopState } from '@zombi-survive/domain';
+import { isChestSlot, isCropGrowth, isWorkshopState, rackGeneration } from '@zombi-survive/domain';
 
 export const protocolVersion = 5;
 export const maxWorldPlayers = 8;
@@ -248,6 +248,11 @@ export const isMovementSnapshot = (value: unknown): value is MovementSnapshot =>
             if (!isRecord(yard)) return false;
             const deadline = yard['hearthUntilWorldMs'];
             if (deadline !== null && !isTick(deadline)) return false;
+
+            const rackId = yard['rackId'];
+            if (rackId !== undefined && deadline === null) return false;
+            if (rackId !== undefined && rackId !== null && rackGeneration(rackId) === null)
+                return false;
 
             const stones = yard['stones'];
             const isSource =

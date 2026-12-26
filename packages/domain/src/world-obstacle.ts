@@ -17,6 +17,8 @@ export type BaseWalls = {
     /** Absent on older hosts. Null means an empty fire pit, zero an unlit installation. */
     readonly yard?: {
         readonly hearthUntilWorldMs: number | null;
+        /** Absent without a hearth or on older hosts. Null means the rack can be fitted. */
+        readonly rackId?: string | null;
         readonly stones: 'pile' | 'pack' | 'chest' | 'crate' | 'corpse' | 'hearth';
     };
     /** Absent on older hosts. A null value offers both sites on this deck. */

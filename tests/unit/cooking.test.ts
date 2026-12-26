@@ -390,6 +390,31 @@ test('both recipes require the exact site and unexpired ignition even with a hot
 
 describe.each([
     {
+        action: {
+            type: 'dry-tomato',
+            itemId: 'tomato',
+            rackId: 'forester-rack:1',
+            hearthSiteId: mill.id,
+            hearthUntilWorldMs: boil.hearthUntilWorldMs,
+            baseRevision: 0,
+            sequence: 1,
+            protocolVersion,
+            inventoryVersion,
+        } as const,
+        site: mill.yardHearth,
+        ingredients: [
+            { ...fruit, item: { kind: 'tomato', itemId: 'tomato', harvestedAtWorldMs: 0 } },
+            {
+                type: 'hearth-rack',
+                siteId: mill.id,
+                item: { kind: 'dryingRack', itemId: 'forester-rack:1' },
+            },
+            yardHearth(boil.hearthUntilWorldMs),
+        ] as const,
+        kitchen: workshop,
+        ticks: workshopHearth.dryTomatoTicks,
+    },
+    {
         action: { ...stewCommand, hearthSiteId: mill.id },
         site: mill.yardHearth,
         ingredients: [...batch.locations, yardHearth(stewCommand.hearthUntilWorldMs)],
