@@ -35,6 +35,7 @@ export {
     buildBed,
     buildChest,
     buildRoof,
+    buildTowerCache,
     buildWall,
     changeGate,
     isFootprintOccupied,
@@ -102,7 +103,12 @@ export { findRespawnPosition } from './respawn.ts';
 export { changeRoofRain, checkpointRoofRain, roofRainStockAt } from './roof-rain.ts';
 export { foresterRackId, removeGutter, stationGutterId, takeDryingRack } from './salvage.ts';
 export { plankBundleId, sawFirewood } from './sawmill.ts';
-export { chestPosition, transferChestItem } from './supply-chest.ts';
+export {
+    chestPosition,
+    isTowerSupply,
+    transferChestItem,
+    transferTowerCacheItem,
+} from './supply-chest.ts';
 export { getVisibilityRanges, isPositionVisible, isWithinFlashlightAngle } from './visibility.ts';
 export {
     fillBottle,

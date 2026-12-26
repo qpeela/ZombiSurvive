@@ -1,4 +1,4 @@
-import { baseSites, fireTower, pickupSettings } from '@zombi-survive/content';
+import { baseSites, fireTower, pickupSettings, towerCache } from '@zombi-survive/content';
 import type { WorldPosition } from '@zombi-survive/domain';
 import { isPositionVisible, resolveMovement } from '@zombi-survive/simulation';
 import { generateChunkLoot, loadWorldChunks } from '@zombi-survive/worldgen';
@@ -42,10 +42,11 @@ test.each([
     }
 });
 
-test('all boards and the foot of the tower leave existing drops accessible', () => {
+test('signs, the tower and its cache leave existing drops accessible', () => {
     const positions = [
         ...signs,
         fireTower.position,
+        towerCache.position,
         ...fireTower.destinations.map(site => site.position),
     ];
     const chunks = loadWorldChunks({ positions, previousChunks: [] });

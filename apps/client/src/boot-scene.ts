@@ -11,6 +11,7 @@ import {
     garden,
     itemDisplayName,
     sawmill,
+    towerCache,
     workshopHearth,
     type WorldWeather,
 } from '@zombi-survive/content';
@@ -116,6 +117,7 @@ export class BootScene extends Scene {
     stationGutterId: PickupSnapshot['stationGutterId'];
     foresterRackId: PickupSnapshot['foresterRackId'];
     hasSawmill = false;
+    canBuildTowerCache = false;
     foundationSiteId: PickupSnapshot['foundationSiteId'];
     baseWalls: BaseWalls | undefined;
     previewSite: BaseSite | undefined;
@@ -756,7 +758,20 @@ export class BootScene extends Scene {
     private updateFireTower(): void {
         if (this.towerMarkers === null) return;
 
-        const { tower, signs } = this.towerMarkers;
+        const { tower, cache, signs } = this.towerMarkers;
+        const isBuilt = this.storage?.storageId === towerCache.id;
+        const isVisible = (this.canBuildTowerCache || isBuilt) && this.canSee(towerCache.position);
+        cache.root.setVisible(isVisible);
+        if (isVisible && this.player !== null) {
+            const isNorth = this.player.position.yMeters <= towerCache.position.yMeters;
+
+            cache.box.setVisible(isBuilt);
+            cache.site.setVisible(!isBuilt);
+            cache.label
+                .setText(isBuilt ? 'Тайник · E' : 'Собрать тайник · E')
+                .setPosition(isBuilt ? 0 : 28, isNorth ? 36 : -56);
+        }
+
         const { dataset } = this.game.canvas;
         tower.setVisible(this.canSee(fireTower.position));
         const visibility = String(tower.visible);

@@ -13,6 +13,7 @@ import {
     rainBarrel,
     sawmill,
     supplyChest,
+    towerCache,
     workshopCrate,
     workshopHearth,
     workshopTap,
@@ -35,6 +36,7 @@ import {
     type BuildBedCommand,
     type BuildChestCommand,
     type BuildRoofCommand,
+    type BuildTowerCacheCommand,
     type BuildWallCommand,
     type CraftBandageCommand,
     type DiscardPlankCommand,
@@ -50,6 +52,7 @@ import {
     isBuildBedCommand,
     isBuildChestCommand,
     isBuildRoofCommand,
+    isBuildTowerCacheCommand,
     isBuildWallCommand,
     isCraftBandageCommand,
     isDiscardPlankCommand,
@@ -73,6 +76,7 @@ import {
     isStoreItemCommand,
     isTakeDryingRackCommand,
     isTransferChestCommand,
+    isTransferTowerCacheCommand,
     isUseBandageCommand,
     isYardHearthCommand,
     type LayFoundationCommand,
@@ -92,6 +96,7 @@ import {
     type StoreItemCommand,
     type TakeDryingRackCommand,
     type TransferChestCommand,
+    type TransferTowerCacheCommand,
     type UseBandageCommand,
     type YardHearthCommand,
 } from '@zombi-survive/protocol';
@@ -219,7 +224,9 @@ type BaseWork = {
         | RoofRainCommand
         | YardHearthCommand
         | BuildChestCommand
-        | TransferChestCommand;
+        | TransferChestCommand
+        | BuildTowerCacheCommand
+        | TransferTowerCacheCommand;
 };
 
 type UseItem = (input: {
@@ -341,6 +348,8 @@ export class LocalWorldPickup {
             isPotatoBedCommand(value) ||
             isRoofRainCommand(value) ||
             isYardHearthCommand(value) ||
+            isBuildTowerCacheCommand(value) ||
+            isTransferTowerCacheCommand(value) ||
             isBuildChestCommand(value) ||
             isTransferChestCommand(value) ||
             isBuildWallCommand(value) ||
@@ -447,6 +456,9 @@ export class LocalWorldPickup {
                 command.type === 'light-yard-hearth' ||
                 command.type === 'install-rack' ||
                 command.type === 'detach-rack' ||
+                command.type === 'build-tower-cache' ||
+                command.type === 'store-in-cache' ||
+                command.type === 'take-from-cache' ||
                 command.type === 'build-chest' ||
                 command.type === 'store-in-chest' ||
                 command.type === 'take-from-chest' ||
@@ -854,6 +866,7 @@ export class LocalWorldPickup {
                 location.type === 'hearth-rack' ||
                 location.type === 'bed' ||
                 location.type === 'chest' ||
+                location.type === 'tower-cache' ||
                 location.type === 'roof' ||
                 location.type === 'wall' ||
                 location.type === 'gate' ||
@@ -936,12 +949,19 @@ export class LocalWorldPickup {
         return { foundationSiteId: null };
     }
 
-    private visibleStorage(
-        snapshot: MovementSnapshot,
-        locations: readonly ItemLocation[],
-        previousChunks: readonly WorldChunk[],
-        supportsChest: boolean,
-    ): StorageLoot | undefined {
+    private visibleStorage({
+        snapshot,
+        locations,
+        previousChunks,
+        supportsChest,
+        hasTowerCache,
+    }: {
+        readonly snapshot: MovementSnapshot;
+        readonly locations: readonly ItemLocation[];
+        readonly previousChunks: readonly WorldChunk[];
+        readonly supportsChest: boolean;
+        readonly hasTowerCache: boolean;
+    }): StorageLoot | undefined {
         const position = snapshot.player.position;
         const walls = this.committedWalls;
         const chest =
@@ -953,10 +973,11 @@ export class LocalWorldPickup {
             worldLootSettings.visibilityMeters;
 
         // The visibility radii of these landmarks cannot overlap.
-        const crate =
-            chest !== undefined && inView(chest)
-                ? { storageId: supplyChest.id, position: chest }
-                : crates.find(candidate => inView(candidate.position));
+        let crate: { storageId: string; position: WorldPosition; stockId?: string } | undefined;
+        if (hasTowerCache) crate = { storageId: towerCache.id, position: towerCache.position };
+        else if (chest !== undefined && inView(chest))
+            crate = { storageId: supplyChest.id, position: chest };
+        else crate = crates.find(candidate => inView(candidate.position));
         if (crate === undefined) return;
         if ('stockId' in crate && !isRegistered(locations, crate.stockId)) return;
 
@@ -994,6 +1015,7 @@ export class LocalWorldPickup {
             supportsYardHearth = true,
             supportsPlanks = true,
             supportsChest = true,
+            supportsTowerCache = true,
             supportsPotato = true,
             supportsPotatoStew = true,
             chunks = [],
@@ -1005,6 +1027,7 @@ export class LocalWorldPickup {
             supportsYardHearth?: boolean;
             supportsPlanks?: boolean;
             supportsChest?: boolean;
+            supportsTowerCache?: boolean;
             supportsPotato?: boolean;
             supportsPotatoStew?: boolean;
             chunks?: readonly WorldChunk[];
@@ -1059,7 +1082,20 @@ export class LocalWorldPickup {
             .filter(location => distance(location.item) <= worldLootSettings.visibilityMeters)
             .sort((first, second) => distance(first.item) - distance(second.item))[0];
         const playerId = movement.player.playerId;
-        const storage = this.visibleStorage(movement, locations, chunks, supportsChest);
+        const isNearCache =
+            supportsPlanks &&
+            supportsTowerCache &&
+            this.requiresCommit &&
+            distance(towerCache) <= worldLootSettings.visibilityMeters;
+        const hasTowerCache =
+            isNearCache && this.locations.some(location => location.type === 'tower-cache');
+        const storage = this.visibleStorage({
+            snapshot: movement,
+            locations,
+            previousChunks: chunks,
+            supportsChest,
+            hasTowerCache,
+        });
         const crop =
             distance(garden) <= worldLootSettings.visibilityMeters
                 ? gardenCrop(this.locations, movement.worldTimeMs ?? 0)
@@ -1069,6 +1105,7 @@ export class LocalWorldPickup {
         const gardenStatus = isRegrowth ? 'harvested' : (crop?.status ?? 'empty');
 
         return {
+            ...(isNearCache && !hasTowerCache ? { canBuildTowerCache: true } : {}),
             ...(supportsDryingRack && this.requiresCommit && isNearHouse
                 ? { foresterRackId: foresterRackId(this.locations) }
                 : {}),

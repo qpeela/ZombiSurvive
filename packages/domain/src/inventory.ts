@@ -59,6 +59,11 @@ export type ItemLocation =
           readonly hearthUntilWorldMs: number;
       }
     | {
+          readonly type: 'tower-cache';
+          readonly siteId: string;
+          readonly item: Plank;
+      }
+    | {
           readonly type: 'bed';
           readonly siteId: string;
           readonly item: Plank;

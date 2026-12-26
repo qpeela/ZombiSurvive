@@ -5,6 +5,7 @@ import {
     foundation,
     roofSettings,
     supplyChest,
+    towerCache,
 } from '@zombi-survive/content';
 import type {
     BaseWalls,
@@ -25,7 +26,7 @@ import {
     shelteredFloor,
 } from './base-walls.ts';
 import { canReachPickupPosition } from './pickup.ts';
-import { canReachChestSlot } from './supply-chest.ts';
+import { canReachChestSlot, canReachTowerCache } from './supply-chest.ts';
 import { overlapsObstacle, worldObstacles } from './workshop.ts';
 
 type Surroundings = {
@@ -206,9 +207,15 @@ type BoardInstallation = {
 };
 
 type BoardPart =
-    | { readonly type: 'foundation' | 'roof' | 'bed' }
+    | { readonly type: 'foundation' | 'roof' | 'bed' | 'tower-cache' }
     | { readonly type: 'chest'; readonly slot: ChestSlot };
-const boardSettings = { foundation, roof: roofSettings, chest: supplyChest, bed: baseBed };
+const boardSettings = {
+    foundation,
+    roof: roofSettings,
+    chest: supplyChest,
+    bed: baseBed,
+    'tower-cache': towerCache,
+};
 
 /** The installed boards are the world record. A second command sees the first one's result. */
 const installBoards = ({
@@ -254,6 +261,23 @@ type DeckInstallation = {
     readonly player: PlayerMovementState;
     readonly siteId: string;
     readonly plankIds: readonly string[];
+};
+
+export const buildTowerCache = ({
+    locations,
+    player,
+    siteId,
+    plankIds,
+}: DeckInstallation): readonly ItemLocation[] => {
+    if (!canReachTowerCache(siteId, player.position)) return locations;
+
+    return installBoards({
+        part: { type: 'tower-cache' },
+        siteId,
+        playerId: player.playerId,
+        locations,
+        plankIds,
+    });
 };
 
 export const buildBed = ({

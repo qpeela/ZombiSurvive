@@ -91,6 +91,14 @@ export const foresterHouse = Object.freeze({
     rack: Object.freeze({ xMeters: -320, yMeters: 198 }),
 });
 
+export const towerCache = Object.freeze({
+    id: 'tower-cache',
+    name: 'Путевой тайник',
+    position: Object.freeze({ xMeters: position.xMeters + 5, yMeters: position.yMeters }),
+    planks: 2,
+    capacity: 2,
+});
+
 export const fireTower = Object.freeze({
     id: 'fire-tower',
     name: 'Пожарная вышка',

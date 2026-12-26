@@ -24,6 +24,7 @@ import {
     sleepingBag,
     storageName,
     supplyChest,
+    towerCache,
     workbench,
     workshopBench,
     workshopCrate,
@@ -51,6 +52,7 @@ import type {
     PickupSnapshot,
     StorageLoot,
     TransferChestCommand,
+    TransferTowerCacheCommand,
 } from '@zombi-survive/protocol';
 import {
     barricadeAction,
@@ -61,6 +63,7 @@ import {
     getWorldWeather,
     hearthRemainingMs,
     isFoodSpoiled,
+    isTowerSupply,
     isWarmedByHearth,
     nearbyWallSections,
     nearbyYardFire,
@@ -1026,6 +1029,8 @@ const storageReason = (crate: StorageLoot): string | null => {
         return crate.items.length >= fridge.capacity ? 'Холодильник заполнен.' : null;
     if (crate.storageId === supplyChest.id)
         return crate.items.length >= supplyChest.capacity ? 'Сундук заполнен.' : null;
+    if (crate.storageId === towerCache.id)
+        return crate.items.length >= towerCache.capacity ? 'Тайник заполнен.' : null;
     if (crate.items.length >= workshopCrate.capacity) return 'Ящик заполнен.';
 
     return null;
@@ -1042,10 +1047,31 @@ const transferChestItem = (type: TransferChestCommand['type'], itemId: string): 
         baseRevision,
     });
 };
+const transferTowerCacheItem = (type: TransferTowerCacheCommand['type'], itemId: string): void => {
+    if (baseRevision === undefined || lifeState !== 'alive') return;
+
+    connection.transferTowerCacheItem({ type, itemId, siteId: fireTower.id, baseRevision });
+};
 const getContextActions = (item: InventoryItem): readonly InventoryContextAction[] => {
     const actions = getItemActions(item);
     const crate = storage;
     if (crate === null || !scene.canSee(crate.position)) return actions;
+    if (crate.storageId === towerCache.id) {
+        if (!isTowerSupply(item)) return actions;
+
+        return [
+            ...actions,
+            {
+                id: 'store',
+                label: 'Положить в тайник',
+                unavailable: storageReason(crate),
+                run: () => {
+                    transferTowerCacheItem('store-in-cache', item.itemId);
+                },
+            },
+        ];
+    }
+
     const isFridge = crate.storageId === fridge.id;
     const isChest = crate.storageId === supplyChest.id;
     if (!isFridge && !isChest && crate.storageId !== workshopCrate.id) return actions;
@@ -1184,11 +1210,16 @@ let storage: StorageLoot | null = null;
 const canReachLoot = (from: WorldPosition, to: WorldPosition): boolean =>
     scene.canReachLoot(from, to);
 const pickUp = (itemId: string): void => {
-    const inChest =
-        storage?.storageId === supplyChest.id && storage.items.some(item => item.itemId === itemId);
-    if (inChest) {
-        transferChestItem('take-from-chest', itemId);
-        return;
+    if (storage !== null && storage.items.some(item => item.itemId === itemId)) {
+        if (storage.storageId === towerCache.id) {
+            transferTowerCacheItem('take-from-cache', itemId);
+            return;
+        }
+
+        if (storage.storageId === supplyChest.id) {
+            transferChestItem('take-from-chest', itemId);
+            return;
+        }
     }
 
     if (lifeState === 'alive') connection.pickUp(itemId);
@@ -1420,6 +1451,26 @@ const worldContext = createWorldContext({
             label: 'Схема окрестностей',
             item: null,
         });
+        if (scene.canBuildTowerCache && baseRevision !== undefined) {
+            const plankIds = carriedPlanks()
+                .slice(0, towerCache.planks)
+                .map(board => board.itemId);
+
+            targets.push({
+                kind: 'build-tower-cache',
+                id: `${towerCache.id}:${String(baseRevision)}:${plankIds.join(',')}`,
+                command: {
+                    type: 'build-tower-cache',
+                    siteId: fireTower.id,
+                    plankIds,
+                    baseRevision,
+                },
+                position: towerCache.position,
+                label: `${towerCache.name} · ${String(towerCache.capacity)} места для еды и воды`,
+                item: null,
+            });
+        }
+
         if (typeof scene.stationGutterId === 'string') {
             targets.push({
                 kind: 'remove-gutter',
@@ -1750,6 +1801,9 @@ const worldContext = createWorldContext({
                 source.kind === 'light-yard-hearth'
             ) {
                 reason = source.blockedReason;
+            } else if (source.kind === 'build-tower-cache') {
+                if (source.command.plankIds.length < towerCache.planks)
+                    reason = `Для тайника нужны ${String(towerCache.planks)} доски в рюкзаке.`;
             } else if (source.kind === 'build-chest') {
                 if (source.command.plankIds.length < supplyChest.planks)
                     reason = `Для сундука нужны ${String(supplyChest.planks)} доски в рюкзаке.`;
@@ -1821,6 +1875,7 @@ const worldContext = createWorldContext({
         else if (kind === 'take-drying-rack') connection.takeDryingRack(id);
         else if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
+        else if (kind === 'build-tower-cache') connection.buildTowerCache(source.command);
         else if (kind === 'build-chest') connection.buildChest(source.command);
         else if (
             kind === 'gather-stones' ||
@@ -2095,6 +2150,7 @@ const connection = createWorldConnection(
         pile = undefined;
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
+        scene.canBuildTowerCache = false;
         scene.stationGutterId = undefined;
         scene.foresterRackId = undefined;
         scene.setStationAlarm(undefined);
@@ -2164,6 +2220,7 @@ const connection = createWorldConnection(
         inventory.textContent = `Контейнер: предметов ${String(snapshot.items.length)}`;
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
+        scene.canBuildTowerCache = snapshot.canBuildTowerCache === true;
         scene.stationGutterId = snapshot.stationGutterId;
         scene.foresterRackId = snapshot.foresterRackId;
         scene.setStationAlarm(snapshot.stationAlarm);
