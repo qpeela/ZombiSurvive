@@ -4,7 +4,7 @@ import type { RoofRainCommand } from '@zombi-survive/protocol';
 import { hasRoofSupports, placeInventoryItem, roofRainStockAt } from '@zombi-survive/simulation';
 import type { GameObjects, Scene } from 'phaser';
 
-import { gutterReason } from './freight-station.js';
+import { gutterInfo } from './salvage.js';
 
 type Command = Omit<RoofRainCommand, 'protocolVersion' | 'inventoryVersion'>;
 export type RoofRainTarget = {
@@ -80,7 +80,7 @@ export const roofRainTarget = ({
             actionLabel: drainRemainder
                 ? 'Слить остаток и снять водосток'
                 : 'Снять пустой водосток',
-            blockedReason: gutterReason(items, ''),
+            blockedReason: gutterInfo.reason(items, ''),
             command: { ...command, action: { kind: 'detach', drainRemainder } },
         };
     }

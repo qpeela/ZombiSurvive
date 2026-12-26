@@ -7,6 +7,7 @@ import {
     clubMaxDurability,
     deadwood,
     fireTower,
+    foresterHouse,
     forestSpring,
     foundation,
     freightStation,
@@ -86,7 +87,6 @@ import { BootScene } from './boot-scene';
 import { createCharacterHud } from './character-hud';
 import { createControlPanels } from './control-panels';
 import { createEquipmentHud } from './equipment-hud';
-import { gutterLabel, gutterReason } from './freight-station';
 import { createFullscreenControls } from './fullscreen';
 import { createHealthPanel } from './health-panel';
 import { createInterfaceScale } from './interface-scale';
@@ -107,6 +107,7 @@ import { potatoBedTarget } from './potato-bed';
 import { potatoHarvestReason, readPotatoRows } from './potato-field';
 import { createRestHud } from './rest-hud';
 import { roofRainTarget } from './roof-rain';
+import { gutterInfo, rackInfo } from './salvage';
 import { createVisitedMap } from './visited-map';
 import { formatWorldTime } from './world-clock';
 import { createWorldConnection } from './world-connection';
@@ -1382,7 +1383,17 @@ const worldContext = createWorldContext({
                 kind: 'remove-gutter',
                 id: scene.stationGutterId,
                 position: freightStation.gutter,
-                label: gutterLabel,
+                label: gutterInfo.label,
+                item: null,
+            });
+        }
+
+        if (typeof scene.foresterRackId === 'string') {
+            targets.push({
+                kind: 'take-drying-rack',
+                id: scene.foresterRackId,
+                position: foresterHouse.rack,
+                label: rackInfo.label,
                 item: null,
             });
         }
@@ -1670,7 +1681,9 @@ const worldContext = createWorldContext({
                     canReachLoot,
                 );
             } else if (source.kind === 'remove-gutter') {
-                reason = gutterReason(inventoryItems, source.id);
+                reason = gutterInfo.reason(inventoryItems, source.id);
+            } else if (source.kind === 'take-drying-rack') {
+                reason = rackInfo.reason(inventoryItems, source.id);
             } else if (source.kind === 'read-tower-map') {
                 if (!scene.canReadTowerMap()) reason = 'Направьте фонарь (L) на схему у вышки.';
             } else if (source.kind === 'harvest-potato') {
@@ -1763,6 +1776,7 @@ const worldContext = createWorldContext({
         }
 
         if (kind === 'remove-gutter') connection.removeGutter(id);
+        else if (kind === 'take-drying-rack') connection.takeDryingRack(id);
         else if (kind === 'ground') lootDrag.request(id);
         else if (kind === 'corpse' || kind === 'storage') nearbyUi.focusGroup({ kind, id });
         else if (kind === 'build-chest') connection.buildChest(source.command);
@@ -2040,6 +2054,7 @@ const connection = createWorldConnection(
         scene.deadwoodReadyAtWorldMs = undefined;
         deadwoodLabel.hidden = true;
         scene.stationGutterId = undefined;
+        scene.foresterRackId = undefined;
         scene.setStationAlarm(undefined);
         stationCans.pause();
         scene.hasSawmill = false;
@@ -2108,6 +2123,7 @@ const connection = createWorldConnection(
         inventoryItems = snapshot.items;
         pile = snapshot.deadwood;
         scene.stationGutterId = snapshot.stationGutterId;
+        scene.foresterRackId = snapshot.foresterRackId;
         scene.setStationAlarm(snapshot.stationAlarm);
         if (snapshot.stationAlarm === 'armed' && stationCans.preload === 'none')
             stationCans.preload = 'auto';

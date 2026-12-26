@@ -2,6 +2,7 @@ import {
     burner,
     farmstead,
     fireTower,
+    foresterHouse,
     forestSpring,
     freightStation,
     fridge,
@@ -33,6 +34,7 @@ import { loadWorldChunks } from '@zombi-survive/worldgen';
 import type { GameObjects, Scene } from 'phaser';
 
 import { drawForestTrail } from './forest-spring.js';
+import { drawForesterHouse } from './forester-house.js';
 import { drawFreightStation } from './freight-station.js';
 import { drawLandmarkFloor } from './landmark-floor.js';
 
@@ -43,6 +45,7 @@ const forestTrails = [
     fireTower.fromSawmill,
     fireTower.fromFarmstead,
     fireTower.approach,
+    [foresterHouse.fork, foresterHouse.clearing],
 ];
 const chunkId = (chunk: WorldChunk): string => `${String(chunk.chunkX)},${String(chunk.chunkY)}`;
 const chunkMetadata = (chunk: WorldChunk) => ({
@@ -236,6 +239,10 @@ export class WorldTerrain {
         for (const trail of forestTrails) {
             drawForestTrail({ graphics, chunk, pixelsPerMeter, trail });
         }
+
+        const isHouseChunk =
+            chunk.chunkX === foresterHouse.chunkX && chunk.chunkY === foresterHouse.chunkY;
+        if (isHouseChunk) drawForesterHouse(graphics, pixelsPerMeter);
 
         const isStationChunk =
             chunk.chunkX === freightStation.chunkX && chunk.chunkY === freightStation.chunkY;

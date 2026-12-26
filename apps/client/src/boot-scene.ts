@@ -5,6 +5,7 @@ import {
     deadwood,
     farmstead,
     fireTower,
+    foresterHouse,
     forestSpring,
     freightStation,
     garden,
@@ -45,6 +46,7 @@ import { CharacterVisual } from './character-visual';
 import { createDeadwoodMarker } from './deadwood-marker';
 import { createFireTowerMarkers } from './fire-tower';
 import { createSpringMarker } from './forest-spring';
+import { createForesterMarkers } from './forester-house';
 import { createStationMarkers } from './freight-station';
 import { createHearthMarker, createStoneMarker } from './hearth-marker';
 import { drawHeldWeapon, heldWeaponGrip } from './held-weapon';
@@ -107,10 +109,12 @@ export class BootScene extends Scene {
     private deadwoodMarker: ReturnType<typeof createDeadwoodMarker> | null = null;
     private sawmillMarker: ReturnType<typeof createSawmillMarker> | null = null;
     private towerMarkers: ReturnType<typeof createFireTowerMarkers> | null = null;
+    private foresterMarkers: ReturnType<typeof createForesterMarkers> | null = null;
     private stationMarkers: ReturnType<typeof createStationMarkers> | null = null;
     private stationAlarm: PickupSnapshot['stationAlarm'];
     private ringCaptionUntilMs = 0;
     stationGutterId: PickupSnapshot['stationGutterId'];
+    foresterRackId: PickupSnapshot['foresterRackId'];
     hasSawmill = false;
     foundationSiteId: PickupSnapshot['foundationSiteId'];
     baseWalls: BaseWalls | undefined;
@@ -151,6 +155,7 @@ export class BootScene extends Scene {
         this.terrain = new WorldTerrain(this);
         this.towerMarkers = createFireTowerMarkers(this, pixelsPerMeter);
         this.stationMarkers = createStationMarkers(this, pixelsPerMeter);
+        this.foresterMarkers = createForesterMarkers(this, pixelsPerMeter);
         this.siteMarker = createBaseSiteMarker(this, pixelsPerMeter);
         this.tomatoMarker = createTomatoMarker(this);
         this.tomatoMarker.root.setPosition(
@@ -301,6 +306,8 @@ export class BootScene extends Scene {
             this.sawmillMarker = null;
             this.towerMarkers = null;
             this.stationMarkers = null;
+            this.foresterMarkers = null;
+            delete this.game.canvas.dataset['foresterRack'];
             delete this.game.canvas.dataset['stationGutter'];
             delete this.game.canvas.dataset['stationAlarm'];
             delete this.game.canvas.dataset['towerSign'];
@@ -820,9 +827,34 @@ export class BootScene extends Scene {
         if (dataset['stationGutter'] !== visibleState) dataset['stationGutter'] = visibleState;
     }
 
+    private updateForesterHouse(): void {
+        if (this.foresterMarkers === null) return;
+
+        const { clearing, canopy, hooks, grate, label } = this.foresterMarkers;
+        const isNearby = this.foresterRackId !== undefined;
+        const requiresFlashlight = this.daylightPhase === 'night';
+        clearing.setVisible(
+            isNearby && this.canSee(foresterHouse.clearing, { requiresFlashlight }),
+        );
+        canopy.setVisible(isNearby && this.canSee(foresterHouse.woodpile, { requiresFlashlight }));
+
+        const isVisible = isNearby && this.canSee(foresterHouse.rack);
+        const isAvailable = typeof this.foresterRackId === 'string';
+        hooks.setVisible(isVisible);
+        grate.setVisible(isAvailable);
+        label.setVisible(isVisible);
+        if (isVisible) label.setText(isAvailable ? 'Решётка · E' : 'Пустые крюки');
+
+        const { dataset } = this.game.canvas;
+        const state = isAvailable ? 'available' : 'empty';
+        const visibleState = isVisible ? state : '';
+        if (dataset['foresterRack'] !== visibleState) dataset['foresterRack'] = visibleState;
+    }
+
     private updateVisibility(): void {
         this.updateFireTower();
         this.updateStation();
+        this.updateForesterHouse();
         this.updateHearth();
         this.updatePotatoRows();
         this.updatePotatoBed();
@@ -1261,19 +1293,23 @@ export class BootScene extends Scene {
             weather: this.weather,
             obstacles: this.terrain?.obstacles ?? [],
         });
-        const floor = this.weather === 'rain' ? shelteredFloor(this.baseWalls) : undefined;
+        const roofs: BaseSite['floor'][] = [];
+        if (this.weather === 'rain') {
+            const home = shelteredFloor(this.baseWalls);
+            if (home !== undefined) roofs.push(home);
+            if (this.foresterRackId !== undefined)
+                roofs.push(foresterHouse.floor, foresterHouse.canopy);
+        }
+
         this.weatherVisual?.draw({
             weather: this.weather,
             worldTimeMs: this.worldTimeMs,
-            roof:
-                floor === undefined
-                    ? undefined
-                    : {
-                          left: 480 + floor.minXMeters * pixelsPerMeter - camera.scrollX,
-                          top: 270 + floor.minYMeters * pixelsPerMeter - camera.scrollY,
-                          width: floor.widthMeters * pixelsPerMeter,
-                          height: floor.heightMeters * pixelsPerMeter,
-                      },
+            roofs: roofs.map(floor => ({
+                left: 480 + floor.minXMeters * pixelsPerMeter - camera.scrollX,
+                top: 270 + floor.minYMeters * pixelsPerMeter - camera.scrollY,
+                width: floor.widthMeters * pixelsPerMeter,
+                height: floor.heightMeters * pixelsPerMeter,
+            })),
         });
         this.updateWeapon(deltaMs);
         this.updateCharacters(deltaMs);

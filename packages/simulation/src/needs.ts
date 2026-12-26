@@ -1,7 +1,9 @@
 import {
+    type BaseSite,
     coldSettings,
     type DaylightPhase,
     fatigueSettings,
+    foresterHouse,
     fridge,
     hungerSettings,
     thirstSettings,
@@ -60,16 +62,20 @@ export const advanceWetness = ({
         xMeters >= workshopCanopy.minXMeters && xMeters <= workshopCanopy.maxXMeters;
     const isInsideCanopyY =
         yMeters >= workshopCanopy.minYMeters && yMeters <= workshopCanopy.maxYMeters;
-    const floor = shelteredFloor(baseWalls);
-    const isInsideRoofX =
-        floor !== undefined &&
-        xMeters >= floor.minXMeters &&
-        xMeters <= floor.minXMeters + floor.widthMeters;
-    const isInsideRoofY =
-        floor !== undefined &&
-        yMeters >= floor.minYMeters &&
-        yMeters <= floor.minYMeters + floor.heightMeters;
-    const isSheltered = (isInsideCanopyX && isInsideCanopyY) || (isInsideRoofX && isInsideRoofY);
+    const underRoof = (floor: BaseSite['floor']): boolean => {
+        const insideX =
+            xMeters >= floor.minXMeters && xMeters <= floor.minXMeters + floor.widthMeters;
+        const insideY =
+            yMeters >= floor.minYMeters && yMeters <= floor.minYMeters + floor.heightMeters;
+
+        return insideX && insideY;
+    };
+    const home = shelteredFloor(baseWalls);
+    const isSheltered =
+        (isInsideCanopyX && isInsideCanopyY) ||
+        underRoof(foresterHouse.canopy) ||
+        underRoof(foresterHouse.floor) ||
+        (home !== undefined && underRoof(home));
     if (isSheltered)
         return Math.max(0, wetnessMs - elapsedWorldMs * wetnessSettings.shelteredDryingMultiplier);
 

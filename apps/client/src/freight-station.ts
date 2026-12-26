@@ -1,21 +1,6 @@
-import { freightStation, inventorySettings, itemDefinitions } from '@zombi-survive/content';
-import type { InventoryItem, WorldPosition } from '@zombi-survive/domain';
-import { findInventorySpace, inventoryWeightGrams } from '@zombi-survive/simulation';
+import { freightStation } from '@zombi-survive/content';
+import type { WorldPosition } from '@zombi-survive/domain';
 import type { GameObjects, Scene } from 'phaser';
-
-const { columns, rows, weightGrams } = itemDefinitions.gutter;
-const size = `${String(columns)} × ${String(rows)}`;
-export const gutterLabel = `Водосток · ${String(weightGrams)} г · ${size}`;
-
-export const gutterReason = (items: readonly InventoryItem[], itemId: string): string | null => {
-    const freeGrams = inventorySettings.maxWeightGrams - inventoryWeightGrams(items);
-    if (freeGrams < weightGrams)
-        return `Перегруз. Освободите ещё ${String(weightGrams - freeGrams)} г в рюкзаке.`;
-
-    const cell = findInventorySpace({ items, item: { kind: 'gutter', itemId } });
-
-    return cell === null ? `Освободите место ${size} в одном ряду.` : null;
-};
 
 /** The platform and ballast are walkable. Leave the v1 wall between the two openings. */
 export const drawFreightStation = (

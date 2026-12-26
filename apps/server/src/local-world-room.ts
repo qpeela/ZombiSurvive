@@ -93,6 +93,7 @@ export class LocalWorldRoom extends Room {
     private readonly reload = new LocalWorldReload();
     private readonly cooking = new LocalWorldCooking();
     private readonly chopping = new LocalWorldChopping();
+    private readonly rackClients = new WeakSet<Client>();
     private readonly gutterClients = new WeakSet<Client>();
     private readonly firewoodClients = new WeakSet<Client>();
     private readonly potatoBedClients = new WeakSet<Client>();
@@ -332,6 +333,7 @@ export class LocalWorldRoom extends Room {
 
             return {
                 ...this.pickup.snapshot(snapshot, {
+                    supportsDryingRack: this.rackClients.has(client),
                     supportsGutter: this.gutterClients.has(client),
                     supportsFirewood,
                     supportsYardHearth: this.yardClients.has(client),
@@ -468,6 +470,7 @@ export class LocalWorldRoom extends Room {
             'open-gate',
             'close-gate',
             'remove-gutter',
+            'take-drying-rack',
             'saw-firewood',
             'craft-bandage',
         ]) {
@@ -481,6 +484,8 @@ export class LocalWorldRoom extends Room {
                     value.type !== command
                 )
                     return;
+
+                if (command === 'take-drying-rack' && !this.rackClients.has(client)) return;
 
                 const usesGutter = command === 'remove-gutter' || command === 'roof-rain';
                 if (usesGutter && !this.gutterClients.has(client)) return;
@@ -1297,6 +1302,8 @@ export class LocalWorldRoom extends Room {
             this.offlineVulnerabilityTicks = 0;
         }
         if (typeof options === 'object' && options !== null) {
+            if ('dryingRack' in options && options.dryingRack === true)
+                this.rackClients.add(client);
             if ('gutter' in options && options.gutter === true) this.gutterClients.add(client);
             if ('firewood' in options && options.firewood === true)
                 this.firewoodClients.add(client);

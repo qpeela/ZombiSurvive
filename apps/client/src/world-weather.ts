@@ -15,14 +15,20 @@ export class WorldWeatherVisual {
     draw({
         weather,
         worldTimeMs,
-        roof,
+        roofs,
     }: {
         readonly weather: WorldWeather | null;
         readonly worldTimeMs: number;
-        readonly roof: { left: number; top: number; width: number; height: number } | undefined;
+        readonly roofs: readonly { left: number; top: number; width: number; height: number }[];
     }): void {
         const { width, height } = this.scene.scale;
-        const signature = [weather, worldTimeMs, width, height, roof?.left, roof?.top].join(',');
+        const signature = [
+            weather,
+            worldTimeMs,
+            width,
+            height,
+            ...roofs.flatMap(roof => [roof.left, roof.top]),
+        ].join(',');
         if (signature === this.signature) return;
 
         this.signature = signature;
@@ -37,11 +43,13 @@ export class WorldWeatherVisual {
         for (let index = 0; index < 96; index++) {
             const x = ((index * 137 + progress * 55) % (width + 32)) - 16;
             const y = ((index * 83 + progress * height) % (height + 32)) - 16;
-            if (roof !== undefined) {
+            const underRoof = roofs.some(roof => {
                 const crossesX = x >= roof.left && x - 5 <= roof.left + roof.width;
                 const crossesY = y + 16 >= roof.top && y <= roof.top + roof.height;
-                if (crossesX && crossesY) continue;
-            }
+
+                return crossesX && crossesY;
+            });
+            if (underRoof) continue;
 
             this.graphics.lineBetween(x, y, x - 5, y + 16);
         }

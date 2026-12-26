@@ -10,6 +10,7 @@ import {
     isWeaponId,
     type Item,
     type PotatoBedAction,
+    rackGeneration,
     type RoofRainAction,
     type WorldPosition,
 } from '@zombi-survive/domain';
@@ -25,6 +26,9 @@ export type UseBandageCommand = {
 };
 export type CraftBandageCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'craft-bandage';
+};
+export type TakeDryingRackCommand = Omit<UseBandageCommand, 'type'> & {
+    readonly type: 'take-drying-rack';
 };
 export type RemoveGutterCommand = Omit<UseBandageCommand, 'type'> & {
     readonly type: 'remove-gutter';
@@ -216,6 +220,8 @@ export type PickupSnapshot = {
     readonly hands: Item | null;
     /** Absent away from the station or on legacy hosts, null for the empty brackets. */
     readonly stationGutterId?: string | null;
+    /** Absent away from the house or on legacy hosts, null for the empty hooks. */
+    readonly foresterRackId?: string | null;
     /** Only the live, committed crossing emits ringing. Restored worlds report tripped. */
     readonly stationAlarm?: 'armed' | 'ringing' | 'tripped';
     readonly hasSawmill?: true;
@@ -280,6 +286,7 @@ const isItem = (value: unknown): value is Item => {
 
         return chilled === undefined || (isNonNegativeInteger(chilled) && chilled >= harvested);
     }
+    if (value['kind'] === 'dryingRack') return rackGeneration(value['itemId']) !== null;
     if (value['kind'] === 'gutter') return gutterGeneration(value['itemId']) !== null;
     if (value['kind'] === 'waterBottle') {
         const rain = value['isRainwater'];
@@ -350,6 +357,13 @@ export const isCraftBandageCommand = (value: unknown): value is CraftBandageComm
     value['protocolVersion'] === protocolVersion &&
     value['inventoryVersion'] === inventoryVersion &&
     isId(value['itemId']);
+
+export const isTakeDryingRackCommand = (value: unknown): value is TakeDryingRackCommand =>
+    isRecord(value) &&
+    value['type'] === 'take-drying-rack' &&
+    value['protocolVersion'] === protocolVersion &&
+    value['inventoryVersion'] === inventoryVersion &&
+    rackGeneration(value['itemId']) !== null;
 
 export const isRemoveGutterCommand = (value: unknown): value is RemoveGutterCommand =>
     isRecord(value) &&
@@ -729,6 +743,13 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
     if (alarm !== undefined && alarm !== 'armed' && alarm !== 'ringing' && alarm !== 'tripped')
         return false;
 
+    const rackId = value['foresterRackId'];
+    if (rackId !== undefined && rackId !== null) {
+        if (!isId(rackId) || rackGeneration(rackId) === null) return false;
+
+        ids.push(rackId);
+    }
+
     const stationId = value['stationGutterId'];
     if (stationId !== undefined && stationId !== null) {
         if (!isId(stationId) || gutterGeneration(stationId) === null) return false;
@@ -853,7 +874,8 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
         return false;
     }
 
-    // One world cannot expose an intact gutter and its replacement at the same time.
+    // One world cannot expose an intact part and its replacement at the same time.
+    if (ids.filter(id => rackGeneration(id) !== null).length > 1) return false;
     if (ids.filter(id => gutterGeneration(id) !== null).length > 1) return false;
 
     if (ground === null) {
@@ -866,7 +888,7 @@ export const isPickupSnapshot = (value: unknown): value is PickupSnapshot => {
 
     const position = ground['position'];
 
-    if (!isItem(ground) || ground.kind === 'gutter') {
+    if (!isItem(ground) || ground.kind === 'gutter' || ground.kind === 'dryingRack') {
         return false;
     }
 

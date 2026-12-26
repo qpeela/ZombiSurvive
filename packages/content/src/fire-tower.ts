@@ -70,6 +70,27 @@ export const freightStation = Object.freeze({
     gutter: Object.freeze({ xMeters: -315.5, yMeters: -62.5 }),
 });
 
+// The south wall of the v1 ruins forms the back of the house. Both paths are walkable.
+export const foresterHouse = Object.freeze({
+    id: 'forester-house',
+    name: 'Дом лесника',
+    position: Object.freeze({ xMeters: -304, yMeters: 205 }),
+    chunkX: -5,
+    chunkY: 3,
+    floor: Object.freeze({ minXMeters: -323, minYMeters: 197.5, widthMeters: 6, heightMeters: 5 }),
+    canopy: Object.freeze({
+        minXMeters: -323,
+        minYMeters: 202.5,
+        widthMeters: 16,
+        heightMeters: 4,
+    }),
+    fork: Object.freeze({ xMeters: -304, yMeters: 200 }),
+    clearing: Object.freeze({ xMeters: -317, yMeters: 200 }),
+    woodpile: Object.freeze({ xMeters: -307, yMeters: 205 }),
+    porch: Object.freeze({ xMeters: -320, yMeters: 205 }),
+    rack: Object.freeze({ xMeters: -320, yMeters: 198 }),
+});
+
 export const fireTower = Object.freeze({
     id: 'fire-tower',
     name: 'Пожарная вышка',
@@ -78,14 +99,7 @@ export const fireTower = Object.freeze({
     fromFarmstead,
     approach,
     // Both survey posts can be found before reading the tower map.
-    destinations: Object.freeze([
-        freightStation,
-        Object.freeze({
-            id: 'forester-house',
-            name: 'Дом лесника',
-            position: Object.freeze({ xMeters: -304, yMeters: 205 }),
-        }),
-    ] as const),
+    destinations: Object.freeze([freightStation, foresterHouse] as const),
     signs: Object.freeze([
         Object.freeze({ xMeters: -67, yMeters: 52, arrow: '←' }),
         Object.freeze({ xMeters: -113, yMeters: 51, arrow: '↓' }),

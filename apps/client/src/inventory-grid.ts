@@ -26,6 +26,11 @@ const describeItem = (item: InventoryItem, worldTimeMs: number): string => {
     const { columns, rows } = itemDefinitions[item.kind];
     const details = [`${String(itemWeightGrams(item))} г`, `${String(columns)} × ${String(rows)}`];
 
+    if (item.kind === 'dryingRack')
+        details.push(
+            'Для сушки свежих томатов над огнём. Крепится на дворовый очаг. Установка пока недоступна.',
+        );
+
     if (item.kind === 'club') {
         details.push('Прочность ' + String(clubDurability(item)) + '/' + String(clubMaxDurability));
         if (item.durability === 0) details.push('Сломана');
